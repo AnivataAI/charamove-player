@@ -707,23 +707,25 @@ impl Attachment {
                 Some(Attachment { layer: *layer, carry, turn, gives_keyed: hanging(*layer) == Some(crate::earwear::Hangs::Below) || crate::given_chains::of(&playback.layers[*layer], playback.part_profile.as_ref()).is_some() })
             })
             .collect();
-        Attachment::hosts_first(held)
+        Attachment::hosts_first(held, |layer| playback.layers[layer].cut.as_ref().and_then(|cut| playback.layers.iter().position(|l| l.name == cut.from)))
     }
 
-    fn hosts_first(held: Vec<Attachment>) -> Vec<Attachment> {
-        fn lay(at: usize, held: &[Attachment], order: &mut Vec<usize>, seen: &mut [bool]) {
+    /// `cut_from`: what a layer cut out of another hangs from, which is carried before what is worn on it too.
+    fn hosts_first(held: Vec<Attachment>, cut_from: impl Fn(usize) -> Option<usize>) -> Vec<Attachment> {
+        fn lay(at: usize, held: &[Attachment], cut_from: &impl Fn(usize) -> Option<usize>, order: &mut Vec<usize>, seen: &mut [bool]) {
             if std::mem::replace(&mut seen[at], true) {
                 return;
             }
             for host in held[at].hosts().into_iter().flatten() {
+                let host = cut_from(host).unwrap_or(host);
                 if let Some(host) = held.iter().position(|a| a.layer == host) {
-                    lay(host, held, order, seen);
+                    lay(host, held, cut_from, order, seen);
                 }
             }
             order.push(at);
         }
         let (mut order, mut seen) = (Vec::with_capacity(held.len()), vec![false; held.len()]);
-        (0..held.len()).for_each(|at| lay(at, &held, &mut order, &mut seen));
+        (0..held.len()).for_each(|at| lay(at, &held, &cut_from, &mut order, &mut seen));
         let mut held: Vec<Option<Attachment>> = held.into_iter().map(Some).collect();
         order.into_iter().filter_map(|at| held[at].take()).collect()
     }
