@@ -568,8 +568,21 @@ export function bindLayerAttachments(
       if (sources.has(parent.source)) {
         ;(parent.attachmentDependents ??= []).push(child)
         ;(child.attachmentHosts ??= []).push(parent)
+        readAsLaid(child, parent)
       }
     }
+  }
+}
+
+/**
+ * Has `child` read `host` by the vertices it is laid by. A host is given vertices of its own as it is itself bound (it
+ * bends, or turns by keys), and what is drawn behind it was bound before that, on the ones at rest. (Her neck drawn by
+ * her collar's opening is read by the opening's own.)
+ */
+function readAsLaid(child: Anime25DGpuLayer, host: Anime25DGpuLayer): void {
+  for (const attachment of [child.attachment, child.neckwearBridge?.upper, child.neckwearBridge?.lower]) {
+    const mesh = attachment?.meshSamples?.[0].mesh
+    if (mesh?.rest === host.rest) mesh.deformed = host.deformed
   }
 }
 

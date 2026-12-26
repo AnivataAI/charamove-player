@@ -306,6 +306,19 @@ export const VARIANTS: Record<string, (p: Json) => void> = {
     p.layers.splice(p.layers.indexOf(drop), 1, pin('pin-behind-drop', 70, 178), drop, pin('pin-on-drop', 80, 170))
     numbered(p)
   },
+  // (What is worn on a piece cut out of another layer, a gem of her necklace, which swings by a chain of its own, and one of her skirt: it goes as the piece hangs.)
+  'worn-on-cut-pieces': (p) => {
+    const gem = (layer: string, box: number[], bone: string) => ({ name: 'gem', layer, separate: false, box, anchor: [(box[0]! + box[2]!) / 2, box[1]], bone, motion: 'dangle', material: 'metal', stiffness: 0.3, weight: 0.5 })
+    p.partProfile.parts = [gem('neckwear', [140, 264, 160, 286], 'neck'), gem('bottomwear', [114, 358, 186, 442], 'hips'),
+      { name: 'cord', layer: 'neckwear', separate: true, box: [130, 262, 170, 286], anchor: [150, 263], bone: 'neck', motion: 'flutter', material: 'ribbon', stiffness: 0.3, weight: 0.3, chains: [{ joints: [[150, 263], [152, 272], [148, 284]] }] }]
+    const pin = (host: string, name: string, x: number, y: number) => ({ ...at(p, 'headwear-bow'), name, role: 'objects', mount: host, x, y, w: 6, h: 6 })
+    for (const [host, x, y] of [['neckwear', 147, 273], ['bottomwear', 140, 410]] as const) {
+      const layer = at(p, host)
+      layer.atlas = { ...at(p, 'irides-L').atlas }
+      p.layers.splice(p.layers.indexOf(layer), 1, pin(host, `pin-behind-${host}`, x - 3, y), layer, pin(host, `pin-on-${host}`, x, y))
+    }
+    numbered(p)
+  },
   'mounts': (p) => { at(p, 'headwear-bow').mount = 'back-hair'; at(p, 'neckwear').mount = 'face'; at(p, 'earwear-L').mount = 'nosuch'; at(p, 'nose').mount = 'torso' },
   // (Two ornaments: one that says it is worn on her back hair, and so takes no key; and a pin that is on it by where it
   // lies, turning by a key of its own once her back hair's, which turns the hair under it, is taken off.)

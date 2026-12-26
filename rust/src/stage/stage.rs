@@ -961,17 +961,25 @@ impl Stage {
         let worked = |layer: usize| shows(&playback.layers[layer], shown[layer][0]) || cuts_others(layer) || self.modelled.follows_layer(layer);
         let laid: Vec<bool> = self.carried_swings.iter().map(|s| if s.bridge() { shows(&playback.layers[s.layer], shown[s.layer][0]) } else { worked(s.layer) || self.riders(playback, s.layer).into_iter().any(worked) }).collect();
         let mut swings: Vec<_> = self.carried_swings.iter_mut().zip(laid).filter_map(|(swing, laid)| laid.then_some(swing)).collect();
-        let hung = frame.physics.then_some(crate::ornament_pins::Hung { hangs: self.hair.hangs(), amplitude: hair.amplitude });
+        let hair_hung = frame.physics.then_some(crate::ornament_pins::Hung { hangs: self.hair.hangs(), amplitude: hair.amplitude });
         let mut carried = Vec::with_capacity(self.attachments.len());
         let ahead = self.body.as_ref().map_or(0.0, |b| b.head_ahead());
+        let mut hung = Vec::new();
         // (A host's own carry is before those of what it holds: `Attachment::bind_all`.)
         for attachment in &self.attachments {
             for host in attachment.hosts().into_iter().flatten() {
+                // Worn on a piece cut out of another layer, it goes as that hangs this frame, and that as its own host has swung.
+                if let Some(from) = self.pieces.host(host) {
+                    if let Some(i) = swings.iter().position(|s| s.layer == from) {
+                        swings.remove(i).apply(mesh, &mut self.positions, &carried, t, frame.physics, air);
+                    }
+                    self.pieces.apply(Some(host), &mut hung, &mut self.positions, mesh, d, t, dt, self.body.as_ref(), frame.physics);
+                }
                 if let Some(i) = swings.iter().position(|s| s.layer == host) {
                     swings.remove(i).apply(mesh, &mut self.positions, &carried, t, frame.physics, air);
                 }
             }
-            let mut carry = attachment.apply(mesh, rest, &mut self.positions, &self.turn, playback.turn_keyforms.is_some(), self.body.as_ref(), hung.as_ref());
+            let mut carry = attachment.apply(mesh, rest, &mut self.positions, &self.turn, playback.turn_keyforms.is_some(), self.body.as_ref(), hair_hung.as_ref());
             if let Some(k) = &mut carry {
                 self.earwear.apply(&mut self.positions, rest, k, mesh, d, t, dt, ahead, frame.physics);
             }
@@ -982,7 +990,7 @@ impl Stage {
         }
         // A pendant cut out of her choker, a charm off her shoe: hung from where all of that left
         // what they were cut from.
-        self.pieces.apply(&mut self.positions, mesh, d, t, dt, self.body.as_ref(), frame.physics);
+        self.pieces.apply(None, &mut hung, &mut self.positions, mesh, d, t, dt, self.body.as_ref(), frame.physics);
         self.gestures.apply_lift(t, &mesh.ranges, &mut self.positions);
         // What is carried whole lies where its transform puts it, in the singles the reference player draws it in.
         for whole in &mut self.whole {
