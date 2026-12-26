@@ -71,6 +71,11 @@ func _check() -> void:
 		problems.append("missing %s" % ", ".join(figure.missing()))
 	if not is_equal_approx(figure.get_parameter("jaw"), 0.4) or figure.set_parameter("noSuchNumber", 1.0):
 		problems.append("parameters by name")
+	if figure.body_lift_limit() <= 1.0 or figure.body_lift_limit() > 2.4:
+		problems.append("body_lift_limit %f" % figure.body_lift_limit())
+	figure.loop_seconds = -1.0
+	if figure.loop_seconds != 0.0:
+		problems.append("loop_seconds %f" % figure.loop_seconds)
 	if DisplayServer.get_name() != "headless":
 		problems.append_array(_check_pixels())
 	_finish(problems)

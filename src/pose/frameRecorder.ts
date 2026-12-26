@@ -11,23 +11,26 @@ import { encodeRgbaPng, sha256Hex, straightFromReadPixels } from './framePng'
 // scripts/record-frames.ts); the clock is the recorder's, so the same package and options make the same frames on
 // the same browser and GPU.
 
-/** One clip: from rest, the driver eased toward `set` while frames are taken. */
+/** One clip: from rest, the driver eased toward `set` while frames are taken; a loop, already held there. */
 export interface FigureFrameClip {
   /** Its name, and its frames' folder: lower-case letters, digits and `-`. */
   name: string
-  /** Whether its last frame leads back to its first. */
+  /**
+   * Whether its last frame leads back to its first: a hand held up or waving and the air in her hair come round whole in
+   * it (`setLoop`). Breathing, ask for whole breaths (3.4 s each).
+   */
   loop: boolean
   /** How long it runs, in seconds. */
   seconds: number
-  /** What the driver is asked for from its first frame; the figure eases there as set() eases. */
+  /** What the driver is asked for from its first frame; the figure eases there as set() eases. A loop is there before its first frame. */
   set: Partial<Anime25DDriver>
   /** Blinks once on its first frame. */
   blink?: boolean
   /** Breathes while it runs (otherwise held still at mid-breath, so clips follow one another). */
   breathing?: boolean
   /**
-   * Seconds run from rest before its first frame, unrecorded. Default 1.5, or 4 after a clip that breathed (the
-   * breath fades out over about 3 s).
+   * Seconds run from rest before its first frame, unrecorded. Default 1.5, or 4 for a loop and after a clip that
+   * breathed (the breath fades out over about 3 s).
    */
   settle?: number
 }
@@ -235,13 +238,17 @@ export async function recordFigureFrames(
     const index: FigureFramesIndex = { framesVersion: 1, fps, width, height, clips: [] }
     let breathed = false
     for (const clip of clips) {
+      const count = frameCount(clip, fps)
       player.set(restDriver(clip.breathing ?? false))
-      for (let t = 0, settle = Math.round((clip.settle ?? (breathed ? 4 : 1.5)) * fps); t < settle; t++) player.tick(dt)
+      // Asked and held before its first frame: what a loop moves by itself jumps to its new rate, and settles.
+      player.setLoop(clip.loop ? count / fps : null)
+      if (clip.loop) player.set(clip.set)
+      for (let t = 0, settle = Math.round((clip.settle ?? (breathed || clip.loop ? 4 : 1.5)) * fps); t < settle; t++) player.tick(dt)
       breathed = clip.breathing ?? false
       player.set(clip.set)
       if (clip.blink) player.blinkNow()
       const frames: string[] = []
-      for (let f = 0, count = frameCount(clip, fps); f < count; f++) {
+      for (let f = 0; f < count; f++) {
         player.tick(dt)
         readCanvas(gl, bufferWidth, bufferHeight, read)
         const drawn = straightFromReadPixels(read, bufferWidth, bufferHeight)

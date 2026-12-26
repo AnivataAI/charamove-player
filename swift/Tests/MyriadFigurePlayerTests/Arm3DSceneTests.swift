@@ -573,7 +573,7 @@ private func lifted(_ l: RigSceneMotion.Layer, _ kept: [SIMD2<Float>]?) -> Float
     #expect(arms.modelled.left)
     let positions = Dictionary(uniqueKeysWithValues: geometry.layers.map { ($0.id, $0.rest) })
     var opacities = Dictionary(uniqueKeysWithValues: geometry.layers.map { ($0.id, 1.0) })
-    arms.applyOpacity(time: 0, &opacities)
+    arms.applyOpacity(time: 0, loop: 0, &opacities)
     arms.applyLift(positions: positions, swing: { _ in nil }, chest: nil, onBody: { $0 })
     let draws = arms.draws(positions: positions, onBody: { $0 })
     #expect(draws.count == 1 && draws.first?.front == [top], "\(draws.map(\.front)), neck \(neck)")

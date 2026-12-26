@@ -4,7 +4,7 @@
 //
 // <package dir> holds manifest.json and atlas.png; <out dir> (new) gets index.json and each clip's frames, ready for
 // `myriad-figure-export --frames <out dir>`. --software draws with SwiftShader (no GPU, as on CI). --check fails when a
-// frame is all but empty or a clip never moves. Chromium comes from `pnpm exec playwright install
+// frame is all but empty, a clip never moves or a loop does not come round. Chromium comes from `pnpm exec playwright install
 // chromium`.
 
 import type { FigureFramesIndex } from '../src/pose/frameRecorder'
@@ -96,7 +96,7 @@ function differing(a: Uint8Array, b: Uint8Array): number {
   return n
 }
 
-/** Each frame has the figure in it, and each clip moves: some frame of it differs from its first. */
+/** Each frame has the figure in it; each clip moves: some frame of it differs from its first; and a loop comes round: its last leads into its first as any of its frames into the next. */
 function check(index: FigureFramesIndex, dir: string): string[] {
   const problems: string[] = []
   const read = (path: string) => pixelsOf(readFileSync(join(dir, path))).rgba
@@ -111,6 +111,17 @@ function check(index: FigureFramesIndex, dir: string): string[] {
       if (differing(rgba, first) > 20) moved = true
     }
     if (!moved) problems.push(`${clip.name} never moves`)
+    if (clip.loop) {
+      let last = first
+      let most = 0
+      for (const path of clip.frames.slice(1)) {
+        const rgba = read(path)
+        most = Math.max(most, differing(last, rgba))
+        last = rgba
+      }
+      const seam = differing(last, first)
+      if (seam > most * 1.2 + 20) problems.push(`${clip.name} does not come round (${seam} pixels change there, ${most} at most from one frame to the next)`)
+    }
     console.log(`${clip.name}: ${clip.frames.length} frames, ${new Set(clip.frames).size} files${moved ? '' : ' (still)'}`)
   }
   return problems

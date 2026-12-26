@@ -1,7 +1,7 @@
 import type { Anime25DArmHeld } from '../package/types'
 import type { V3 } from './arm3dMath'
 import { add, carry, cross, dot, len, mul, norm, smoothstep, spin, sub } from './arm3dMath'
-import { blendHands } from './arm3dMotion'
+import { arm3DSteps, blendHands } from './arm3dMotion'
 
 /**
  * Where a hand is wanted, from its shoulder, in arm lengths (1 the arm straight): `out` away from the body,
@@ -221,7 +221,7 @@ class Turn {
   }
 
   step(dt: number): void {
-    const n = 4
+    const n = 4 * arm3DSteps(dt)
     const h = dt / n
     for (let i = 0; i < n; i += 1) {
       this.v = add(this.v, mul(add(mul(this.r, -(this.omega ** 2)), mul(this.v, -2 * this.zeta * this.omega)), h))

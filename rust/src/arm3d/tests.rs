@@ -88,7 +88,7 @@ fn the_arm_rises_holds_and_comes_down_as_the_webs() {
             // (Caught: let go early on its way up, raised again on its way down, let go again from near the top.)
             motion.wanted = if name == "bustCaught" { i < 4 || (20..50).contains(&i) } else { i < 90 };
             t += 1.0 / 60.0;
-            motion.step(t);
+            motion.step(t, motion.last);
             if i % 5 != 4 {
                 continue;
             }
@@ -588,6 +588,36 @@ fn a_sleeve_drawn_wider_of_other_lengths_reads_as_no_model() {
 }
 
 #[test]
+fn a_held_arm_keeps_time_however_slow_the_frames_and_takes_one_step_where_it_was_left() {
+    let oracle = oracle();
+    for (name, wave, side) in [("bust", false, 0.0), ("bust", true, 0.0), ("figure", false, 1.0), ("figure", true, 1.0)] {
+        let shape = Shape::of(&model(&oracle, name), 100.0, 50.0);
+        for fps in [60, 25, 24, 12] {
+            let mut motion = Motion::new(&shape, wave, side, false, None, 0.0);
+            (motion.wanted, motion.loop_seconds) = (true, 17.0);
+            let mut hands = Vec::new();
+            for i in 0..=23 * fps {
+                motion.step(i as f64 / fps as f64, motion.last);
+                if i == 6 * fps || i == 23 * fps {
+                    hands.push(motion.pose(shape.rest.s).hand);
+                }
+            }
+            let apart = hands[0].iter().zip(&hands[1]).map(|(a, b)| super::math::len(super::math::sub(*a, *b))).fold(0.0, f64::max);
+            assert!(apart < 1e-3, "{name} {wave}: {apart} px off after a loop at {fps} fps");
+        }
+        // Another gesture was held meanwhile.
+        let mut left = Motion::new(&shape, wave, side, false, None, 0.0);
+        left.wanted = true;
+        left.step(0.0, None);
+        let mut next = left.clone();
+        left.step(5.0, Some(4.99));
+        next.step(1.0 / 30.0, next.last);
+        assert!(left.progress() > 0.0);
+        assert!((left.progress() - next.progress()).abs() < 1e-12, "{name}");
+    }
+}
+
+#[test]
 fn every_kind_of_arm_is_meshed_as_on_the_web() {
     use super::mesh::{cap_reach, hand_mesh, keep_whole, palm_as_modelled, shoulder_is_bare, sleeve_mesh, wrist_mesh};
     let oracle = oracle();
@@ -599,7 +629,7 @@ fn every_kind_of_arm_is_meshed_as_on_the_web() {
         let mut poses = vec![motion.key_pose(0, shape.rest.s), motion.key_pose(1, shape.rest.s)];
         for i in 0..40 {
             motion.wanted = true;
-            motion.step(i as f64 / 60.0);
+            motion.step(i as f64 / 60.0, motion.last);
         }
         poses.push(motion.pose(shape.rest.s));
         near(cap_reach(&shape), &oracle["meshes"][format!("{name}Cap")], "cap reach");
@@ -1210,7 +1240,7 @@ fn snapped_while_it_is_lowered_an_arm_is_lowered_afresh_as_on_the_web() {
             motion.wanted = false;
         }
         t += 1.0 / 60.0;
-        motion.step(t);
+        motion.step(t, motion.last);
         near(motion.progress(), &oracle["snapped"][i], &format!("frame {i}"));
     }
 }

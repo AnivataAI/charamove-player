@@ -67,7 +67,7 @@ private func drawnHand(_ shape: Arm3D.Shape) -> [V3] {
             // (Caught: let go early on its way up, raised again on its way down, let go again from near the top.)
             motion.wanted = name == "bustCaught" ? i < 4 || (20..<50).contains(i) : i < 90
             t += 1.0 / 60
-            motion.step(t)
+            motion.step(t, before: motion.last)
             if i % 5 != 4 { continue }
             let f = expected["frames"][k]
             k += 1
@@ -421,7 +421,7 @@ private func squeezed(_ hand: [V3]) -> [V3] {
         if i == 55 { motion.snap(true) }
         if i == 56 { motion.wanted = false }
         t += 1.0 / 60
-        motion.step(t)
+        motion.step(t, before: motion.last)
         near(motion.progress, oracle["snapped"][i], "frame \(i)")
     }
 }
@@ -816,6 +816,35 @@ private let sleeveShift: [Double] = [0, -4, -13, -20, -22, -24, -25, -26, -28, -
     for widths in [[], [5.0], [5, 5]] { #expect(!reads(.array(widths.map { .number($0) }))) }
 }
 
+@Test func aHeldArmKeepsTimeHoweverSlowTheFramesAndTakesOneStepWhereItWasLeft() throws {
+    let cases: [(String, Bool, Double)] = [("bust", false, 0), ("bust", true, 0), ("figure", false, 1), ("figure", true, 1)]
+    for (name, wave, side) in cases {
+        let shape = Arm3D.Shape.of(try model(name), x: 100, y: 50)
+        for fps in [60, 25, 24, 12] {
+            var motion = Arm3D.Motion(shape, wave: wave, out: side, keepHand: false, hang: nil, away: 0)
+            motion.wanted = true
+            motion.loop = 17
+            var hands: [[V3]] = []
+            for i in 0...(23 * fps) {
+                motion.step(Double(i) / Double(fps), before: motion.last)
+                if i == 6 * fps || i == 23 * fps { hands.append(motion.pose(shape.rest.s).hand) }
+            }
+            var apart = 0.0
+            for (a, b) in zip(hands[0], hands[1]) { apart = max(apart, Arm3D.len(Arm3D.sub(a, b))) }
+            #expect(apart < 1e-3, "\(name) \(wave): \(apart) px off after a loop at \(fps) fps")
+        }
+        // Another gesture was held meanwhile.
+        var left = Arm3D.Motion(shape, wave: wave, out: side, keepHand: false, hang: nil, away: 0)
+        left.wanted = true
+        left.step(0, before: nil)
+        var next = left
+        left.step(5, before: 4.99)
+        next.step(1.0 / 30, before: next.last)
+        #expect(left.progress > 0)
+        #expect(abs(left.progress - next.progress) < 1e-12, "\(name)")
+    }
+}
+
 @Test func everyKindOfArmIsMeshedAsTheReferences() throws {
     for name in ["bust", "figure", "short", "worn", "bare", "lined", "shifted", "shiftedBare", "shiftedFigure", "palmed"] {
         let model = try #require(Arm3D.ArmModel.read(oracle["meshModels"][name]), "\(name) reads")
@@ -826,7 +855,7 @@ private let sleeveShift: [Double] = [0, -4, -13, -20, -22, -24, -25, -26, -28, -
         var poses = [motion.keyPose(0, shape.rest.s), motion.keyPose(1, shape.rest.s)]
         for i in 0..<40 {
             motion.wanted = true
-            motion.step(Double(i) / 60)
+            motion.step(Double(i) / 60, before: motion.last)
         }
         poses.append(motion.pose(shape.rest.s))
         near(Arm3D.capReach(shape), oracle["meshes"]["\(name)Cap"], "cap reach")
@@ -1407,7 +1436,7 @@ private struct Played {
     }
     mutating func frame(_ t: Double, _ d: RigDriver) -> [Arm3D.Draw] {
         arms.request([0, 1].map { i in arms.gestures[i].flatMap { RigGestureArms.strongest(d, side: i, among: $0) } })
-        arms.applyOpacity(time: t, &opacities)
+        arms.applyOpacity(time: t, loop: 0, &opacities)
         arms.applyLift(positions: positions, swing: { _ in nil }, chest: chest, onBody: onBody)
         return arms.draws(positions: positions, onBody: onBody)
     }

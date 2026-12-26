@@ -829,7 +829,7 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
    * arm held up, its wave, and the air in the hair and clothes (`hairWind`) each run at the rate nearest their own that
    * goes a whole number of times into it. Null, as at first, lets each run at its own. The breath and the breathing
    * body come round every 3.4 s: ask for a whole number of those. The idle sway (`idle`), crying, the
-   * thinking sticker and a light's atmosphere keep their own rates. The hand and the air jump to where the new rates
+   * thinking sticker, a light's atmosphere and the glints on her jewellery keep their own time. The hand and the air jump to where the new rates
    * have them, so ask before what is recorded.
    */
   setLoop(seconds: number | null): void {

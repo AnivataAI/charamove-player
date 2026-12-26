@@ -194,8 +194,8 @@ extension Arm3D {
         }
 
         mutating func step(_ dt: Double) {
-            let h = dt / 4
-            for _ in 0..<4 {
+            let n = 4 * frameSteps(dt), h = dt / Double(n)
+            for _ in 0..<n {
                 let pull = mul(r, -(omega * omega)), damp = mul(v, -2 * zeta * omega)
                 v = add(v, mul(add(pull, damp), h))
                 r = add(r, mul(v, h))

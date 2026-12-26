@@ -193,7 +193,7 @@ extension Arm3D {
 
         /// `applyOpacity`, both sides: steps each to `t` and writes its layers' opacities into `opacities` (by id; a layer
         /// not there is left out). What an arm does held comes round in `loop` seconds (0: none).
-        mutating func applyOpacity(time t: Double, loop: Double = 0, _ opacities: inout [Int: Double]) {
+        mutating func applyOpacity(time t: Double, loop: Double, _ opacities: inout [Int: Double]) {
             let ids = self.ids
             for k in sides.indices {
                 sides[k].side.applyOpacity(t, loop: loop) { layer, value in
