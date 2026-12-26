@@ -35,6 +35,10 @@ the player draws her; with HDR 2D, Godot blends in linear light and her soft edg
   `set_switch(name, on)`, `parameter_names()`.
 - `playing` (on): she moves by herself each frame, in the editor too. Off, `advance(seconds)` moves her.
 - `bust_fade` (off): a bust fades out at its lower edge instead of ending in a cut.
+- `loop_seconds` (0, off): held in a pose, she comes round whole in this many seconds, for a recording that is to loop:
+  the wind in her hair and clothes keeps to it. Take a whole number of breaths (3.4 seconds each), turn `autoBlink` and
+  `idleSway` off, and set it before what is recorded.
+- `body_lift_limit()`: how far `parameters/bodyLift` moves this figure either way (1.14 to 2.4, by her proportions).
 - What is set is where she goes: she eases there as in the web player.
 - Her idle plays over what the game sets: she blinks (`switches/autoBlink`), sways a little (`switches/idleSway`) and
   breathes (`switches/breathing`; her breath lifts her body while `torsoBreath`, `talking` or `singing` is on, and

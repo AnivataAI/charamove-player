@@ -164,7 +164,9 @@ blinks), held still at mid-breath, then run 1.5 s unrecorded so her hair and che
 breathed, as the breath fades out over about 3). Then the driver is asked for
 the clip's values, and she eases there as she does for any host, while frames are taken. So every clip but `idle`
 begins at the same pose, and a game can cut from one clip's first frame to another's. (The same
-clips with the same options make the same frames.)
+clips with the same options make the same frames.) A clip that loops is asked for its values before those seconds (4
+of them unless it says) and held there, and a hand held up or waving and the hair's wind, where a host's own clip asks
+for them, come round whole in it (`setLoop`).
 
 | Clip | Loops | Seconds | What drives it |
 |---|---|---|---|
@@ -189,7 +191,7 @@ It writes `index.json` and the frames into the new `<out dir>`, ready for `myria
 Frames default to the package's canvas, scaled down to 768 pixels wide where it is wider, at 30 fps. The figure is
 fitted inside the frame and centred; the player draws it at most twice its canvas's size, so in a frame larger than
 that it stays that size. `--software` draws with SwiftShader, on a machine without a GPU (CI does). `--check` fails if
-a frame is all but empty or a clip never moves within itself. The test figure (`src/fixtures/test-figure/`, drawn from
+a frame is all but empty, a clip never moves within itself or a loop does not come round. The test figure (`src/fixtures/test-figure/`, drawn from
 shapes by `scripts/test-figure.ts` so CI has a package without anyone's artwork) makes 489 frames at 30 fps; a held
 pose is written once, so there are fewer files.
 
