@@ -207,7 +207,7 @@ const CASES: Case[] = [
   },
   {
     // Frames so far apart that each is several substeps: her springs go every one, her arms and what hangs once a frame,
-    // the arms by a thirtieth at most.
+    // the arms in steps of a thirtieth at most.
     name: 'her modelled arms on slow frames',
     figure: BAKE,
     changes: [],
