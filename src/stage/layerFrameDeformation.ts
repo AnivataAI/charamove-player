@@ -393,13 +393,14 @@ function layAttached(
     const amount = secondaryDeformationFrame.headTurn?.amount ?? 0
     const nod = secondaryDeformationFrame.headTurn?.nodAmount ?? 0
     // Pinned over the hair, it hangs by where its own key lays it: that first.
-    const pinned = layer.attachment.pinnedTo && layer.attachmentTurn && !layer.hangBend
-    if (pinned && deformAttachmentTurn(layer.attachmentTurn!, amount, nod, layer.rest, layer.deformed)) layer.geometryDirty = true
+    const laid = layer.attachment.pinnedTo ? layer.pinnedTurn?.keyed ?? (layer.attachmentTurn && !layer.hangBend ? layer.deformed : null) : null
+    if (laid && layer.pinnedTurn) deformAttachmentTurn(layer.pinnedTurn.turn, amount, nod, layer.rest, laid)
+    else if (laid && deformAttachmentTurn(layer.attachmentTurn!, amount, nod, layer.rest, laid)) layer.geometryDirty = true
     writeAnime25DAttachmentTransform(
       layer.attachment,
       secondaryDeformationFrame,
       layer.layerTransform,
-      pinned ? { rest: layer.rest, laid: layer.deformed } : null,
+      laid ? { rest: layer.rest, laid } : null,
     )
     // An ornament on the head's side turns with it; a keyed head's takes its keys.
     if (!secondaryDeformationFrame.keyedHead) carryWithCoiffure(layer.attachment, secondaryDeformationFrame.headTurn, layer.layerTransform)

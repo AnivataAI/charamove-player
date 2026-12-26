@@ -21,7 +21,7 @@ import { frontCollarNeckWeights } from '../clothes/collarRuntime'
 import { bindEarwearPhysics, bindHangBend, bindHangingPhysics, earSideOf, longEar } from '../clothes/earwearPhysics'
 import { bindAnime25DLayerAttachment, bindNeckwearBridge } from '../clothes/layerAttachment'
 import { layerMount } from '../clothes/layerMount'
-import { hangKept } from '../clothes/ornamentPins'
+import { alignHairHangs } from '../clothes/ornamentPins'
 import { piecePhysicsFor } from '../clothes/piecePhysics'
 import { shareSurfacePatch, surfacePixels, wornSurface } from '../clothes/wornSurface'
 import { packageLayerOf } from '../edit/editPreview'
@@ -554,7 +554,7 @@ export function bindLayerAttachments(
     )
     bindAttachmentRide(layer, playback, readBindingPixels)
   }
-  easeHangUnderOrnaments(layers, playback.anchors)
+  alignHairHangs(layers, playback.anchors)
   shareEarringHosts(layers, playback, readBindingPixels)
   shareHatAnchor(layers, playback, readBindingPixels)
   for (const child of layers) {
@@ -569,17 +569,6 @@ export function bindLayerAttachments(
         ;(child.attachmentHosts ??= []).push(parent)
       }
     }
-  }
-}
-
-/** Has all of the back hair hang back from a tilt only as far as the ornaments lying on both it and the front hair can follow (ornamentPins.ts). */
-function easeHangUnderOrnaments(layers: readonly Anime25DGpuLayer[], anchors: Readonly<Anime25DPlayback['anchors']>): void {
-  const { face, neckPivot, neckBottom } = anchors
-  const kept = Math.min(1, ...layers.map(({ attachment }) =>
-    attachment?.pinnedTo ? hangKept(attachment.pinnedTo, face.y1 - face.y0, { neckPivotY: neckPivot.y, neckBottom }) : 1))
-  if (kept === 1) return
-  for (const { source, secondaryDeformation: { hairHang } } of layers) {
-    if (source.role === 'back-hair' && hairHang) hairHang.free = hairHang.free.map((share) => share * kept)
   }
 }
 

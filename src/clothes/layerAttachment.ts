@@ -517,8 +517,29 @@ function overFrontHair(
   })
 }
 
-/** At most about how many points of an ornament are read for the hair it is seen on. */
-const PINS = 48
+/** How many points across, and down, an ornament is read at for the hair it is seen on. */
+const PIN_CELLS = 7
+
+/** Of the points an ornament is drawn at, one for each cell of a grid over them that it reaches: the nearest to the cell's middle. */
+function spreadOver(samples: readonly AttachmentSample[]): AttachmentSample[] {
+  let [left, right, top, bottom] = [Infinity, -Infinity, Infinity, -Infinity]
+  for (const { x, y } of samples) {
+    left = Math.min(left, x)
+    right = Math.max(right, x)
+    top = Math.min(top, y)
+    bottom = Math.max(bottom, y)
+  }
+  const cell = (at: number, from: number, to: number) => ((at - from) / Math.max(1e-6, to - from)) * PIN_CELLS
+  const picked = new Map<number, { sample: AttachmentSample; away: number }>()
+  for (const sample of samples) {
+    const [across, down] = [cell(sample.x, left, right), cell(sample.y, top, bottom)]
+    const [column, row] = [across, down].map((at) => Math.min(PIN_CELLS - 1, Math.floor(at)))
+    const away = Math.hypot(across - column - 0.5, down - row - 0.5)
+    const key = row * PIN_CELLS + column
+    if (!(away >= (picked.get(key)?.away ?? Infinity))) picked.set(key, { sample, away })
+  }
+  return [...picked.values()].map(({ sample }) => sample)
+}
 
 /**
  * The hair such an ornament is seen on, point by point. The back hair, whole behind it all, carries it, but hangs back
@@ -541,13 +562,11 @@ function pinnedTo(
   const hostPixels = readPixels?.(host.source) ?? null
   const covers = (at: AttachmentHost, pixels: Anime25DAttachmentPixels | null, sample: AttachmentSample) =>
     !!pixels && attachmentCoverage([sample], at.source, pixels) > 0.5
-  const solid = samples.filter(({ weight }) => weight > 0.5)
-  const every = Math.max(1, Math.ceil(solid.length / PINS))
   const pins: HairPin[] = []
-  for (let i = 0; i < solid.length; i += every) {
-    const { x, y } = solid[i]
-    const front = under.find(({ candidate, pixels }) => covers(candidate, pixels, solid[i]))?.candidate
-    if (!front && !covers(host, hostPixels, solid[i])) continue
+  for (const sample of spreadOver(samples.filter(({ weight }) => weight > 0.5))) {
+    const { x, y } = sample
+    const front = under.find(({ candidate, pixels }) => covers(candidate, pixels, sample))?.candidate
+    if (!front && !covers(host, hostPixels, sample)) continue
     pins.push({ restX: x, restY: y, x, y, toX: x, toY: y, front: !!front, hang: (front ?? host).secondaryDeformation.hairHang ?? null })
   }
   return pins.length ? { pinnedTo: { back: host.secondaryDeformation.hairHang ?? null, pins } } : {}

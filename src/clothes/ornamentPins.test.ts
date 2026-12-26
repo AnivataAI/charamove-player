@@ -3,7 +3,7 @@ import type { HairPin, PinnedHair } from './ornamentPins'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { bindHairHang, hairHangOffset, writeHairHang } from '../hair/hairHang'
-import { hangKept, hangPinned } from './ornamentPins'
+import { alignHairHangs, hangKept, hangPinned, hangsPinned } from './ornamentPins'
 
 const FACE = { cy: 150, y0: 0, y1: 300 }
 const NECK = { neckPivotY: 320, neckBottom: 400 }
@@ -61,4 +61,34 @@ test('a turned ornament hangs by where its own key lays it, not by where it is d
     assert.ok(Math.hypot(moved.x - mean.x, moved.y - mean.y) < 0.01, `${shift}: ${moved.x}, ${moved.y} for ${mean.x}, ${mean.y}`)
   }
   assert.ok(mean.x > 5)
+})
+
+test('all front hair comes to hang at one rate, and working the hangs out again starts from the hair as bound', () => {
+  const pinned = pinnedOn(6, 6)
+  const fronts = [0.5, 2.2].map((ratio) => bindHairHang([ratio], true, FACE, 380, 170)!)
+  const layers = [
+    ...fronts.map((hairHang) => ({ source: { role: 'front-hair' }, secondaryDeformation: { hairHang } })),
+    { source: { role: 'back-hair' }, secondaryDeformation: { hairHang: pinned.back } },
+    { source: { role: 'headwear' }, attachment: { pinnedTo: pinned }, secondaryDeformation: {} },
+  ] as unknown as Parameters<typeof alignHairHangs>[0]
+  const anchors = { face: FACE, neckPivot: { x: 0, y: NECK.neckPivotY }, neckBottom: NECK.neckBottom } as unknown as Parameters<typeof alignHairHangs>[1]
+  const slowest = Math.min(...fronts.map(({ rate }) => rate))
+  alignHairHangs(layers, anchors)
+  assert.deepEqual(fronts.map(({ rate }) => rate), [slowest, slowest])
+  const { kept } = pinned.back!
+  assert.ok(kept > 0.1 && kept < 1)
+  alignHairHangs(layers, anchors)
+  assert.equal(pinned.back!.kept, kept)
+  // The ornament gone, the hair hangs in full again.
+  alignHairHangs(layers.slice(0, 3), anchors)
+  assert.equal(pinned.back!.kept, 1)
+})
+
+test('an ornament hangs with its hair where all of that hair reaches the canvas cut', () => {
+  const pinned = pinnedOn(0, 6)
+  const frame = { expression: { physics: true } } as unknown as Anime25DSecondaryDeformationFrame
+  assert.equal(hangsPinned(pinned, frame), false)
+  writeHairHang(pinned.back!, { ...NECK, headRollAngle: 0.3, bodyPivotY: 420, bodyBendHeight: 200 }, 0)
+  assert.equal(pinned.back!.y.at(-1), 0)
+  assert.ok(hangsPinned(pinned, frame))
 })

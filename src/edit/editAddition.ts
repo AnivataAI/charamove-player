@@ -11,6 +11,7 @@ import { releaseCompiledGpu } from '../bind/playerPackage'
 import { figureRestOf } from '../body/figureSkeleton'
 import { bindAnime25DLayerAttachment } from '../clothes/layerAttachment'
 import { isPieceId, layerMount } from '../clothes/layerMount'
+import { alignHairHangs } from '../clothes/ornamentPins'
 import { createCutTexture } from '../clothes/partSplit'
 import { surfacePixels, wornSurface } from '../clothes/wornSurface'
 import { headTurnFeatures } from '../head/headTurn'
@@ -349,6 +350,7 @@ export function placeAddedLayers(
     }
   }
   forget(live, gone)
+  alignHairHangs(live, context.playback.anchors)
   releaseCompiledGpu(context.gl, [...gone], null, null)
   added.entries = entries
   return live

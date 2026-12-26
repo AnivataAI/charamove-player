@@ -1,5 +1,7 @@
+import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
 import type { HairCarryFrame, HairHang } from '../hair/hairHang'
 import type { MovedPoint } from '../mesh/attachmentMesh'
+import type { Anime25DPlaybackAnchors } from '../package/types'
 import type { Anime25DSecondaryDeformationFrame } from '../stage/secondaryDeformation'
 import { hairHangOffset, writeHairHang } from '../hair/hairHang'
 import { turnOf } from '../mesh/attachmentMesh'
@@ -34,7 +36,7 @@ export function hangMove(hang: Readonly<HairHang> | null, front: boolean, frame:
 
 /** Whether any of it hangs back this frame: upright nothing does. */
 export function hangsPinned({ back, pins }: Readonly<PinnedHair>, frame: Readonly<Anime25DSecondaryDeformationFrame>): boolean {
-  const hung = (hang: Readonly<HairHang> | null) => !!hang && hang.y[hang.y.length - 1] !== 0
+  const hung = (hang: Readonly<HairHang> | null) => !!hang && (hang.x[hang.x.length - 1] !== 0 || hang.y[hang.y.length - 1] !== 0)
   return Boolean(frame.expression.physics) && (hung(back) || pins.some((pin) => hung(pin.hang)))
 }
 
@@ -116,7 +118,7 @@ export function hangKept({ pins }: Readonly<PinnedHair>, faceHeight: number, nec
   const tilted = (hang: HairHang): HairHang => {
     let copy = hung.get(hang)
     if (!copy) {
-      copy = { ...hang, roll: { at: 0, speed: 0 }, lean: { at: 0, speed: 0 }, settled: false, x: hang.x.slice(), y: hang.y.slice() }
+      copy = { ...hang, kept: 1, roll: { at: 0, speed: 0 }, lean: { at: 0, speed: 0 }, settled: false, x: hang.x.slice(), y: hang.y.slice() }
       writeHairHang(copy, { ...neck, headRollAngle: JUDGED_AT }, 0)
       hung.set(hang, copy)
     }
@@ -136,4 +138,20 @@ export function hangKept({ pins }: Readonly<PinnedHair>, faceHeight: number, nec
     toY + turn.sine * (point.x - x) + turn.cosine * (point.y - y) - point.toY,
   )).sort((a, b) => a - b)
   return Math.min(1, MAY_SLIP * faceHeight / Math.max(1e-6, off[off.length >> 1]))
+}
+
+/**
+ * Fits the hangs of a figure's hair to one another, once its ornaments are bound: all front hair comes to hang at one
+ * rate, the slowest of them, so that a fringe and the locks beside it stay together meanwhile; and all back hair hangs
+ * back only as far as the ornaments lying on both can follow. Done again it starts from the hair as it was bound.
+ */
+export function alignHairHangs(layers: readonly Pick<Anime25DGpuLayer, 'source' | 'attachment' | 'secondaryDeformation'>[], anchors: Readonly<Anime25DPlaybackAnchors>): void {
+  const { face, neckPivot, neckBottom } = anchors
+  const hangs = (role: string) => layers.flatMap(({ source, secondaryDeformation: { hairHang } }) => source.role === role && hairHang ? [hairHang] : [])
+  const front = hangs('front-hair')
+  const rate = Math.min(...front.map((hang) => hang.rate))
+  for (const hang of front) hang.rate = rate
+  const kept = Math.min(1, ...layers.map(({ attachment }) =>
+    attachment?.pinnedTo ? hangKept(attachment.pinnedTo, face.y1 - face.y0, { neckPivotY: neckPivot.y, neckBottom }) : 1))
+  for (const hang of hangs('back-hair')) hang.kept = kept
 }

@@ -35,7 +35,7 @@ const TILTED = 0.1
 /**
  * How one layer of hair hangs back from a tilt of the head, toward the vertical: gravity stays down while the head
  * tilts. What hangs back is a height's, the same all across the layer: hair side by side moves together, however high
- * each of its locks starts in the drawing. Rear hair comes away from the skull at the top of the face; front hair lies
+ * each of its locks starts in the drawing (only where a package pins a hairline do the roots there hold back from it). Rear hair comes away from the skull at the top of the face; front hair lies
  * on the brow, all of its layers alike, and hangs free only below the eyes.
  */
 export interface HairHang {
@@ -48,7 +48,9 @@ export interface HairHang {
   free: Float64Array
   /** What of the free share a full turn gives back. */
   freeTurned: number
-  /** How fast it comes to hang as the head tilts, rad/s, critically damped. */
+  /** How much of the free share it keeps under an ornament that lies on it and on front hair (ornamentPins.ts). */
+  kept: number
+  /** How fast it comes to hang as the head tilts, rad/s, critically damped. All front hair goes at one rate (alignHairHangs). */
   rate: number
   /** The head's roll and the body's lean it hangs from by now, and how fast they go; `settled` false before the first. */
   roll: HangLag
@@ -120,6 +122,7 @@ export function bindHairHang(
     brow: Float64Array.from({ length: HANG_STEPS }, middle).map((y) => frontHair ? BROW * smoothstep((y - heldY) / (from - heldY)) : 0),
     free: Float64Array.from({ length: HANG_STEPS }, middle).map((y) => share * smoothstep((y - from) / (freeY - from))),
     freeTurned: frontHair ? SIDE_LOCK_TURNED : REAR_TURNED,
+    kept: 1,
     rate: hairHangRate(Math.max(...lengthRatios), frontHair),
     roll: { at: 0, speed: 0 },
     lean: { at: 0, speed: 0 },
@@ -158,7 +161,7 @@ export function writeHairHang(hang: HairHang, frame: Readonly<HairCarryFrame>, b
   const side = Math.max(-1, Math.min(1, (hang.roll.at + hang.lean.at) / TILTED))
   const away = -side * (frame.expression?.headYaw ?? 0)
   const brow = 1 - BROW_TURNED * smoothstep(away / BROW_TURNED_AT)
-  const free = 1 - hang.freeTurned * smoothstep(away)
+  const free = hang.kept * (1 - hang.freeTurned * smoothstep(away))
   let above = carried(hang.heldY)
   let across = 0
   let down = 0

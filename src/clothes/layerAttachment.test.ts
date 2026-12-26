@@ -258,6 +258,17 @@ test('an ornament hangs back from a tilt as the hair it is seen on does, though 
   assert.ok(!past.pinned && Math.abs(past.x - rearAt) < 0.05, `${past.x} for ${rearAt}`)
 })
 
+test('an ornament is read for the hair under it across its width, whatever its size', () => {
+  for (const [w, h] of [[24, 96], [48, 48], [32, 48], [25, 97]]) {
+    const [front, back] = [host(layer('front-hair', 'head', 0, 0, 200, 200)), host(layer('back-hair', 'head', 0, 0, 200, 200))]
+    const art = layer('headwear', 'head', 10, 10, w, h)
+    const read = (l: Anime25DPlaybackLayer) => l === art ? pixels(w, h, () => true) : pixels(200, 200, (x) => l !== front.source || x < 10 + w / 2)
+    const { pins } = bindAnime25DLayerAttachment(art, [back, front, host(art)], anchors, null, 1024, read)!.pinnedTo!
+    const onFront = pins.filter((pin) => pin.front).length / pins.length
+    assert.ok(onFront > 0.35 && onFront < 0.65, `${w} by ${h}: ${onFront}`)
+  }
+})
+
 test('an ornament on the head side turns with the coiffure, not left behind with the back hair', () => {
   const width = 100
   const height = 120
