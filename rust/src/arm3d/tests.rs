@@ -206,6 +206,43 @@ fn a_busts_held_arm_is_cut_where_its_gesture_draws_none() {
 }
 
 #[test]
+fn an_elbow_the_box_cuts_short_is_cut_on_past_that_side_as_its_edge_was_going() {
+    use super::prepare::{HeldOn, Rect, held_clip};
+    // (arm3d.test.ts's own cases: the ground under an edge rising a pixel along, a line along it, and along the top.)
+    let on = HeldOn { gesture: &[0; 16], body: &[0; 16], under: &[0; 16], portrait: &[0; 16] };
+    for mirrored in [false, true] {
+        let cut = |wide: f64, tall: usize, hides: bool, columns: &[usize]| -> Vec<[usize; 2]> {
+            let pixels = (0..48 * 60)
+                .flat_map(|i| {
+                    let (column, row) = (if mirrored { 47 - i % 48 } else { i % 48 }, i / 48);
+                    let edge = tall - column;
+                    if hides && column > 44 && row >= 50 {
+                        return [0, 0, 0, 255];
+                    }
+                    [if row > edge || row < 6 { 255 } else { 0 }, if row == edge { 255 } else { 0 }, 0, 255]
+                })
+                .collect::<Vec<u8>>();
+            let area = Rect { x: if mirrored { 148.0 - wide } else { 100.0 }, y: 200.0, w: wide, h: 60.0 };
+            let (out, rect) = held_clip(Some(&(pixels, Rect { x: 100.0, y: 200.0, w: 48.0, h: 60.0 })), &on, [2, 2], area, None).unwrap();
+            let red = |column: usize, row: usize| {
+                let x = if mirrored { 147 - column as i64 } else { 100 + column as i64 } - rect.x as i64;
+                let o = ((row + 200 - rect.y as usize) * rect.w as usize + x as usize) * 4;
+                out[o] as u16 + out[o + 1] as u16
+            };
+            // The first row cut away under the top's, and the last that is not.
+            columns.iter().map(|&c| [(6..60).find(|&r| red(c, r) == 255).unwrap(), (0..60).rfind(|&r| red(c, r) == 0).unwrap()]).collect()
+        };
+        assert_eq!(cut(48.0, 60, false, &[30, 39, 44, 49]), [[30, 29], [21, 20], [16, 15], [11, 10]], "{mirrored}");
+        // Past as far as it is tall, too, it is one piece.
+        assert_eq!(cut(48.0, 90, false, &[39, 49, 59, 69]), [[51, 50], [41, 40], [31, 30], [21, 20]], "{mirrored}");
+        // What hides it near the side hides it past there.
+        assert_eq!(cut(48.0, 60, true, &[44, 46, 60]), [[16, 15], [14, 59], [6, 59]], "{mirrored}");
+        // Where it ends inside the box, it is as at its last column.
+        assert_eq!(cut(60.0, 60, false, &[47, 55]), [[13, 12], [13, 12]], "{mirrored}");
+    }
+}
+
+#[test]
 fn a_gesture_is_held_off_where_it_is_drawn_as_on_the_web() {
     use super::math::norm;
     use super::reach::{Stance, held_off, held_stance};
@@ -647,6 +684,11 @@ fn a_held_arm_is_cut_away_under_an_elbow_a_few_pixels_off_the_foot_and_has_no_ou
     assert_eq!(at(30, 60), [0, 0], "the arm itself");
     for y in 60..80 {
         assert_eq!(at(6, y), [255, 0], "beside it, {y}");
+    }
+    // Nor any trace of the arm where a side cuts the ground, a little in from its furthest.
+    let (sides, _) = cut(vec![[0.0, 0.0], [0.5, 1.0], [0.5, 80.0], [59.5, 80.0], [59.5, 1.0], [60.0, 0.0], [40.0, 0.0], [40.0, 30.0], [20.0, 30.0], [20.0, 0.0]]);
+    for x in [0, 59] {
+        assert_eq!(sides[(50 * 60 + x) * 4..(50 * 60 + x) * 4 + 2], [255, 0], "{x}");
     }
     // Down to the foot, the elbow has no ground under it.
     let (whole, _) = clip(80.0);

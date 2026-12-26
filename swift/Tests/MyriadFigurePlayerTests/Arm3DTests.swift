@@ -1174,6 +1174,46 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
     #expect(Arm3D.groundClip(ground, s: Arm3D.P2(50, 10), e: Arm3D.P2(50, 60), w: Arm3D.P2(50, 110), reach: 30, foreReach: 10, portraitOn: behind, past: false) == nil)
 }
 
+/// An elbow its gesture's box cuts short is cut on past that side as its edge was going, not level.
+@Test func anElbowTheBoxCutsShortIsCutOnPastThatSideAsItsEdgeWasGoing() throws {
+    // (arm3d.test.ts's own cases: the ground under an edge rising a pixel along, a line along it, and along the top.)
+    let none = [UInt8](repeating: 0, count: 16)
+    let on = Arm3D.HeldOn(gesture: none, body: none, under: none, portrait: none)
+    for mirrored in [false, true] {
+        func cut(_ wide: Double, _ tall: Int, hides: Bool = false, _ columns: [Int]) throws -> [[Int]] {
+            var pixels: [UInt8] = []
+            for i in 0..<(48 * 60) {
+                let column = mirrored ? 47 - i % 48 : i % 48, row = i / 48
+                let edge = tall - column, hidden = hides && column > 44 && row >= 50
+                let red: UInt8 = !hidden && (row > edge || row < 6) ? 255 : 0
+                let green: UInt8 = !hidden && row == edge ? 255 : 0
+                pixels += [red, green, 0, 255]
+            }
+            let area = Arm3D.Rect(x: mirrored ? 148 - wide : 100, y: 200, w: wide, h: 60)
+            let ground = (pixels: pixels, rect: Arm3D.Rect(x: 100, y: 200, w: 48, h: 60))
+            let out = try #require(Arm3D.heldClip(ground, on, (2, 2), area, forearm: nil))
+            func red(_ column: Int, _ row: Int) -> Int {
+                let x = (mirrored ? 147 - column : 100 + column) - Int(out.rect.x)
+                let o = ((row + 200 - Int(out.rect.y)) * Int(out.rect.w) + x) * 4
+                return Int(out.pixels[o]) + Int(out.pixels[o + 1])
+            }
+            // The first row cut away under the top's, and the last that is not.
+            return columns.map { c in [(6..<60).first { red(c, $0) == 255 } ?? -1, (0..<60).last { red(c, $0) == 0 } ?? -1] }
+        }
+        let past = try cut(48, 60, [30, 39, 44, 49])
+        #expect(past == [[30, 29], [21, 20], [16, 15], [11, 10]], "\(mirrored)")
+        // Past as far as it is tall, too, it is one piece.
+        let low = try cut(48, 90, [39, 49, 59, 69])
+        #expect(low == [[51, 50], [41, 40], [31, 30], [21, 20]], "\(mirrored)")
+        // What hides it near the side hides it past there.
+        let hidden = try cut(48, 60, hides: true, [44, 46, 60])
+        #expect(hidden == [[16, 15], [14, 59], [6, 59]], "\(mirrored)")
+        // Where it ends inside the box, it is as at its last column.
+        let level = try cut(60, 60, [47, 55])
+        #expect(level == [[13, 12], [13, 12]], "\(mirrored)")
+    }
+}
+
 /// A held arm is cut away under an elbow drawn a few pixels off the picture's foot, and has no outline along that foot.
 @Test func aHeldArmIsCutAwayUnderAnElbowAFewPixelsOffTheFootAndHasNoOutlineAlongIt() throws {
     func cutOf(_ rings: [Arm3D.P2]...) throws -> (pixels: [UInt8], rect: Arm3D.Rect) {
@@ -1190,6 +1230,9 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
     #expect(at(30, 79)[0] > 200)
     #expect(at(30, 60) == [0, 0], "the arm itself")
     for y in 60..<80 { #expect(at(6, y) == [255, 0], "beside it, \(y)") }
+    // Nor any trace of the arm where a side cuts the ground, a little in from its furthest.
+    let sides = try cutOf([Arm3D.P2(0, 0), Arm3D.P2(0.5, 1), Arm3D.P2(0.5, 80), Arm3D.P2(59.5, 80), Arm3D.P2(59.5, 1), Arm3D.P2(60, 0), Arm3D.P2(40, 0), Arm3D.P2(40, 30), Arm3D.P2(20, 30), Arm3D.P2(20, 0)])
+    for x in [0, 59] { #expect(Array(sides.pixels[(50 * 60 + x) * 4..<(50 * 60 + x) * 4 + 2]) == [255, 0], "\(x)") }
     // Down to the foot, the elbow has no ground under it.
     let whole = try clip(80)
     for y in 60..<80 { #expect(whole.pixels[(y * 60 + 30) * 4] == 0, "\(y)") }

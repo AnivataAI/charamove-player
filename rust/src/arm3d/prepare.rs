@@ -219,6 +219,37 @@ pub(crate) fn ground_clip(ground: &[Vec<[f64; 2]>], s: [f64; 2], e: [f64; 2], w:
             out
         })
         .collect();
+    // Straight out of a side that cuts it, too: read `BORDER` in from an outline there, it would leave a faint trace of the arm.
+    let out = (BORDER * 3) as f64;
+    let (left, right) = (min(0), max(0));
+    let side_of = |q: &[f64; 2]| {
+        let x = q[0] + rect.x;
+        if x <= left + 1.0 {
+            -out
+        } else if x >= right - 1.0 {
+            rect.w + out
+        } else {
+            0.0
+        }
+    };
+    let moved: Vec<Vec<[f64; 2]>> = moved
+        .iter()
+        .map(|ring| {
+            let side: Vec<f64> = ring.iter().map(side_of).collect();
+            let n = ring.len();
+            let mut on = Vec::with_capacity(n + 4);
+            for (i, at) in ring.iter().enumerate() {
+                let far = [side[i], at[1]];
+                match (side[i] != 0.0, side[(i + n - 1) % n] == side[i], side[(i + 1) % n] == side[i]) {
+                    (true, true, true) => on.push(far),
+                    (true, false, true) => on.extend([*at, far]),
+                    (true, true, false) => on.extend([far, *at]),
+                    _ => on.push(*at),
+                }
+            }
+            on
+        })
+        .collect();
     let field = coverage(&moved, rw, rh, 1.0, 3.0);
     let portrait = portrait_on(rect);
     let mut pixels = vec![0u8; rw * rh * 4];
@@ -278,6 +309,109 @@ pub(crate) fn body_over(on: &mut [u8], rect: Rect, body: &[u8], size: [usize; 2]
 /// `PAST`: how far past the gesture's box a held arm is still cut: the modelled sleeve is a little wider than any drawn.
 const PAST: f64 = 80.0;
 
+/// `STEEPEST`: the most an end of the ground widens past the box, a pixel along.
+const STEEPEST: f64 = 3.0;
+
+/// One stretch of the ground down the last column read: its rows, how fast each end widens a pixel along, and the rows
+/// that are its own.
+struct Stretch {
+    top: f64,
+    foot: f64,
+    up: f64,
+    down: f64,
+    low: f64,
+    high: f64,
+}
+
+/// `groundPast`: how the ground goes on past a side where its gesture's box cuts it, each end of a stretch of it there
+/// widening as it does over the `BORDER` before, or level where it does not. All level, an elbow the box cuts short would
+/// stand out as a ledge.
+struct GroundPast<'a> {
+    pixels: &'a [u8],
+    w: usize,
+    h: usize,
+    from: usize,
+    ends: Vec<Stretch>,
+}
+
+impl<'a> GroundPast<'a> {
+    /// None where the ground ends inside the box.
+    fn of((pixels, rect): &'a (Vec<u8>, Rect), area: Rect, right: bool) -> Option<Self> {
+        let (w, h) = (rect.w as usize, rect.h as usize);
+        let inside = if right { rect.x + rect.w < area.x + area.w - 2.0 } else { rect.x > area.x + 2.0 };
+        if w <= BORDER * 4 || inside {
+            return None;
+        }
+        let from = if right { w - 1 - BORDER } else { BORDER };
+        let stretches = |column: usize| {
+            let mut out: Vec<[usize; 2]> = Vec::new();
+            for row in (0..h).filter(|&row| share(pixels, w, row, column) >= 128) {
+                match out.last_mut() {
+                    Some(last) if last[1] + 1 == row => last[1] = row,
+                    _ => out.push([row, row]),
+                }
+            }
+            out
+        };
+        // (An end with no line along it is where the portrait hides the ground, not an edge of it.)
+        let lined = |row: usize| pixels[(row * w + from) * 4 + 1] >= 128;
+        let now = stretches(from);
+        let before = stretches(if right { from - BORDER } else { from + BORDER });
+        let steep = |by: f64| (by / BORDER as f64).clamp(0.0, STEEPEST);
+        let ends = now
+            .iter()
+            .enumerate()
+            .map(|(k, &[top, foot])| {
+                let mut was = before.iter().filter(|q| q[0] <= foot && q[1] >= top);
+                let first = was.next();
+                let last = was.next_back().or(first);
+                Stretch {
+                    top: top as f64,
+                    foot: foot as f64,
+                    // (At the picture's own top or foot there is no edge to follow.)
+                    up: first.filter(|_| top > 0 && lined(top)).map_or(0.0, |q| steep(q[0] as f64 - top as f64)),
+                    down: last.filter(|_| foot + 1 < h && lined(foot)).map_or(0.0, |q| steep(foot as f64 - q[1] as f64)),
+                    // Its own rows alone: halfway to the next stretch.
+                    low: if k > 0 { (now[k - 1][1] + top) as f64 / 2.0 } else { 0.0 },
+                    high: now.get(k + 1).map_or(h as f64 - 1.0, |q| (foot + q[0]) as f64 / 2.0),
+                }
+            })
+            .collect();
+        Some(Self { pixels, w, h, from, ends })
+    }
+
+    /// The row of the last column that `gy` wears `past` it.
+    fn row(&self, gy: f64, past: f64) -> usize {
+        let mut best = gy.clamp(0.0, self.h as f64 - 1.0) as usize;
+        let mut most = None;
+        for &Stretch { top, foot, up, down, low, high } in &self.ends {
+            let upper = gy < (top - up * past + foot + down * past) / 2.0;
+            // Each half of it by its own end, and no further than its middle.
+            let middle = (top + foot) / 2.0;
+            let row = if upper { (gy + up * past).clamp(low, middle) } else { (gy - down * past).clamp(middle, high) } as usize;
+            let here = share(self.pixels, self.w, row, self.from);
+            if most.is_none_or(|most| here > most) {
+                (most, best) = (Some(here), row);
+            }
+        }
+        best
+    }
+
+    /// How much of it is left on column `gx` by what hides it there and not on the last column read.
+    fn shown(&self, gy: f64, gx: f64) -> f64 {
+        let row = gy.clamp(0.0, self.h as f64 - 1.0) as usize;
+        let there = share(self.pixels, self.w, row, self.from);
+        let here = share(self.pixels, self.w, row, gx.clamp(0.0, self.w as f64 - 1.0) as usize);
+        if there > 0 { (here as f64 / there as f64).min(1.0) } else { 1.0 }
+    }
+}
+
+/// How much of a pixel of the ground is cut or its edge.
+fn share(pixels: &[u8], w: usize, row: usize, column: usize) -> u16 {
+    let i = (row * w + column) * 4;
+    pixels[i] as u16 + pixels[i + 1] as u16
+}
+
 /// On the gesture's pixels: the gesture itself, the body its arm leaves, the figure without her drawn arm, and the
 /// portrait whole.
 pub(crate) struct HeldOn<'a> {
@@ -288,7 +422,7 @@ pub(crate) struct HeldOn<'a> {
 }
 
 /// `arm3DHeldClip`: where a bust's held arm is cut away, on its gesture's box (`area`, `size` pixels of `on` over it)
-/// and `PAST` about it: the ground's red and green, its edge carried on past its box (the line of it below only where it
+/// and `PAST` about it: the ground's red and green, its edge carried on past its box (`GroundPast`; the line of it below only where it
 /// runs down: one running along the picture's foot would go on as a thick stump), and in blue the forearm where the
 /// gesture draws none and what is under it already shows what the gesture does there. `forearm` (elbow, wrist): none for
 /// one that swings off its drawing.
@@ -297,6 +431,7 @@ pub(crate) fn held_clip(ground: Option<&(Vec<u8>, Rect)>, on: &HeldOn, size: [us
     let rect = Rect { x: x0, y: y0, w: (area.x + area.w).ceil() + PAST - x0, h: (area.y + area.h).ceil() + PAST - y0 };
     let (rw, rh) = (rect.w as usize, rect.h as usize);
     let mut pixels = vec![0u8; rw * rh * 4];
+    let [left, right] = [false, true].map(|right| ground.and_then(|ground| GroundPast::of(ground, area, right)));
     let mut any = false;
     for row in 0..rh {
         let y = rect.y + row as f64 + 0.5;
@@ -307,11 +442,14 @@ pub(crate) fn held_clip(ground: Option<&(Vec<u8>, Rect)>, on: &HeldOn, size: [us
             if let Some((ground, g)) = ground {
                 let (gx, gy) = ((x - g.x).floor(), (y - g.y).floor());
                 if gx >= -PAST && gx < g.w + PAST && gy >= -PAST && gy < g.h + PAST {
-                    let i = (gy.clamp(0.0, g.h - 1.0) as usize * g.w as usize + gx.clamp(0.0, g.w - 1.0) as usize) * 4;
-                    let above = ((g.h as usize).saturating_sub(1 + BORDER * 2) * g.w as usize + gx.clamp(0.0, g.w - 1.0) as usize) * 4;
+                    let on = right.as_ref().filter(|on| gx > on.from as f64).or(left.as_ref().filter(|on| gx < on.from as f64));
+                    let from = on.map_or(gx.clamp(0.0, g.w - 1.0) as usize, |on| on.from);
+                    let i = (on.map_or(gy.clamp(0.0, g.h - 1.0) as usize, |on| on.row(gy, (gx - from as f64).abs())) * g.w as usize + from) * 4;
+                    let above = ((g.h as usize).saturating_sub(1 + BORDER * 2) * g.w as usize + from) * 4;
                     let line = if gy < g.h { ground[i + 1] } else { ground[i + 1].min(ground[above + 1]) };
-                    pixels[o] = ground[i].saturating_add(ground[i + 1] - line);
-                    pixels[o + 1] = line;
+                    let shown = on.map_or(1.0, |on| on.shown(gy, gx));
+                    pixels[o] = js_round(ground[i].saturating_add(ground[i + 1] - line) as f64 * shown) as u8;
+                    pixels[o + 1] = js_round(line as f64 * shown) as u8;
                 }
             }
             if let Some([e, w]) = forearm {

@@ -751,6 +751,48 @@ test('a bust\'s held arm is cut where its gesture draws none and what is under i
   assert.deepEqual([...on].filter((_, i) => i % 4 === 3), [200, 90, 180, 0, 0, 90, 180, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 })
 
+test('an elbow its gesture\'s box cuts short is cut on past that side as its edge was going, not level', () => {
+  // Forty-eight pixels wide, sixty high: the ground under an edge rising a pixel along toward the right, a line along it,
+  // and along the top. `tall`: how many rows of it are left under that edge on the right.
+  const none = new Uint8ClampedArray(16)
+  const cut = (wide: number, mirrored: boolean, tall = 60, hides = false) => {
+    const pixels = new Uint8ClampedArray(Array.from({ length: 48 * 60 }, (_, i) => {
+      const column = mirrored ? 47 - i % 48 : i % 48
+      const row = Math.floor(i / 48)
+      const edge = tall - column
+      // (`hides`: the portrait lies over the last three columns, the lowest ten rows.)
+      if (hides && column > 44 && row >= 50) return [0, 0, 0, 255]
+      return [row > edge || row < 6 ? 255 : 0, row === edge ? 255 : 0, 0, 255]
+    }).flat())
+    const box = { x: mirrored ? 148 - wide : 100, y: 200, w: wide, h: 60 }
+    const steps = arm3DHeldClipSteps({ pixels, rect: { x: 100, y: 200, w: 48, h: 60 } }, { pixels: none, width: 2, height: 2 }, box, none, none, none, null)
+    let at = steps.next()
+    while (!at.done) at = steps.next()
+    const { pixels: out, rect } = at.value!
+    // The first row cut away under the top's, and the last that is not.
+    return (column: number) => {
+      const x = (mirrored ? 47 - column : column) + 100 - rect.x
+      const rows = Array.from({ length: 60 }, (_, row) => {
+        const o = ((row + 200 - rect.y) * rect.w + x) * 4
+        return out[o] + out[o + 1]
+      })
+      return [rows.indexOf(255, 6), rows.lastIndexOf(0)]
+    }
+  }
+  for (const mirrored of [false, true]) {
+    const past = cut(48, mirrored)
+    assert.deepEqual([30, 39, 44, 49].map(past), [[30, 29], [21, 20], [16, 15], [11, 10]], `${mirrored}`)
+    // Past as far as it is tall, too, it is one piece.
+    const low = cut(48, mirrored, 90)
+    assert.deepEqual([39, 49, 59, 69].map(low), [[51, 50], [41, 40], [31, 30], [21, 20]], `${mirrored}`)
+    // What hides it near the side hides it past there.
+    assert.deepEqual([44, 46, 60].map(cut(48, mirrored, 60, true)), [[16, 15], [14, 59], [6, 59]], `${mirrored}`)
+    // Where it ends inside the box, it is as at its last column.
+    const level = cut(60, mirrored)
+    assert.deepEqual([47, 55].map(level), [[13, 12], [13, 12]], `${mirrored}`)
+  }
+})
+
 test('a held arm is cut away under an elbow drawn a few pixels off the picture\'s foot, and has no outline along that foot', () => {
   const page = installPaintPage()
   try {

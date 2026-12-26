@@ -210,6 +210,11 @@ extension Arm3D {
             }
             moved.append(out)
         }
+        // Straight out of a side that cuts it, too: read `groundBorder` in from an outline there, it would leave a faint
+        // trace of the arm.
+        let left = points.reduce(Double.infinity) { fmin($0, $1.x) }
+        let right = points.reduce(-Double.infinity) { fmax($0, $1.x) }
+        moved = moved.map { goneOut($0, rect, left: left, right: right) }
         let field = coverage(moved, rw, rh, 1, 3)
         let portrait = portraitOn(rect)
         var pixels = [UInt8](repeating: 0, count: rw * rh * 4)
@@ -244,6 +249,116 @@ extension Arm3D {
         return any ? (pixels, rect) : nil
     }
 
+    /// A ring of the ground (on `rect`), run straight out of a side of it that cuts it: the ground's own from `left` to `right`.
+    private static func goneOut(_ ring: [P2], _ rect: Rect, left: Double, right: Double) -> [P2] {
+        let out = Double(groundBorder * 3)
+        let side = ring.map { q -> Double in
+            let x = q.x + rect.x
+            return x <= left + 1 ? -out : x >= right - 1 ? rect.w + out : 0
+        }
+        let n = ring.count
+        var on: [P2] = []
+        for (i, at) in ring.enumerated() {
+            let last = side[(i + n - 1) % n] == side[i], next = side[(i + 1) % n] == side[i]
+            let far = P2(side[i], at.y)
+            if side[i] == 0 || !(last || next) {
+                on.append(at)
+            } else if last && next {
+                on.append(far)
+            } else {
+                on += next ? [at, far] : [far, at]
+            }
+        }
+        return on
+    }
+
+    /// `STEEPEST`: the most an end of the ground widens past the box, a pixel along.
+    private static let steepest = 3.0
+
+    /// `groundPast`: how the ground goes on past a side where its gesture's box cuts it, each end of a stretch of it there
+    /// widening as it does over the `groundBorder` before, or level where it does not. All level, an elbow the box cuts
+    /// short would stand out as a ledge.
+    private struct GroundPast {
+        /// One stretch down the last column read: its rows, how fast each end widens a pixel along, and the rows that are
+        /// its own.
+        struct Stretch { var top: Double, foot: Double, up: Double, down: Double, low: Double, high: Double }
+
+        let from: Int, w: Int, h: Int
+        let pixels: [UInt8]
+        let column: [Int]
+        let ends: [Stretch]
+
+        /// Nil where the ground ends inside the box.
+        init?(_ ground: (pixels: [UInt8], rect: Rect), _ area: Rect, right: Bool) {
+            let rect = ground.rect
+            let across = asIndex(rect.w), rows = asIndex(rect.h)
+            let inside = right ? rect.x + rect.w < area.x + area.w - 2 : rect.x > area.x + 2
+            if across <= groundBorder * 4 || inside { return nil }
+            func shares(_ column: Int) -> [Int] {
+                (0..<rows).map { row -> Int in
+                    let i = (row * across + column) * 4
+                    return Int(ground.pixels[i]) + Int(ground.pixels[i + 1])
+                }
+            }
+            func stretches(_ shares: [Int]) -> [(Int, Int)] {
+                var out: [(Int, Int)] = []
+                for row in 0..<rows where shares[row] >= 128 {
+                    if let last = out.last, last.1 + 1 == row { out[out.count - 1].1 = row } else { out.append((row, row)) }
+                }
+                return out
+            }
+            func steep(_ by: Int) -> Double { fmin(fmax(Double(by) / Double(groundBorder), 0), steepest) }
+            let read = right ? across - 1 - groundBorder : groundBorder
+            from = read
+            w = across
+            h = rows
+            pixels = ground.pixels
+            column = shares(read)
+            // (An end with no line along it is where the portrait hides the ground, not an edge of it.)
+            func lined(_ row: Int) -> Bool { ground.pixels[(row * across + read) * 4 + 1] >= 128 }
+            let now = stretches(column)
+            let before = stretches(shares(right ? read - groundBorder : read + groundBorder))
+            var ends: [Stretch] = []
+            for (k, (top, foot)) in now.enumerated() {
+                let was = before.filter { $0.0 <= foot && $0.1 >= top }
+                // (At the picture's own top or foot there is no edge to follow.)
+                var up = 0.0, down = 0.0
+                if let first = was.first, top > 0, lined(top) { up = steep(first.0 - top) }
+                if let last = was.last, foot + 1 < rows, lined(foot) { down = steep(foot - last.1) }
+                // Its own rows alone: halfway to the next stretch.
+                let low = k > 0 ? Double(now[k - 1].1 + top) / 2 : 0
+                let high = k + 1 < now.count ? Double(foot + now[k + 1].0) / 2 : Double(rows - 1)
+                ends.append(Stretch(top: Double(top), foot: Double(foot), up: up, down: down, low: low, high: high))
+            }
+            self.ends = ends
+        }
+
+        /// The row of the last column that `gy` wears `past` it.
+        func row(_ gy: Double, _ past: Double) -> Int {
+            var best = asIndex(fmin(fmax(gy, 0), Double(h - 1)))
+            var most = -1
+            for end in ends {
+                // Each half of it by its own end, and no further than its middle.
+                let middle = (end.top + end.foot) / 2
+                let upper = gy < (end.top - end.up * past + end.foot + end.down * past) / 2
+                let row = asIndex(upper ? fmin(fmax(gy + end.up * past, end.low), middle) : fmin(fmax(gy - end.down * past, middle), end.high))
+                if column[row] > most {
+                    most = column[row]
+                    best = row
+                }
+            }
+            return best
+        }
+
+        /// How much of it is left on column `gx` by what hides it there and not on the last column read.
+        func shown(_ gy: Double, _ gx: Double) -> Double {
+            let row = asIndex(fmin(fmax(gy, 0), Double(h - 1)))
+            let there = column[row]
+            let i = (row * w + asIndex(fmin(fmax(gx, 0), Double(w - 1)))) * 4
+            return there > 0 ? fmin(Double(Int(pixels[i]) + Int(pixels[i + 1])) / Double(there), 1) : 1
+        }
+    }
+
     /// `arm3DBodyOver`: the body's picture (`size` over `area` of the canvas) in the coverage of `on`, a picture of `rect`
     /// a pixel each.
     static func bodyOver(_ on: inout [UInt8], _ rect: Rect, _ body: [UInt8], _ size: (Int, Int), _ area: Rect) {
@@ -268,7 +383,7 @@ extension Arm3D {
     struct HeldOn { var gesture: [UInt8], body: [UInt8], under: [UInt8], portrait: [UInt8] }
 
     /// `arm3DHeldClip`: where a bust's held arm is cut away, on its gesture's box (`area`, `size` pixels of `on` over it)
-    /// and `past` about it: the ground's red and green, its edge carried on past its box (the line of it below only
+    /// and `past` about it: the ground's red and green, its edge carried on past its box (`GroundPast`; the line of it below only
     /// where it runs down: one running along the picture's foot would go on as a thick stump), and in blue the forearm
     /// where the gesture draws none and what is under it already shows what the gesture does there. `forearm` (elbow, wrist):
     /// none for one that swings off its drawing.
@@ -278,6 +393,8 @@ extension Arm3D {
         let rect = Rect(x: x0, y: y0, w: (area.x + area.w).rounded(.up) + past - x0, h: (area.y + area.h).rounded(.up) + past - y0)
         let rw = asIndex(rect.w), rh = asIndex(rect.h)
         var pixels = [UInt8](repeating: 0, count: rw * rh * 4)
+        let left = ground.flatMap { GroundPast($0, area, right: false) }
+        let right = ground.flatMap { GroundPast($0, area, right: true) }
         var any = false
         for row in 0..<rh {
             let y = rect.y + Double(row) + 0.5
@@ -289,11 +406,22 @@ extension Arm3D {
                     let g = ground.rect
                     let gx = (x - g.x).rounded(.down), gy = (y - g.y).rounded(.down)
                     if gx >= -past && gx < g.w + past && gy >= -past && gy < g.h + past {
-                        let i = (asIndex(clamp(gy, 0, g.h - 1)) * asIndex(g.w) + asIndex(clamp(gx, 0, g.w - 1))) * 4
-                        let above = (Swift.max(0, asIndex(g.h) - 1 - groundBorder * 2) * asIndex(g.w) + asIndex(clamp(gx, 0, g.w - 1))) * 4
+                        var column = asIndex(clamp(gx, 0, g.w - 1)), from = asIndex(clamp(gy, 0, g.h - 1)), shown = 1.0
+                        if let right, gx > Double(right.from) {
+                            column = right.from
+                            from = right.row(gy, gx - Double(column))
+                            shown = right.shown(gy, gx)
+                        } else if let left, gx < Double(left.from) {
+                            column = left.from
+                            from = left.row(gy, Double(column) - gx)
+                            shown = left.shown(gy, gx)
+                        }
+                        let i = (from * asIndex(g.w) + column) * 4
+                        let above = (Swift.max(0, asIndex(g.h) - 1 - groundBorder * 2) * asIndex(g.w) + column) * 4
                         let line = gy < g.h ? ground.pixels[i + 1] : Swift.min(ground.pixels[i + 1], ground.pixels[above + 1])
-                        pixels[o] = UInt8(Swift.min(255, Int(ground.pixels[i]) + Int(ground.pixels[i + 1] - line)))
-                        pixels[o + 1] = line
+                        let red = Swift.min(255, Int(ground.pixels[i]) + Int(ground.pixels[i + 1] - line))
+                        pixels[o] = asU8(jsRound(Double(red) * shown))
+                        pixels[o + 1] = asU8(jsRound(Double(line) * shown))
                     }
                 }
                 if let (e, w) = forearm {
