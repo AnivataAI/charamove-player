@@ -386,7 +386,12 @@ private func locksSwing(_ run: [String: Any], played: [String: Any], wind: Bool,
     let fringe = try #require(RigHairHang(lengthRatios: [0.4],frontHair: true,faceTop: 0,faceBottom: 300,bottomY: 140,lidY: 170))
     let tail = try #require(RigHairHang(lengthRatios: [1],frontHair: false,faceTop: 0,faceBottom: 300,bottomY: 420,lidY: 170))
     func on(_ front: Int, _ back: Int) -> [RigOrnamentPins.Pin] {
-        (0..<front).map { .init(at: .init(Double(60 + $0 * 5),Double(40 + $0 % 3 * 5)),front: true,hair: 3) } + (0..<back).map { .init(at: .init(Double(20 + $0 * 5),Double(260 + $0 % 3 * 5)),front: false,hair: 1) }
+        func pin(_ x: Int, _ y: Int, _ front: Bool) -> RigOrnamentPins.Pin {
+            RigOrnamentPins.Pin(at: SIMD2<Double>(Double(x),Double(y)),front: front,hair: front ? 3 : 1)
+        }
+        let onFront = (0..<front).map { (i: Int) in pin(60 + i * 5,40 + i % 3 * 5,true) }
+        let onBack = (0..<back).map { (i: Int) in pin(20 + i * 5,260 + i % 3 * 5,false) }
+        return onFront + onBack
     }
     func kept(_ pins: [RigOrnamentPins.Pin]) -> Double { RigOrnamentPins.kept(pins,hangs: [1: tail,3: fringe],faceHeight: 300,neckPivotY: 320) }
     #expect(abs(kept(on(6,6)) - 0.8115816839472959) < 1e-9)
