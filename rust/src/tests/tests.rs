@@ -1646,7 +1646,7 @@ fn a_pendant_cut_out_of_her_choker_rides_its_cut_and_swings_below_it() {
         let offset = 30.0 * s * s * (3.0 - 2.0 * s);
         positions.clone_from(&mesh.rest);
         positions[host.clone()].iter_mut().for_each(|p| p[0] += offset);
-        pieces.apply(&mut positions, &mesh, &d, t, 1.0 / 60.0, None, true);
+        pieces.apply(None, &mut Vec::new(), &mut positions, &mesh, &d, t, 1.0 / 60.0, None, true);
         assert!((positions[top][0] - (mesh.rest[top][0] + offset)).abs() < 1e-3, "its cut stays on the choker");
         lag = lag.max(mesh.rest[bottom][0] + offset - positions[bottom][0]);
     }
@@ -3308,7 +3308,7 @@ fn a_piece_cut_out_of_her_sleeve_grows_with_her_arm_as_she_leans() {
     let (arm, own) = (body.lean_scale(0, anchor).unwrap(), body.lean_scale(1, anchor).unwrap());
     assert!((arm - own).abs() > 1e-3, "{arm} {own}");
     let mut positions = mesh.rest.clone();
-    pieces.apply(&mut positions, &mesh, &Driver::default(), 0.0, 1.0 / 60.0, Some(&body), false);
+    pieces.apply(None, &mut Vec::new(), &mut positions, &mesh, &Driver::default(), 0.0, 1.0 / 60.0, Some(&body), false);
     grown_about(&positions, &mesh.rest, mesh.ranges[1].clone().unwrap(), anchor, arm);
 }
 
@@ -3625,7 +3625,7 @@ fn a_hanging_piece_twists_with_her_head_as_an_earring_does() {
     let mut positions = mesh.rest.clone();
     for frame in 0..240 {
         positions.clone_from(&mesh.rest);
-        pieces.apply(&mut positions, &mesh, &d, frame as f64 / 60.0, 1.0 / 60.0, None, true);
+        pieces.apply(None, &mut Vec::new(), &mut positions, &mesh, &d, frame as f64 / 60.0, 1.0 / 60.0, None, true);
     }
     // Turned 0.4 of a radian about its string, its foot narrows to cos 0.4 of its width.
     let width = |p: &[[f32; 2]]| p[right][0] - p[left][0];
@@ -4094,7 +4094,7 @@ fn a_hanging_piece_rides_its_host_s_own_triangle_not_its_cell() {
     // That corner pulled down: the cell bends, but the anchor's own triangle does not move.
     let mut positions = mesh.rest.clone();
     positions[left_out][1] += 6.0;
-    pieces.apply(&mut positions, &mesh, &Driver::default(), 0.0, 1.0 / 60.0, None, true);
+    pieces.apply(None, &mut Vec::new(), &mut positions, &mesh, &Driver::default(), 0.0, 1.0 / 60.0, None, true);
     let gem = mesh.ranges[1].clone().unwrap();
     for v in gem {
         let (p, r) = (positions[v], mesh.rest[v]);
@@ -5368,7 +5368,7 @@ fn a_piece_cut_out_of_a_top_meshed_along_its_drawing_hangs_from_its_even_cells()
         // Her top's even cells 30 px across, its vertices along its drawing left where they are.
         positions.clone_from(&mesh.rest);
         positions[host.vertices.clone()].iter_mut().for_each(|p| p[0] += 30.0);
-        pieces.apply(&mut positions, &mesh, &d, frame as f64 / 60.0, 1.0 / 60.0, None, true);
+        pieces.apply(None, &mut Vec::new(), &mut positions, &mesh, &d, frame as f64 / 60.0, 1.0 / 60.0, None, true);
         assert!((positions[cut][0] - (mesh.rest[cut][0] + 30.0)).abs() < 1e-3, "its cut stays on her top's cells: {}", positions[cut][0] - mesh.rest[cut][0]);
     }
 }

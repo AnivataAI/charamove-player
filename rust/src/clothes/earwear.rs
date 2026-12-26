@@ -603,14 +603,24 @@ impl Pieces {
         Pieces(pieces)
     }
 
-    /// Hangs each piece in `positions` from where its host has been carried this frame at `t`.
+    /// What the piece `layer` was cut out of, if it is one of them.
+    pub(crate) fn host(&self, layer: usize) -> Option<usize> {
+        self.0.iter().find(|p| p.layer == layer).map(|p| p.host)
+    }
+
+    /// Hangs each piece (of `only`, where it is given, just that one) not among the `hung`, and adds it to them, in
+    /// `positions` from where its host has been carried this frame at `t`.
     /// `lean`: a standing figure leaning toward you or away (`ahead`, how far her head besides),
     /// whose pieces grow with their host there, about their cut (`leanAnime25DAttachment`).
     /// Without her `physics` each rides its host unbent (`bendHanging` from an unswung pendulum).
     #[allow(clippy::too_many_arguments)]
-    pub fn apply(&mut self, positions: &mut [[f32; 2]], mesh: &Mesh, d: &Driver, t: f64, dt: f32, lean: Option<&crate::figure::Body>, physics: bool) {
+    pub fn apply(&mut self, only: Option<usize>, hung: &mut Vec<usize>, positions: &mut [[f32; 2]], mesh: &Mesh, d: &Driver, t: f64, dt: f32, lean: Option<&crate::figure::Body>, physics: bool) {
         let (yaw, nod) = (d[Key::angleX], d[Key::angleY]);
         for p in &mut self.0 {
+            if only.is_some_and(|only| only != p.layer) || hung.contains(&p.layer) {
+                continue;
+            }
+            hung.push(p.layer);
             let Some(range) = mesh.ranges[p.layer].clone() else { continue };
             p.pendulum.ahead = lean.map_or(0.0, |b| b.head_ahead());
             let grown = lean.and_then(|b| b.lean_scale(p.host, [p.anchor[0] as f64, p.anchor[1] as f64])).unwrap_or(1.0);
