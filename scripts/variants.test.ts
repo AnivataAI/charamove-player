@@ -1,11 +1,13 @@
 import type { Anime25DGpuLayer } from '../src/bind/layerGpuBinding'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { fakePage } from '../src/bind/atlasReads.test-support'
 import { IDENTITY_DRIVER } from '../src/motion/driver'
 import { isAnime25DPlayback } from '../src/package/types'
 import { FigurePlayer } from '../src/player/player'
 import { fakeCanvas, installStagePage } from '../src/stage/stage.test-support'
+import { readPng } from './parity'
 import { NAMES, variant } from './variants'
 
 test('every variant is a package by the format, and none is the one before it', () => {
@@ -114,5 +116,49 @@ test('a layer carried whole gives with her head once', async () => {
     assert.ok(still.carried > 0, name)
     assert.notDeepEqual(giving.moved, still.moved, `${name}: her head gives`)
     giving.seen.forEach((layers, frame) => layers.forEach((layer, index) => assert.deepEqual(layer, still.seen[frame]![index], `${name}, frame ${frame}, layer ${index}`)))
+  }
+})
+
+/**
+ * What is worn on a layer goes as that layer has gone this frame, wherever it is drawn: bound before what it is worn on is,
+ * a pin drawn behind it still reads it as it is laid, not at rest.
+ */
+test('a pin goes as one like it in the same place, drawn behind what they are worn on or over it', async () => {
+  const { width, height, rgba } = readPng(readFileSync(new URL('../src/fixtures/test-figure/atlas.png', import.meta.url)))
+  const pixel = (x: number, y: number) => [...rgba.subarray((y * width + x) * 4, (y * width + x) * 4 + 4)] as [number, number, number, number]
+  // On a gem cut out of a layer, which bends as it hangs; on a necklace held by her neck and her top both; on an ornament that turns by keys.
+  for (const [name, host, x, y] of [['worn-on-cut-pieces', 'bottomwear', 140, 410], ['worn-on-cut-pieces', 'neckwear', 147, 273], ['as-dressed', 'neckwear', 147, 273], ['head-keys-back-hair-ornaments', 'headwear-pin', 219, 209]] as const) {
+    const playback = variant(name)
+    const at = playback.layers.findIndex((layer: { name: string }) => layer.name === host)
+    const worn = playback.layers[at]
+    const bow = playback.layers.find((layer: { name: string }) => layer.name === 'headwear-bow')
+    // (By a name of its own where its role is none a mount says.)
+    if (worn.role === 'headwear') worn.name = 'headwear:pin'
+    const pin = (called: string) => ({ ...bow, name: called, role: 'objects', side: undefined, mount: worn.name, x, y, w: 6, h: 6 })
+    playback.layers.splice(at, 1, pin('behind'), worn, pin('over'))
+    playback.layers.forEach((layer: { z: number }, z: number) => { layer.z = z })
+    const restore = installStagePage(fakePage({ width, height, pixel }), true)
+    const player = new FigurePlayer(fakeCanvas({ live: {}, draws: 0 }), playback, undefined, () => 0.5)
+    try {
+      await player.loadAtlas('atlas.png')
+      player.resize(300, 680, 1)
+      const layers = (player as unknown as { stage: { layers: Anime25DGpuLayer[] } }).stage.layers
+      const [behind, over] = ['behind', 'over'].map(called => layers.find(layer => layer.source.name === called)!)
+      assert.equal(behind.attachmentHosts![0], over.attachmentHosts![0], `${name}: worn on one layer`)
+      const on = behind.attachmentHosts![0]!
+      assert.ok(on.source.name === worn.name || on.source.name.endsWith(':gem'), `${name}: worn on ${on.source.name}`)
+      let bent = false
+      for (let i = 0; i < 24; i++) {
+        player.set({ ...IDENTITY_DRIVER, physics: true, breathing: true, headYaw: Math.sin(i / 3) * 0.8, torsoTurn: Math.sin(i / 3) * 0.7, bodyLean: 0.4 })
+        player.tick(1 / 15)
+        bent ||= on.deformed.some((v, k) => Math.abs(v - on.rest[k]!) > 0.1)
+        assert.deepEqual(behind.layerTransform, over.layerTransform, `${name}, on ${on.source.name}, frame ${i}`)
+      }
+      assert.ok(bent, `${name}: ${on.source.name} moves in its own place`)
+    }
+    finally {
+      player.dispose()
+      restore()
+    }
   }
 })
