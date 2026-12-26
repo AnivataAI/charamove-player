@@ -1,5 +1,4 @@
 import type { ChestWeightField } from '../body/chestPhysics'
-import type { HairHang } from '../hair/hairHang'
 import type { HeadTurn, HeadTurnOffset } from '../head/headTurn'
 import type { AttachmentTurn, HostKeyMove } from '../head/turnKeyforms'
 import type { AttachmentMesh, AttachmentMeshSample, MovedPoint } from '../mesh/attachmentMesh'
@@ -9,16 +8,16 @@ import type {
   Anime25DSecondaryDeformationBinding,
   Anime25DSecondaryDeformationFrame,
 } from '../stage/secondaryDeformation'
+import type { HairPin, KeyedVertices, PinnedHair } from './ornamentPins'
 import { sampleChestWeight } from '../body/chestPhysics'
 import { packageLayerOf } from '../edit/editPreview'
-import { hairHangOffset } from '../hair/hairHang'
 import { headTurnOffset } from '../head/headTurn'
 import { hostKeyMove, turnKeyformOffset, undoHostKey } from '../head/turnKeyforms'
 import { bindAttachmentMesh, offsetAttachmentMeshSample, sampleAttachmentMesh, turnOf } from '../mesh/attachmentMesh'
-import { DEFAULT_FRONT_HAIR_SWAY, DEFAULT_REAR_HAIR_SWAY } from '../motion/driver'
 import { isAnime25DRigidAttachment } from '../package/anime25dLayerSemantics'
 import { deformAnime25DSecondaryPoint } from '../stage/secondaryDeformation'
 import { layerMount } from './layerMount'
+import { hangMove, hangPinned, hangsPinned } from './ornamentPins'
 import { cutFrom } from './partSplit'
 
 interface AttachmentHost {
@@ -124,13 +123,7 @@ export interface Anime25DLayerAttachment {
   /** A head ornament on the back hair drawn over the front hair: it sits on the head's side (carryWithCoiffure). */
   coiffure?: boolean
   /** Of these, where it is seen on what hair, and how the back hair it rides hangs back from a tilt (hangPinned). */
-  pinnedTo?: { back: HairHang | null; pins: readonly HairPin[] }
-}
-
-/** A point of an ornament, and how the hair it is seen on there hangs back from a tilt. */
-export interface HairPin extends MovedPoint {
-  front: boolean
-  hang: HairHang | null
+  pinnedTo?: PinnedHair
 }
 
 /** Points of the hair an ornament lies on, each read on the hair's mesh. */
@@ -555,54 +548,9 @@ function pinnedTo(
     const { x, y } = solid[i]
     const front = under.find(({ candidate, pixels }) => covers(candidate, pixels, solid[i]))?.candidate
     if (!front && !covers(host, hostPixels, solid[i])) continue
-    pins.push({ x, y, toX: x, toY: y, front: !!front, hang: (front ?? host).secondaryDeformation.hairHang ?? null })
+    pins.push({ restX: x, restY: y, x, y, toX: x, toY: y, front: !!front, hang: (front ?? host).secondaryDeformation.hairHang ?? null })
   }
   return pins.length ? { pinnedTo: { back: host.secondaryDeformation.hairHang ?? null, pins } } : {}
-}
-
-const hangPoint = { x: 0, y: 0 }
-
-/** Moves `point` by how hair at rest height `y` hangs back, `sign` times. */
-function hangMove(hang: Readonly<HairHang> | null, front: boolean, frame: Readonly<Anime25DSecondaryDeformationFrame>, y: number, sign: number, point: { x: number; y: number }): void {
-  if (!hang) return
-  hairHangOffset(hang, y, hangPoint)
-  const sway = front ? frame.expression.fhAmp / DEFAULT_FRONT_HAIR_SWAY : frame.expression.rearHairSway / DEFAULT_REAR_HAIR_SWAY
-  point.x += sign * hangPoint.x * sway
-  point.y += sign * hangPoint.y * sway
-}
-
-const hung = (hang: Readonly<HairHang> | null): boolean => !!hang && hang.y[hang.y.length - 1] !== 0
-
-const pinnedCentre = { x: 0, y: 0, toX: 0, toY: 0 }
-
-/**
- * Hangs an ornament with the hair it is seen on. `turn` and `origin` are its carry by the back hair with that hair's own
- * hang left out; each of its points then hangs as the hair there does, and it goes, stiff, as near to them all as it can.
- */
-function hangPinned(attachment: Readonly<Anime25DLayerAttachment>, frame: Readonly<Anime25DSecondaryDeformationFrame>, origin: { x: number; y: number }, turn: { cosine: number; sine: number }): void {
-  const { pins } = attachment.pinnedTo!
-  const { cosine, sine } = turn
-  const centre = pinnedCentre
-  centre.x = centre.y = centre.toX = centre.toY = 0
-  for (const pin of pins) {
-    const x = pin.x - attachment.x
-    const y = pin.y - attachment.y
-    patchPoint.x = origin.x + cosine * x - sine * y
-    patchPoint.y = origin.y + sine * x + cosine * y
-    hangMove(pin.hang, pin.front, frame, pin.y, 1, patchPoint)
-    const to = pin as { toX: number; toY: number }
-    to.toX = patchPoint.x
-    to.toY = patchPoint.y
-    centre.x += pin.x / pins.length
-    centre.y += pin.y / pins.length
-    centre.toX += pin.toX / pins.length
-    centre.toY += pin.toY / pins.length
-  }
-  turnOf(pins, turn)
-  const x = attachment.x - centre.x
-  const y = attachment.y - centre.y
-  origin.x = centre.toX + turn.cosine * x - turn.sine * y
-  origin.y = centre.toY + turn.sine * x + turn.cosine * y
 }
 
 const coiffureMove: HeadTurnOffset = { x: 0, y: 0 }
@@ -664,13 +612,11 @@ export function writeAnime25DAttachmentTransform(
   attachment: Anime25DLayerAttachment,
   frame: Readonly<Anime25DSecondaryDeformationFrame>,
   output: Float32Array,
+  keyed: Readonly<KeyedVertices> | null = null,
 ): void {
   const { x, y, origin, tangent, binding } = attachment
   // Upright nothing hangs, and it goes as the back hair carries it.
-  const pinned = attachment.pinnedTo && attachment.meshSamples && frame.expression.physics &&
-    (hung(attachment.pinnedTo.back) || attachment.pinnedTo.pins.some((pin) => hung(pin.hang)))
-    ? attachment.pinnedTo
-    : null
+  const pinned = attachment.pinnedTo && attachment.meshSamples && hangsPinned(attachment.pinnedTo, frame) ? attachment.pinnedTo : null
   origin.x = x
   origin.y = y
   tangent.x = x + 1
@@ -706,7 +652,7 @@ export function writeAnime25DAttachmentTransform(
   if (pinned) {
     patchTurn.cosine = cosine
     patchTurn.sine = sine
-    hangPinned(attachment, frame, origin, patchTurn)
+    hangPinned(pinned, attachment, frame, origin, patchTurn, keyed)
     cosine = patchTurn.cosine
     sine = patchTurn.sine
   }
