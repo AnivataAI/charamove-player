@@ -1058,8 +1058,8 @@ export class Arm3DSide {
       : Math.min(1, Math.max(0, this.presence + (active ? 1 : -1) * dt / HANDOVER))
     // It sets off once wholly in, faded in over the drawn arm where that hangs.
     if (this.presence < 1 && !this.aiming) now.motion.wanted = false
+    now.motion.step(time, this.lastTime)
     this.lastTime = time
-    now.motion.step(time)
     const leaving = this.leaving
     if (leaving) {
       leaving.t += dt
@@ -1120,7 +1120,7 @@ export class Arm3DSide {
       this.facedFrom = this.faced
     }
     this.turned = false
-    const stance = this.transit.pose(wanted, Math.min(1 / 30, this.dt))
+    const stance = this.transit.pose(wanted, this.dt)
     this.stance = stance
     if (this.bustLook) {
       const at = this.gestures.indexOf(g)

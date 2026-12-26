@@ -522,7 +522,8 @@ function renderSwift(packages: Packages, cases: Case[], out: string, slot: strin
       if (script) fields.push(`script=${script}`)
       return fields.join('|')
     })
-    const command = ['swift', 'test', '--filter', 'rendersAPackageForComparison']
+    // Built for release (the same pictures, in a fraction of the time), its tests let see inside it as a debug build's are.
+    const command = ['swift', 'test', '-c', 'release', '-Xswiftc', '-enable-testing', '-Xswiftc', '-assert-config', '-Xswiftc', 'Debug', '--filter', 'rendersAPackageForComparison']
     const [file, ...args] = slot ? ['zsh', slot, ...command] : command
     const env = withoutRenderSettings()
     env.MYRIAD_RENDER = specs.join('\n')

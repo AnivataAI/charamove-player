@@ -172,6 +172,11 @@ pub struct MyriadFigure {
     #[export]
     #[var(set = set_bust_fade)]
     bust_fade: bool,
+    /// Held in a pose, she comes round whole in this many seconds, for a recording that is to loop (0: she does not). A
+    /// whole number of breaths, 3.4 seconds each; `autoBlink` and `idleSway` keep their own time.
+    #[export]
+    #[var(set = set_loop_seconds)]
+    loop_seconds: f64,
     values: HashMap<String, f32>,
     switches: HashMap<String, bool>,
     idle: Option<Idle>,
@@ -187,6 +192,7 @@ impl INode2D for MyriadFigure {
             package: GString::new(),
             playing: true,
             bust_fade: false,
+            loop_seconds: 0.0,
             values: p.numbers.iter().map(|(n, rest, _, _)| (n.clone(), *rest)).collect(),
             switches: p.switches.iter().map(|(n, rest)| (n.clone(), *rest)).collect(),
             idle: None,
@@ -288,6 +294,14 @@ impl MyriadFigure {
         }
     }
 
+    #[func]
+    fn set_loop_seconds(&mut self, seconds: f64) {
+        self.loop_seconds = if seconds.is_finite() { seconds.max(0.0) } else { 0.0 };
+        if let Some(loaded) = self.loaded.as_mut() {
+            loaded.core.set_loop(Some(self.loop_seconds));
+        }
+    }
+
     /// Reads the package at `path` (a folder holding `manifest.json` and `atlas.png`, or a bundle's folder) and draws
     /// it from the next frame. False, with an error printed, when it cannot.
     #[func]
@@ -311,6 +325,7 @@ impl MyriadFigure {
         match self.set_up(core) {
             Some(mut loaded) => {
                 Self::apply_bust_fade(&mut loaded, self.bust_fade);
+                loaded.core.set_loop(Some(self.loop_seconds));
                 self.loaded = Some(loaded);
                 self.apply_switches();
                 true
@@ -372,6 +387,13 @@ impl MyriadFigure {
     #[func]
     fn get_switch(&self, name: GString) -> bool {
         self.switches.get(&name.to_string()).copied().unwrap_or(false)
+    }
+
+    /// How far `bodyLift` moves this figure either way (1.14 to 2.4 by its own proportions): asked for more, she is
+    /// drawn as at this. 0 with no package.
+    #[func]
+    fn body_lift_limit(&self) -> f32 {
+        self.loaded.as_ref().map_or(0.0, |l| l.core.body_lift_limit() as f32)
     }
 
     /// Moves her on by `delta` seconds and draws her there.

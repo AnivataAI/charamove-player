@@ -737,6 +737,11 @@ impl FigureCore {
         self.player.set_loop(seconds);
     }
 
+    /// The most `bodyLift` she takes, either way: further, she is drawn as at this (`posture::body_lift_limit`).
+    pub fn body_lift_limit(&self) -> f64 {
+        crate::posture::body_lift_limit(&self.player.rig().playback)
+    }
+
     /// For a host that draws her modelled arms as well as her frame (this crate's `Renderer`, with `step_pose`): her
     /// body answers a hand raised on them too, as the TypeScript player's does (`gestureCarry` of every side's raised
     /// gesture, `Anime25DArmVariants.raised`). Off at first (`gesture-arms`).

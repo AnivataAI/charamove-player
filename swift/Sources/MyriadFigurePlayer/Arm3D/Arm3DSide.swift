@@ -910,7 +910,7 @@ extension Arm3D {
 
         /// `applyOpacity`: steps the arm to `time` and writes the layers' opacities (`set`, by layer): the gesture's
         /// body patch shown, her drawn arm hidden while the model is.
-        mutating func applyOpacity(_ time: Double, loop: Double = 0, _ set: (Int, Double) -> Void) {
+        mutating func applyOpacity(_ time: Double, loop: Double, _ set: (Int, Double) -> Void) {
             guard let shown else { return }
             for k in gestures.indices { gestures[k].motion.loop = loop }
             dt = self.time.map { clamp(time - $0, 0, 0.1) } ?? 0
@@ -955,8 +955,8 @@ extension Arm3D {
             }
             // It sets off once wholly in.
             if presence < 1 && !aiming { gestures[now].motion.wanted = false }
+            gestures[now].motion.step(time, before: lastTime)
             lastTime = time
-            gestures[now].motion.step(time)
             if let was = leaving {
                 let on = was.time + dt
                 leaving = on >= switchTime || was.gesture == now ? nil : (was.gesture, on)
@@ -1012,7 +1012,7 @@ extension Arm3D {
                 facedFrom = faced
             }
             turned = false
-            let stance = transit.pose(wanted, fmin(dt, 1.0 / 30))
+            let stance = transit.pose(wanted, dt)
             self.stance = stance
             if bustLook {
                 wear = wear.count == gestures.count ? turnWear(wear, to: gi, step: dt / wearTime) : gestures.indices.map { $0 == gi ? 1 : 0 }

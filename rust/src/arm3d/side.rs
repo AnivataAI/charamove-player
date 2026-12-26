@@ -1063,8 +1063,8 @@ impl Side {
         if self.presence < 1.0 && !self.aiming {
             self.gestures[now].motion.wanted = false;
         }
+        self.gestures[now].motion.step(time, self.last_time);
         self.last_time = Some(time);
-        self.gestures[now].motion.step(time);
         if let Some((g, t)) = &mut self.leaving {
             *t += dt;
             if *t >= SWITCH || *g == now {
@@ -1191,7 +1191,7 @@ impl Side {
             self.faced_from = self.faced;
         }
         self.turned = false;
-        let stance = self.transit.pose(&wanted, self.dt.min(1.0 / 30.0));
+        let stance = self.transit.pose(&wanted, self.dt);
         self.stance = Some(stance.clone());
         if self.bust_look {
             self.wear = if self.wear.len() == self.gestures.len() { look::turn_wear(&self.wear, gi, self.dt / WEAR) } else { (0..self.gestures.len()).map(|i| if i == gi { 1.0 } else { 0.0 }).collect() };

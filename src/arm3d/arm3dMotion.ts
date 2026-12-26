@@ -1,6 +1,7 @@
 import type { Anime25DArmModel } from '../package/types'
 import type { V3 } from './arm3dMath'
 import { loopRate } from '../motion/loopRate'
+import { MAX_ANIMATION_CATCHUP_SECONDS } from '../player/frameClock'
 import { add, bspline, carry, HAND_CHAINS, len, lerp, mul, norm, slerp, smoothstep, spin, sub } from './arm3dMath'
 
 /** A gesture arm's model on the playback canvas: the archive's, moved from its layer's corner. */
@@ -139,6 +140,11 @@ function handOffsets(shape: Arm3DShape): V3[] {
 
 /** Progress from which a rise slows into the gesture. */
 const ARRIVES = 0.8
+
+/** How many steps of a thirtieth of a second at most a frame of `dt` seconds is for the arm. */
+export function arm3DSteps(dt: number): number {
+  return Math.max(1, Math.ceil(dt * 30 - 1e-6))
+}
 
 class Spring {
   v = 0
@@ -363,9 +369,19 @@ export class Arm3DMotion {
     this.p.v = u < 1 ? from * (6 * u * u - 6 * u) / span + v0 * (3 * u * u - 4 * u + 1) : 0
   }
 
-  step(time: number): void {
-    const dt = this.last === null ? 0 : Math.min(1 / 30, Math.max(0, time - this.last))
+  /**
+   * On to `time`, in steps of a thirtieth of a second at most: a slow frame takes as many as it needs. `before`: when the
+   * arm was last stepped. A gesture it has since come back to was left standing, and takes but one.
+   */
+  step(time: number, before = this.last): void {
+    const most = before === this.last ? MAX_ANIMATION_CATCHUP_SECONDS : 1 / 30
+    const gap = this.last === null ? 0 : Math.min(most, Math.max(0, time - this.last))
     this.last = time
+    const steps = arm3DSteps(gap)
+    for (let i = 0; i < steps; i += 1) this.advance(Math.min(1 / 30, gap / steps))
+  }
+
+  private advance(dt: number): void {
     const before = this.p.x
     // (A whole figure's arm keeps the spring both ways: its modelled forearm, crossing the body, is not yet one to
     // be seen at length.)

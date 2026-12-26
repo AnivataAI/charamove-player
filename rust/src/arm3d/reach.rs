@@ -2,7 +2,7 @@
 //! (`arm3dReach.ts`).
 
 use super::math::{V3, add, carry, cross, dot, len, mul, norm, smoothstep, spin, sub};
-use super::motion::blend_hands;
+use super::motion::{blend_hands, frame_steps};
 
 /// Where a hand is wanted, from its shoulder, in arm lengths (`Anime25DArmAim`): `out` away from
 /// her body, `up`, `forward` toward you; `swivel` turns the elbow about the line from shoulder to
@@ -228,8 +228,9 @@ impl Turn {
     }
 
     fn step(&mut self, dt: f64) {
-        let h = dt / 4.0;
-        for _ in 0..4 {
+        let n = 4 * frame_steps(dt);
+        let h = dt / n as f64;
+        for _ in 0..n {
             self.v = add(self.v, mul(add(mul(self.r, -(self.omega * self.omega)), mul(self.v, -2.0 * self.zeta * self.omega)), h));
             self.r = add(self.r, mul(self.v, h));
         }

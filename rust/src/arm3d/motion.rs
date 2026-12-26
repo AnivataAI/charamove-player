@@ -72,6 +72,11 @@ fn hand_offsets(shape: &Shape) -> Vec<V3> {
     pts
 }
 
+/// `arm3DSteps`: how many steps of a thirtieth of a second at most a frame of `dt` seconds is for the arm.
+pub(super) fn frame_steps(dt: f64) -> usize {
+    ((dt * 30.0 - 1e-6).ceil() as usize).max(1)
+}
+
 /// A damped spring, stepped in four (`Spring`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Spring {
@@ -125,7 +130,7 @@ pub(crate) struct Motion {
     flick: Spring,
     held: f64,
     sway: f64,
-    last: Option<f64>,
+    pub(super) last: Option<f64>,
     direct: f64,
     fall: f64,
     /// `lowerFrom`, `lowerV`, `lowerT`: where the progress was let go from (`None` while wanted),
@@ -349,9 +354,19 @@ impl Motion {
         self.p.v = if u < 1.0 { from * (6.0 * u * u - 6.0 * u) / span + v0 * (3.0 * u * u - 4.0 * u + 1.0) } else { 0.0 };
     }
 
-    pub(crate) fn step(&mut self, time: f64) {
-        let dt = self.last.map_or(0.0, |last| (time - last).clamp(0.0, 1.0 / 30.0));
+    /// On to `time`, in steps of a thirtieth of a second at most: a slow frame takes as many as it needs. `before`: when the
+    /// arm was last stepped. A gesture it has since come back to was left standing, and takes but one.
+    pub(crate) fn step(&mut self, time: f64, before: Option<f64>) {
+        let most = if before == self.last { crate::player::CATCHUP } else { 1.0 / 30.0 };
+        let gap = self.last.map_or(0.0, |last| (time - last).clamp(0.0, most));
         self.last = Some(time);
+        let steps = frame_steps(gap);
+        for _ in 0..steps {
+            self.advance((gap / steps as f64).min(1.0 / 30.0));
+        }
+    }
+
+    fn advance(&mut self, dt: f64) {
         let before = self.p.x;
         // (A whole figure's arm keeps the spring both ways.)
         if self.wanted || self.figure {

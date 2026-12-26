@@ -88,7 +88,7 @@ fn the_arm_rises_holds_and_comes_down_as_the_webs() {
             // (Caught: let go early on its way up, raised again on its way down, let go again from near the top.)
             motion.wanted = if name == "bustCaught" { i < 4 || (20..50).contains(&i) } else { i < 90 };
             t += 1.0 / 60.0;
-            motion.step(t);
+            motion.step(t, motion.last);
             if i % 5 != 4 {
                 continue;
             }
@@ -203,6 +203,56 @@ fn a_busts_held_arm_is_cut_where_its_gesture_draws_none() {
     under[3] = 200;
     body_over(&mut under, Rect { x: 0.0, y: 0.0, w: 4.0, h: 4.0 }, &[0, 0, 0, 90, 0, 0, 0, 180, 0, 0, 0, 0, 0, 0, 0, 0], [2, 2], Rect { x: 1.0, y: 0.0, w: 2.0, h: 4.0 });
     assert_eq!(under.iter().skip(3).step_by(4).copied().collect::<Vec<u8>>(), [200, 90, 180, 0, 0, 90, 180, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+}
+
+#[test]
+fn an_elbow_the_box_cuts_short_is_cut_on_past_that_side_as_its_edge_was_going() {
+    use super::prepare::{HeldOn, Rect, held_clip};
+    // (arm3d.test.ts's own cases: the ground under an edge rising a pixel along, a line along it, and along the top.)
+    let on = HeldOn { gesture: &[0; 16], body: &[0; 16], under: &[0; 16], portrait: &[0; 16] };
+    for mirrored in [false, true] {
+        let clip = |wide: f64, tall: usize, hides: bool, line: usize| {
+            let pixels = (0..48 * 60)
+                .flat_map(|i| {
+                    let (column, row) = (if mirrored { 47 - i % 48 } else { i % 48 }, i / 48);
+                    let edge = tall - column;
+                    if hides && column > 44 && row >= 50 {
+                        return [0, 0, 0, 255];
+                    }
+                    let under = row >= edge + line || row < 6;
+                    [if under { 255 } else { 0 }, if row >= edge && !under { 255 } else { 0 }, 0, 255]
+                })
+                .collect::<Vec<u8>>();
+            let area = Rect { x: if mirrored { 148.0 - wide } else { 100.0 }, y: 200.0, w: wide, h: 60.0 };
+            let (out, rect) = held_clip(Some(&(pixels, Rect { x: 100.0, y: 200.0, w: 48.0, h: 60.0 })), &on, [2, 2], area, None).unwrap();
+            move |column: usize, row: usize| {
+                let x = if mirrored { 147 - column as i64 } else { 100 + column as i64 } - rect.x as i64;
+                let o = ((row + 200 - rect.y as usize) * rect.w as usize + x as usize) * 4;
+                [out[o] as u16, out[o + 1] as u16]
+            }
+        };
+        // The first row cut away under the top's, and the last that is not.
+        let cut = |wide: f64, tall: usize, hides: bool, columns: &[usize]| -> Vec<[usize; 2]> {
+            let at = clip(wide, tall, hides, 1);
+            let share = |c: usize, r: usize| at(c, r).iter().sum::<u16>();
+            columns.iter().map(|&c| [(6..60).find(|&r| share(c, r) == 255).unwrap(), (0..60).rfind(|&r| share(c, r) == 0).unwrap()]).collect()
+        };
+        // The rows of a line seven thick.
+        let line = |tall: usize| -> Vec<[usize; 2]> {
+            let at = clip(48.0, tall, false, 7);
+            [39, 49, 69].iter().map(|&c| [(0..60).find(|&r| at(c, r)[1] == 255).unwrap(), (0..60).rfind(|&r| at(c, r)[1] == 255).unwrap()]).collect()
+        };
+        assert_eq!(cut(48.0, 60, false, &[30, 39, 44, 49]), [[30, 29], [21, 20], [16, 15], [11, 10]], "{mirrored}");
+        // Past as far as it is tall, too, it is one piece.
+        assert_eq!(cut(48.0, 90, false, &[39, 49, 59, 69]), [[51, 50], [41, 40], [31, 30], [21, 20]], "{mirrored}");
+        // Low as it is, the line along it is no thicker past there; and all line, it stays level.
+        assert_eq!(line(87), [[48, 54], [38, 44], [18, 24]], "{mirrored}");
+        assert_eq!(line(94), [[55, 59]; 3], "{mirrored}");
+        // What hides it near the side hides it past there.
+        assert_eq!(cut(48.0, 60, true, &[44, 46, 60]), [[16, 15], [14, 59], [6, 59]], "{mirrored}");
+        // Where it ends inside the box, it is as at its last column.
+        assert_eq!(cut(60.0, 60, false, &[47, 55]), [[13, 12], [13, 12]], "{mirrored}");
+    }
 }
 
 #[test]
@@ -538,6 +588,36 @@ fn a_sleeve_drawn_wider_of_other_lengths_reads_as_no_model() {
 }
 
 #[test]
+fn a_held_arm_keeps_time_however_slow_the_frames_and_takes_one_step_where_it_was_left() {
+    let oracle = oracle();
+    for (name, wave, side) in [("bust", false, 0.0), ("bust", true, 0.0), ("figure", false, 1.0), ("figure", true, 1.0)] {
+        let shape = Shape::of(&model(&oracle, name), 100.0, 50.0);
+        for fps in [60, 25, 24, 12] {
+            let mut motion = Motion::new(&shape, wave, side, false, None, 0.0);
+            (motion.wanted, motion.loop_seconds) = (true, 17.0);
+            let mut hands = Vec::new();
+            for i in 0..=23 * fps {
+                motion.step(i as f64 / fps as f64, motion.last);
+                if i == 6 * fps || i == 23 * fps {
+                    hands.push(motion.pose(shape.rest.s).hand);
+                }
+            }
+            let apart = hands[0].iter().zip(&hands[1]).map(|(a, b)| super::math::len(super::math::sub(*a, *b))).fold(0.0, f64::max);
+            assert!(apart < 1e-3, "{name} {wave}: {apart} px off after a loop at {fps} fps");
+        }
+        // Another gesture was held meanwhile.
+        let mut left = Motion::new(&shape, wave, side, false, None, 0.0);
+        left.wanted = true;
+        left.step(0.0, None);
+        let mut next = left.clone();
+        left.step(5.0, Some(4.99));
+        next.step(1.0 / 30.0, next.last);
+        assert!(left.progress() > 0.0);
+        assert!((left.progress() - next.progress()).abs() < 1e-12, "{name}");
+    }
+}
+
+#[test]
 fn every_kind_of_arm_is_meshed_as_on_the_web() {
     use super::mesh::{cap_reach, hand_mesh, keep_whole, palm_as_modelled, shoulder_is_bare, sleeve_mesh, wrist_mesh};
     let oracle = oracle();
@@ -549,7 +629,7 @@ fn every_kind_of_arm_is_meshed_as_on_the_web() {
         let mut poses = vec![motion.key_pose(0, shape.rest.s), motion.key_pose(1, shape.rest.s)];
         for i in 0..40 {
             motion.wanted = true;
-            motion.step(i as f64 / 60.0);
+            motion.step(i as f64 / 60.0, motion.last);
         }
         poses.push(motion.pose(shape.rest.s));
         near(cap_reach(&shape), &oracle["meshes"][format!("{name}Cap")], "cap reach");
@@ -647,6 +727,11 @@ fn a_held_arm_is_cut_away_under_an_elbow_a_few_pixels_off_the_foot_and_has_no_ou
     assert_eq!(at(30, 60), [0, 0], "the arm itself");
     for y in 60..80 {
         assert_eq!(at(6, y), [255, 0], "beside it, {y}");
+    }
+    // Nor any trace of the arm where a side cuts the ground, a little in from its furthest.
+    let (sides, _) = cut(vec![[0.0, 0.0], [0.5, 1.0], [0.5, 80.0], [59.5, 80.0], [59.5, 1.0], [60.0, 0.0], [40.0, 0.0], [40.0, 30.0], [20.0, 30.0], [20.0, 0.0]]);
+    for x in [0, 59] {
+        assert_eq!(sides[(50 * 60 + x) * 4..(50 * 60 + x) * 4 + 2], [255, 0], "{x}");
     }
     // Down to the foot, the elbow has no ground under it.
     let (whole, _) = clip(80.0);
@@ -1155,7 +1240,7 @@ fn snapped_while_it_is_lowered_an_arm_is_lowered_afresh_as_on_the_web() {
             motion.wanted = false;
         }
         t += 1.0 / 60.0;
-        motion.step(t);
+        motion.step(t, motion.last);
         near(motion.progress(), &oracle["snapped"][i], &format!("frame {i}"));
     }
 }

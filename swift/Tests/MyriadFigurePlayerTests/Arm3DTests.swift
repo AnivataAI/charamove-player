@@ -67,7 +67,7 @@ private func drawnHand(_ shape: Arm3D.Shape) -> [V3] {
             // (Caught: let go early on its way up, raised again on its way down, let go again from near the top.)
             motion.wanted = name == "bustCaught" ? i < 4 || (20..<50).contains(i) : i < 90
             t += 1.0 / 60
-            motion.step(t)
+            motion.step(t, before: motion.last)
             if i % 5 != 4 { continue }
             let f = expected["frames"][k]
             k += 1
@@ -421,7 +421,7 @@ private func squeezed(_ hand: [V3]) -> [V3] {
         if i == 55 { motion.snap(true) }
         if i == 56 { motion.wanted = false }
         t += 1.0 / 60
-        motion.step(t)
+        motion.step(t, before: motion.last)
         near(motion.progress, oracle["snapped"][i], "frame \(i)")
     }
 }
@@ -816,6 +816,35 @@ private let sleeveShift: [Double] = [0, -4, -13, -20, -22, -24, -25, -26, -28, -
     for widths in [[], [5.0], [5, 5]] { #expect(!reads(.array(widths.map { .number($0) }))) }
 }
 
+@Test func aHeldArmKeepsTimeHoweverSlowTheFramesAndTakesOneStepWhereItWasLeft() throws {
+    let cases: [(String, Bool, Double)] = [("bust", false, 0), ("bust", true, 0), ("figure", false, 1), ("figure", true, 1)]
+    for (name, wave, side) in cases {
+        let shape = Arm3D.Shape.of(try model(name), x: 100, y: 50)
+        for fps in [60, 25, 24, 12] {
+            var motion = Arm3D.Motion(shape, wave: wave, out: side, keepHand: false, hang: nil, away: 0)
+            motion.wanted = true
+            motion.loop = 17
+            var hands: [[V3]] = []
+            for i in 0...(23 * fps) {
+                motion.step(Double(i) / Double(fps), before: motion.last)
+                if i == 6 * fps || i == 23 * fps { hands.append(motion.pose(shape.rest.s).hand) }
+            }
+            var apart = 0.0
+            for (a, b) in zip(hands[0], hands[1]) { apart = max(apart, Arm3D.len(Arm3D.sub(a, b))) }
+            #expect(apart < 1e-3, "\(name) \(wave): \(apart) px off after a loop at \(fps) fps")
+        }
+        // Another gesture was held meanwhile.
+        var left = Arm3D.Motion(shape, wave: wave, out: side, keepHand: false, hang: nil, away: 0)
+        left.wanted = true
+        left.step(0, before: nil)
+        var next = left
+        left.step(5, before: 4.99)
+        next.step(1.0 / 30, before: next.last)
+        #expect(left.progress > 0)
+        #expect(abs(left.progress - next.progress) < 1e-12, "\(name)")
+    }
+}
+
 @Test func everyKindOfArmIsMeshedAsTheReferences() throws {
     for name in ["bust", "figure", "short", "worn", "bare", "lined", "shifted", "shiftedBare", "shiftedFigure", "palmed"] {
         let model = try #require(Arm3D.ArmModel.read(oracle["meshModels"][name]), "\(name) reads")
@@ -826,7 +855,7 @@ private let sleeveShift: [Double] = [0, -4, -13, -20, -22, -24, -25, -26, -28, -
         var poses = [motion.keyPose(0, shape.rest.s), motion.keyPose(1, shape.rest.s)]
         for i in 0..<40 {
             motion.wanted = true
-            motion.step(Double(i) / 60)
+            motion.step(Double(i) / 60, before: motion.last)
         }
         poses.append(motion.pose(shape.rest.s))
         near(Arm3D.capReach(shape), oracle["meshes"]["\(name)Cap"], "cap reach")
@@ -1174,6 +1203,54 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
     #expect(Arm3D.groundClip(ground, s: Arm3D.P2(50, 10), e: Arm3D.P2(50, 60), w: Arm3D.P2(50, 110), reach: 30, foreReach: 10, portraitOn: behind, past: false) == nil)
 }
 
+/// An elbow its gesture's box cuts short is cut on past that side as its edge was going, not level.
+@Test func anElbowTheBoxCutsShortIsCutOnPastThatSideAsItsEdgeWasGoing() throws {
+    // (arm3d.test.ts's own cases: the ground under an edge rising a pixel along, a line along it, and along the top.)
+    let none = [UInt8](repeating: 0, count: 16)
+    let on = Arm3D.HeldOn(gesture: none, body: none, under: none, portrait: none)
+    for mirrored in [false, true] {
+        func cut(_ wide: Double, _ tall: Int, hides: Bool = false, line: Int = 1, _ columns: [Int]) throws -> [[Int]] {
+            var pixels: [UInt8] = []
+            for i in 0..<(48 * 60) {
+                let column = mirrored ? 47 - i % 48 : i % 48, row = i / 48
+                let edge = tall - column, hidden = hides && column > 44 && row >= 50
+                let under = row >= edge + line || row < 6
+                let red: UInt8 = !hidden && under ? 255 : 0
+                let green: UInt8 = !hidden && row >= edge && !under ? 255 : 0
+                pixels += [red, green, 0, 255]
+            }
+            let area = Arm3D.Rect(x: mirrored ? 148 - wide : 100, y: 200, w: wide, h: 60)
+            let ground = (pixels: pixels, rect: Arm3D.Rect(x: 100, y: 200, w: 48, h: 60))
+            let out = try #require(Arm3D.heldClip(ground, on, (2, 2), area, forearm: nil))
+            func red(_ column: Int, _ row: Int) -> Int {
+                let x = (mirrored ? 147 - column : 100 + column) - Int(out.rect.x)
+                let o = ((row + 200 - Int(out.rect.y)) * Int(out.rect.w) + x) * 4
+                return (line > 1 ? 0 : Int(out.pixels[o])) + Int(out.pixels[o + 1])
+            }
+            // The rows of a line thicker than one.
+            if line > 1 { return columns.map { c in [(0..<60).first { red(c, $0) == 255 } ?? -1, (0..<60).last { red(c, $0) == 255 } ?? -1] } }
+            // The first row cut away under the top's, and the last that is not.
+            return columns.map { c in [(6..<60).first { red(c, $0) == 255 } ?? -1, (0..<60).last { red(c, $0) == 0 } ?? -1] }
+        }
+        let past = try cut(48, 60, [30, 39, 44, 49])
+        #expect(past == [[30, 29], [21, 20], [16, 15], [11, 10]], "\(mirrored)")
+        // Past as far as it is tall, too, it is one piece.
+        let low = try cut(48, 90, [39, 49, 59, 69])
+        #expect(low == [[51, 50], [41, 40], [31, 30], [21, 20]], "\(mirrored)")
+        // Low as it is, the line along it is no thicker past there; and all line, it stays level.
+        let thick = try cut(48, 87, line: 7, [39, 49, 69])
+        #expect(thick == [[48, 54], [38, 44], [18, 24]], "\(mirrored)")
+        let bare = try cut(48, 94, line: 7, [39, 49, 69])
+        #expect(bare == [[55, 59], [55, 59], [55, 59]], "\(mirrored)")
+        // What hides it near the side hides it past there.
+        let hidden = try cut(48, 60, hides: true, [44, 46, 60])
+        #expect(hidden == [[16, 15], [14, 59], [6, 59]], "\(mirrored)")
+        // Where it ends inside the box, it is as at its last column.
+        let level = try cut(60, 60, [47, 55])
+        #expect(level == [[13, 12], [13, 12]], "\(mirrored)")
+    }
+}
+
 /// A held arm is cut away under an elbow drawn a few pixels off the picture's foot, and has no outline along that foot.
 @Test func aHeldArmIsCutAwayUnderAnElbowAFewPixelsOffTheFootAndHasNoOutlineAlongIt() throws {
     func cutOf(_ rings: [Arm3D.P2]...) throws -> (pixels: [UInt8], rect: Arm3D.Rect) {
@@ -1190,6 +1267,9 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
     #expect(at(30, 79)[0] > 200)
     #expect(at(30, 60) == [0, 0], "the arm itself")
     for y in 60..<80 { #expect(at(6, y) == [255, 0], "beside it, \(y)") }
+    // Nor any trace of the arm where a side cuts the ground, a little in from its furthest.
+    let sides = try cutOf([Arm3D.P2(0, 0), Arm3D.P2(0.5, 1), Arm3D.P2(0.5, 80), Arm3D.P2(59.5, 80), Arm3D.P2(59.5, 1), Arm3D.P2(60, 0), Arm3D.P2(40, 0), Arm3D.P2(40, 30), Arm3D.P2(20, 30), Arm3D.P2(20, 0)])
+    for x in [0, 59] { #expect(Array(sides.pixels[(50 * 60 + x) * 4..<(50 * 60 + x) * 4 + 2]) == [255, 0], "\(x)") }
     // Down to the foot, the elbow has no ground under it.
     let whole = try clip(80)
     for y in 60..<80 { #expect(whole.pixels[(y * 60 + 30) * 4] == 0, "\(y)") }
@@ -1356,7 +1436,7 @@ private struct Played {
     }
     mutating func frame(_ t: Double, _ d: RigDriver) -> [Arm3D.Draw] {
         arms.request([0, 1].map { i in arms.gestures[i].flatMap { RigGestureArms.strongest(d, side: i, among: $0) } })
-        arms.applyOpacity(time: t, &opacities)
+        arms.applyOpacity(time: t, loop: 0, &opacities)
         arms.applyLift(positions: positions, swing: { _ in nil }, chest: chest, onBody: onBody)
         return arms.draws(positions: positions, onBody: onBody)
     }
