@@ -279,9 +279,9 @@ extension Arm3D {
     /// widening as it does over the `groundBorder` before, or level where it does not. All level, an elbow the box cuts
     /// short would stand out as a ledge.
     private struct GroundPast {
-        /// One stretch down the last column read: its rows, how fast each end widens a pixel along, and the rows that are
-        /// its own.
-        struct Stretch { var top: Double, foot: Double, up: Double, down: Double, low: Double, high: Double }
+        /// One stretch down the last column read: its row most cut away, how fast each end widens a pixel along, and the
+        /// rows that are its own.
+        struct Stretch { var deep: Double, up: Double, down: Double, low: Double, high: Double }
 
         let from: Int, w: Int, h: Int
         let pixels: [UInt8]
@@ -321,14 +321,19 @@ extension Arm3D {
             var ends: [Stretch] = []
             for (k, (top, foot)) in now.enumerated() {
                 let was = before.filter { $0.0 <= foot && $0.1 >= top }
+                func red(_ row: Int) -> UInt8 { ground.pixels[(row * across + read) * 4] }
+                var deep = top
+                for row in top...foot where red(row) > red(deep) { deep = row }
+                // (All line and nothing cut away, it would only grow a thick line.)
+                let cut = red(deep) >= 128
                 // (At the picture's own top or foot there is no edge to follow.)
                 var up = 0.0, down = 0.0
-                if let first = was.first, top > 0, lined(top) { up = steep(first.0 - top) }
-                if let last = was.last, foot + 1 < rows, lined(foot) { down = steep(foot - last.1) }
+                if cut, let first = was.first, top > 0, lined(top) { up = steep(first.0 - top) }
+                if cut, let last = was.last, foot + 1 < rows, lined(foot) { down = steep(foot - last.1) }
                 // Its own rows alone: halfway to the next stretch.
                 let low = k > 0 ? Double(now[k - 1].1 + top) / 2 : 0
                 let high = k + 1 < now.count ? Double(foot + now[k + 1].0) / 2 : Double(rows - 1)
-                ends.append(Stretch(top: Double(top), foot: Double(foot), up: up, down: down, low: low, high: high))
+                ends.append(Stretch(deep: Double(deep), up: up, down: down, low: low, high: high))
             }
             self.ends = ends
         }
@@ -338,10 +343,9 @@ extension Arm3D {
             var best = asIndex(fmin(fmax(gy, 0), Double(h - 1)))
             var most = -1
             for end in ends {
-                // Each half of it by its own end, and no further than its middle.
-                let middle = (end.top + end.foot) / 2
-                let upper = gy < (end.top - end.up * past + end.foot + end.down * past) / 2
-                let row = asIndex(upper ? fmin(fmax(gy + end.up * past, end.low), middle) : fmin(fmax(gy - end.down * past, middle), end.high))
+                // Each end carried out, and between them the row most cut away, so that the line along each stays as thick.
+                let upper = gy + end.up * past, lower = gy - end.down * past
+                let row = asIndex(upper < end.deep ? fmax(upper, end.low) : lower > end.deep ? fmin(lower, end.high) : end.deep)
                 if column[row] > most {
                     most = column[row]
                     best = row

@@ -293,12 +293,17 @@ function groundPast(
   const steep = (by: number) => Math.min(STEEPEST, Math.max(0, by / BORDER))
   const ends = now.map(([top, foot], k) => {
     const was = before.filter((q) => q[0] <= foot && q[1] >= top)
+    let deep = top
+    for (let row = top; row <= foot; row += 1) {
+      if (pixels[(row * w + from) * 4] > pixels[(deep * w + from) * 4]) deep = row
+    }
+    // (All line and nothing cut away, it would only grow a thick line.)
+    const cut = was.length > 0 && pixels[(deep * w + from) * 4] >= 128
     return {
-      top,
-      foot,
+      deep,
       // (At the picture's own top or foot there is no edge to follow.)
-      up: was.length && top > 0 && lined(top) ? steep(was[0][0] - top) : 0,
-      down: was.length && foot < h - 1 && lined(foot) ? steep(foot - was[was.length - 1][1]) : 0,
+      up: cut && top > 0 && lined(top) ? steep(was[0][0] - top) : 0,
+      down: cut && foot < h - 1 && lined(foot) ? steep(foot - was[was.length - 1][1]) : 0,
       // Its own rows alone: halfway to the next stretch.
       low: k > 0 ? (now[k - 1][1] + top) / 2 : 0,
       high: k < now.length - 1 ? (foot + now[k + 1][0]) / 2 : h - 1,
@@ -309,11 +314,11 @@ function groundPast(
     row: (gy, past) => {
       let best = Math.min(h - 1, Math.max(0, gy))
       let most = -1
-      for (const { top, foot, up, down, low, high } of ends) {
-        // Each half of it by its own end, and no further than its middle.
-        const middle = (top + foot) / 2
-        const upper = gy < (top - up * past + foot + down * past) / 2
-        const row = Math.floor(upper ? Math.min(middle, Math.max(low, gy + up * past)) : Math.min(high, Math.max(middle, gy - down * past)))
+      for (const { deep, up, down, low, high } of ends) {
+        // Each end carried out, and between them the row most cut away, so that the line along each stays as thick.
+        const upper = gy + up * past
+        const lower = gy - down * past
+        const row = Math.floor(upper < deep ? Math.max(low, upper) : lower > deep ? Math.min(high, lower) : deep)
         if (share(row, from) > most) {
           most = share(row, from)
           best = row

@@ -312,11 +312,10 @@ const PAST: f64 = 80.0;
 /// `STEEPEST`: the most an end of the ground widens past the box, a pixel along.
 const STEEPEST: f64 = 3.0;
 
-/// One stretch of the ground down the last column read: its rows, how fast each end widens a pixel along, and the rows
-/// that are its own.
+/// One stretch of the ground down the last column read: its row most cut away, how fast each end widens a pixel along, and
+/// the rows that are its own.
 struct Stretch {
-    top: f64,
-    foot: f64,
+    deep: f64,
     up: f64,
     down: f64,
     low: f64,
@@ -365,12 +364,15 @@ impl<'a> GroundPast<'a> {
                 let mut was = before.iter().filter(|q| q[0] <= foot && q[1] >= top);
                 let first = was.next();
                 let last = was.next_back().or(first);
+                let red = |row: usize| pixels[(row * w + from) * 4];
+                let deep = (top..=foot).fold(top, |deep, row| if red(row) > red(deep) { row } else { deep });
+                // (All line and nothing cut away, it would only grow a thick line.)
+                let cut = red(deep) >= 128;
                 Stretch {
-                    top: top as f64,
-                    foot: foot as f64,
+                    deep: deep as f64,
                     // (At the picture's own top or foot there is no edge to follow.)
-                    up: first.filter(|_| top > 0 && lined(top)).map_or(0.0, |q| steep(q[0] as f64 - top as f64)),
-                    down: last.filter(|_| foot + 1 < h && lined(foot)).map_or(0.0, |q| steep(foot as f64 - q[1] as f64)),
+                    up: first.filter(|_| cut && top > 0 && lined(top)).map_or(0.0, |q| steep(q[0] as f64 - top as f64)),
+                    down: last.filter(|_| cut && foot + 1 < h && lined(foot)).map_or(0.0, |q| steep(foot as f64 - q[1] as f64)),
                     // Its own rows alone: halfway to the next stretch.
                     low: if k > 0 { (now[k - 1][1] + top) as f64 / 2.0 } else { 0.0 },
                     high: now.get(k + 1).map_or(h as f64 - 1.0, |q| (foot + q[0]) as f64 / 2.0),
@@ -384,11 +386,10 @@ impl<'a> GroundPast<'a> {
     fn row(&self, gy: f64, past: f64) -> usize {
         let mut best = gy.clamp(0.0, self.h as f64 - 1.0) as usize;
         let mut most = None;
-        for &Stretch { top, foot, up, down, low, high } in &self.ends {
-            let upper = gy < (top - up * past + foot + down * past) / 2.0;
-            // Each half of it by its own end, and no further than its middle.
-            let middle = (top + foot) / 2.0;
-            let row = if upper { (gy + up * past).clamp(low, middle) } else { (gy - down * past).clamp(middle, high) } as usize;
+        for &Stretch { deep, up, down, low, high } in &self.ends {
+            // Each end carried out, and between them the row most cut away, so that the line along each stays as thick.
+            let (upper, lower) = (gy + up * past, gy - down * past);
+            let row = if upper < deep { upper.max(low) } else if lower > deep { lower.min(high) } else { deep } as usize;
             let here = share(self.pixels, self.w, row, self.from);
             if most.is_none_or(|most| here > most) {
                 (most, best) = (Some(here), row);

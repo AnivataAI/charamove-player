@@ -1180,13 +1180,14 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
     let none = [UInt8](repeating: 0, count: 16)
     let on = Arm3D.HeldOn(gesture: none, body: none, under: none, portrait: none)
     for mirrored in [false, true] {
-        func cut(_ wide: Double, _ tall: Int, hides: Bool = false, _ columns: [Int]) throws -> [[Int]] {
+        func cut(_ wide: Double, _ tall: Int, hides: Bool = false, line: Int = 1, _ columns: [Int]) throws -> [[Int]] {
             var pixels: [UInt8] = []
             for i in 0..<(48 * 60) {
                 let column = mirrored ? 47 - i % 48 : i % 48, row = i / 48
                 let edge = tall - column, hidden = hides && column > 44 && row >= 50
-                let red: UInt8 = !hidden && (row > edge || row < 6) ? 255 : 0
-                let green: UInt8 = !hidden && row == edge ? 255 : 0
+                let under = row >= edge + line || row < 6
+                let red: UInt8 = !hidden && under ? 255 : 0
+                let green: UInt8 = !hidden && row >= edge && !under ? 255 : 0
                 pixels += [red, green, 0, 255]
             }
             let area = Arm3D.Rect(x: mirrored ? 148 - wide : 100, y: 200, w: wide, h: 60)
@@ -1195,8 +1196,10 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
             func red(_ column: Int, _ row: Int) -> Int {
                 let x = (mirrored ? 147 - column : 100 + column) - Int(out.rect.x)
                 let o = ((row + 200 - Int(out.rect.y)) * Int(out.rect.w) + x) * 4
-                return Int(out.pixels[o]) + Int(out.pixels[o + 1])
+                return (line > 1 ? 0 : Int(out.pixels[o])) + Int(out.pixels[o + 1])
             }
+            // The rows of a line thicker than one.
+            if line > 1 { return columns.map { c in [(0..<60).first { red(c, $0) == 255 } ?? -1, (0..<60).last { red(c, $0) == 255 } ?? -1] } }
             // The first row cut away under the top's, and the last that is not.
             return columns.map { c in [(6..<60).first { red(c, $0) == 255 } ?? -1, (0..<60).last { red(c, $0) == 0 } ?? -1] }
         }
@@ -1205,6 +1208,11 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
         // Past as far as it is tall, too, it is one piece.
         let low = try cut(48, 90, [39, 49, 59, 69])
         #expect(low == [[51, 50], [41, 40], [31, 30], [21, 20]], "\(mirrored)")
+        // Low as it is, the line along it is no thicker past there; and all line, it stays level.
+        let thick = try cut(48, 87, line: 7, [39, 49, 69])
+        #expect(thick == [[48, 54], [38, 44], [18, 24]], "\(mirrored)")
+        let bare = try cut(48, 94, line: 7, [39, 49, 69])
+        #expect(bare == [[55, 59], [55, 59], [55, 59]], "\(mirrored)")
         // What hides it near the side hides it past there.
         let hidden = try cut(48, 60, hides: true, [44, 46, 60])
         #expect(hidden == [[16, 15], [14, 59], [6, 59]], "\(mirrored)")

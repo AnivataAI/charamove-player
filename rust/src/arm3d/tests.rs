@@ -211,7 +211,7 @@ fn an_elbow_the_box_cuts_short_is_cut_on_past_that_side_as_its_edge_was_going() 
     // (arm3d.test.ts's own cases: the ground under an edge rising a pixel along, a line along it, and along the top.)
     let on = HeldOn { gesture: &[0; 16], body: &[0; 16], under: &[0; 16], portrait: &[0; 16] };
     for mirrored in [false, true] {
-        let cut = |wide: f64, tall: usize, hides: bool, columns: &[usize]| -> Vec<[usize; 2]> {
+        let clip = |wide: f64, tall: usize, hides: bool, line: usize| {
             let pixels = (0..48 * 60)
                 .flat_map(|i| {
                     let (column, row) = (if mirrored { 47 - i % 48 } else { i % 48 }, i / 48);
@@ -219,22 +219,35 @@ fn an_elbow_the_box_cuts_short_is_cut_on_past_that_side_as_its_edge_was_going() 
                     if hides && column > 44 && row >= 50 {
                         return [0, 0, 0, 255];
                     }
-                    [if row > edge || row < 6 { 255 } else { 0 }, if row == edge { 255 } else { 0 }, 0, 255]
+                    let under = row >= edge + line || row < 6;
+                    [if under { 255 } else { 0 }, if row >= edge && !under { 255 } else { 0 }, 0, 255]
                 })
                 .collect::<Vec<u8>>();
             let area = Rect { x: if mirrored { 148.0 - wide } else { 100.0 }, y: 200.0, w: wide, h: 60.0 };
             let (out, rect) = held_clip(Some(&(pixels, Rect { x: 100.0, y: 200.0, w: 48.0, h: 60.0 })), &on, [2, 2], area, None).unwrap();
-            let red = |column: usize, row: usize| {
+            move |column: usize, row: usize| {
                 let x = if mirrored { 147 - column as i64 } else { 100 + column as i64 } - rect.x as i64;
                 let o = ((row + 200 - rect.y as usize) * rect.w as usize + x as usize) * 4;
-                out[o] as u16 + out[o + 1] as u16
-            };
-            // The first row cut away under the top's, and the last that is not.
-            columns.iter().map(|&c| [(6..60).find(|&r| red(c, r) == 255).unwrap(), (0..60).rfind(|&r| red(c, r) == 0).unwrap()]).collect()
+                [out[o] as u16, out[o + 1] as u16]
+            }
+        };
+        // The first row cut away under the top's, and the last that is not.
+        let cut = |wide: f64, tall: usize, hides: bool, columns: &[usize]| -> Vec<[usize; 2]> {
+            let at = clip(wide, tall, hides, 1);
+            let share = |c: usize, r: usize| at(c, r).iter().sum::<u16>();
+            columns.iter().map(|&c| [(6..60).find(|&r| share(c, r) == 255).unwrap(), (0..60).rfind(|&r| share(c, r) == 0).unwrap()]).collect()
+        };
+        // The rows of a line seven thick.
+        let line = |tall: usize| -> Vec<[usize; 2]> {
+            let at = clip(48.0, tall, false, 7);
+            [39, 49, 69].iter().map(|&c| [(0..60).find(|&r| at(c, r)[1] == 255).unwrap(), (0..60).rfind(|&r| at(c, r)[1] == 255).unwrap()]).collect()
         };
         assert_eq!(cut(48.0, 60, false, &[30, 39, 44, 49]), [[30, 29], [21, 20], [16, 15], [11, 10]], "{mirrored}");
         // Past as far as it is tall, too, it is one piece.
         assert_eq!(cut(48.0, 90, false, &[39, 49, 59, 69]), [[51, 50], [41, 40], [31, 30], [21, 20]], "{mirrored}");
+        // Low as it is, the line along it is no thicker past there; and all line, it stays level.
+        assert_eq!(line(87), [[48, 54], [38, 44], [18, 24]], "{mirrored}");
+        assert_eq!(line(94), [[55, 59]; 3], "{mirrored}");
         // What hides it near the side hides it past there.
         assert_eq!(cut(48.0, 60, true, &[44, 46, 60]), [[16, 15], [14, 59], [6, 59]], "{mirrored}");
         // Where it ends inside the box, it is as at its last column.
