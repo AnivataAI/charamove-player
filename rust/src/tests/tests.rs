@@ -3649,8 +3649,8 @@ fn her_hair_hangs_from_its_roots_where_her_body_rolls_and_lifts_them() {
     assert!(locks.swing() > 100.0, "{}", locks.swing());
 }
 
-/// `writeHairHang` (`hairHang.ts`), its numbers as the web works them out: a bust's side hair from her eyes at 200 down to
-/// 900, where the canvas cuts it, her head rolled 0.4 on a body leaning 0.05.
+/// `writeHairHang` (`hairHang.ts`), its numbers as the web works them out: a bust's side hair from the top of her face at 100
+/// down to 900, where the canvas cuts it, her head rolled 0.4 on a body leaning 0.05.
 #[test]
 fn her_hair_hangs_back_from_a_tilt_as_the_web_has_it() {
     use crate::hang::{Carry, Hang};
@@ -3910,6 +3910,37 @@ fn an_ornament_drawn_over_her_front_hair_sits_on_her_heads_side_and_one_behind_i
     };
     assert_eq!(held(true), ("back-hair".to_string(), true));
     assert_eq!(held(false), ("back-hair".to_string(), false));
+}
+
+/// `pinnedTo` and `alignHairHangs`: read off the drawings, an ornament half on her front hair and half on her back hair holds
+/// back her back hair alone, not another layer that swings as hair, and all her front hair comes to hang at the slowest's rate.
+#[test]
+fn an_ornament_read_as_on_both_hairs_holds_back_her_back_hair_alone() {
+    let playback = ornament_on_her_back_hair(true);
+    let of = |name: &str| playback.layers.iter().position(|l| l.name == name).unwrap();
+    let pins = playback.attachments.iter().find(|(l, _)| *l == of("hairpin")).unwrap().1.pins().unwrap();
+    let front = pins.iter().filter(|p| p.front).count();
+    assert!(front > pins.len() / 4 && front < pins.len() * 3 / 4, "{front} of {}", pins.len());
+    assert!(pins.iter().all(|p| p.hair == of(if p.at[0] < 270.0 { "front-hair" } else { "back-hair" })), "{pins:?}");
+    let mut playback = playback.clone();
+    let strand = |tip: f64| json!([{"x": 230, "rootY": 20, "tipY": tip}]);
+    for (name, tip) in [("front-hair", 280.0), ("back-hair", 400.0)] {
+        let layer = &mut playback.layers[of(name)];
+        layer.phys = Some("hair".into());
+        layer.strands = serde_json::from_value(strand(tip)).unwrap();
+    }
+    let (mut fringe, mut other) = (playback.layers[of("front-hair")].clone(), playback.layers[of("back-hair")].clone());
+    fringe.strands = serde_json::from_value(strand(100.0)).unwrap();
+    other.role = "whatever".into();
+    playback.layers.extend([fringe, other]);
+    let mesh = Mesh::build(&playback).unwrap();
+    let hair = crate::hair::Hair::new(&playback, &mesh);
+    let hangs = hair.hangs();
+    let hang = |layer: usize| hangs.iter().find(|(l, _)| *l == layer).unwrap().1;
+    let last = playback.layers.len() - 1;
+    assert!(hang(of("back-hair")).kept < 0.95, "{}", hang(of("back-hair")).kept);
+    assert_eq!((hang(last).kept, hang(of("front-hair")).kept), (1.0, 1.0));
+    assert_eq!(hang(last - 1).rate, hang(of("front-hair")).rate);
 }
 
 /// A hair ornament in the top-left of a 64 px atlas: a full piece pinned in her hair (its top half)

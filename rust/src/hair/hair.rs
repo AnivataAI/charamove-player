@@ -419,7 +419,7 @@ impl Hair {
             if let Some(hang) = &mut layer.hang {
                 if layer.front {
                     hang.rate = rate;
-                } else {
+                } else if playback.layers[layer.index].role == "back-hair" {
                     hang.kept = kept;
                 }
             }
