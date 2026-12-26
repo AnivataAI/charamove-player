@@ -225,7 +225,7 @@ test('a head ornament on the back hair sits on the head side only when drawn ove
   assert.equal(behind?.coiffure, undefined)
 })
 
-test('an ornament seen on the front hair hangs back from a tilt as that hair does, though the back hair carries it', () => {
+test('an ornament hangs back from a tilt as the hair it is seen on does, though the back hair carries it', () => {
   const art = layer('headwear', 'head', 10, 10, 10, 10)
   const face = { cy: 10, y0: 0, y1: 20 }
   const roll = { headRollAngle: 0.4, neckPivotY: 40, neckBottom: 1000 }
@@ -250,9 +250,11 @@ test('an ornament seen on the front hair hangs back from a tilt as that hair doe
   }
   const [frontAt, rearAt] = [frontHang, rearHang].map((hang) => hairHangOffset(hang, 15, { x: 0, y: 0 }).x)
   assert.ok(Math.abs(rearAt - frontAt) > 0.5)
-  // Most of it on the front hair, and most of it past it.
-  const [over, past] = [placed(18), placed(12)]
-  assert.ok(over.pinned && Math.abs(over.x - frontAt) < 0.05, `${over.x} for ${frontAt}`)
+  // Nearly all of it on the front hair, half of it, and none.
+  const [over, half, past] = [placed(19), placed(15), placed(0)]
+  const across = rearAt - frontAt
+  assert.ok(over.pinned && Math.abs(over.x - frontAt) < Math.abs(across) * 0.2, `${over.x} for ${frontAt}`)
+  assert.ok(half.pinned && Math.abs(half.x - (frontAt + rearAt) / 2) < Math.abs(across) * 0.2, `${half.x} between ${frontAt} and ${rearAt}`)
   assert.ok(!past.pinned && Math.abs(past.x - rearAt) < 0.05, `${past.x} for ${rearAt}`)
 })
 

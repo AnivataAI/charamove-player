@@ -123,8 +123,14 @@ export interface Anime25DLayerAttachment {
   tangent: { x: number; y: number }
   /** A head ornament on the back hair drawn over the front hair: it sits on the head's side (carryWithCoiffure). */
   coiffure?: boolean
-  /** Of these, the hair it is seen on, where that is front hair, and the back hair it rides: how each hangs back from a tilt. */
-  pinnedTo?: { front: HairHang | null; back: HairHang | null }
+  /** Of these, where it is seen on what hair, and how the back hair it rides hangs back from a tilt (hangPinned). */
+  pinnedTo?: { back: HairHang | null; pins: readonly HairPin[] }
+}
+
+/** A point of an ornament, and how the hair it is seen on there hangs back from a tilt. */
+export interface HairPin extends MovedPoint {
+  front: boolean
+  hang: HairHang | null
 }
 
 /** Points of the hair an ornament lies on, each read on the hair's mesh. */
@@ -518,9 +524,12 @@ function overFrontHair(
   })
 }
 
+/** At most about how many points of an ornament are read for the hair it is seen on. */
+const PINS = 48
+
 /**
- * The front hair most of such an ornament lies on. The back hair, whole behind it all, carries it, but hangs back from
- * a tilt sooner than the hair on the brow does: the ornament goes with the hair it is seen on (pinnedMove).
+ * The hair such an ornament is seen on, point by point. The back hair, whole behind it all, carries it, but hangs back
+ * from a tilt sooner than the hair on the brow does, and one drawing may hold a clip on the fringe and a bow on a tail.
  */
 function pinnedTo(
   source: Anime25DPlaybackLayer,
@@ -535,39 +544,65 @@ function pinnedTo(
     .map((candidate, index) => ({ candidate, index }))
     .filter(({ candidate, index }) => candidate.source.role === 'front-hair' && z(index) < z(own))
     .sort((a, b) => z(b.index) - z(a.index))
-    .map(({ candidate }) => ({ candidate, pixels: readPixels?.(candidate.source) ?? null, weight: 0 }))
-  let total = 0
-  let front = 0
-  for (const sample of samples) {
-    total += sample.weight
-    const top = under.find(({ candidate, pixels }) => pixels && attachmentCoverage([sample], candidate.source, pixels) > 0.5)
-    if (!top) continue
-    top.weight += sample.weight
-    front += sample.weight
+    .map(({ candidate }) => ({ candidate, pixels: readPixels?.(candidate.source) ?? null }))
+  const hostPixels = readPixels?.(host.source) ?? null
+  const covers = (at: AttachmentHost, pixels: Anime25DAttachmentPixels | null, sample: AttachmentSample) =>
+    !!pixels && attachmentCoverage([sample], at.source, pixels) > 0.5
+  const solid = samples.filter(({ weight }) => weight > 0.5)
+  const every = Math.max(1, Math.ceil(solid.length / PINS))
+  const pins: HairPin[] = []
+  for (let i = 0; i < solid.length; i += every) {
+    const { x, y } = solid[i]
+    const front = under.find(({ candidate, pixels }) => covers(candidate, pixels, solid[i]))?.candidate
+    if (!front && !covers(host, hostPixels, solid[i])) continue
+    pins.push({ x, y, toX: x, toY: y, front: !!front, hang: (front ?? host).secondaryDeformation.hairHang ?? null })
   }
-  if (!(front > total * 0.5)) return {}
-  const most = under.reduce((best, next) => next.weight > best.weight ? next : best)
-  return { pinnedTo: { front: most.candidate.secondaryDeformation.hairHang ?? null, back: host.secondaryDeformation.hairHang ?? null } }
+  return pins.length ? { pinnedTo: { back: host.secondaryDeformation.hairHang ?? null, pins } } : {}
 }
 
 const hangPoint = { x: 0, y: 0 }
 
-/** Moves `point`, read on the back hair at rest height `y`, as the front hair there hangs instead. */
-function pinnedMove(attachment: Readonly<Anime25DLayerAttachment>, frame: Readonly<Anime25DSecondaryDeformationFrame>, y: number, point: { x: number; y: number }): void {
-  const { front, back } = attachment.pinnedTo!
-  if (!frame.expression.physics) return
-  if (back) {
-    hairHangOffset(back, y, hangPoint)
-    const sway = frame.expression.rearHairSway / DEFAULT_REAR_HAIR_SWAY
-    point.x -= hangPoint.x * sway
-    point.y -= hangPoint.y * sway
+/** Moves `point` by how hair at rest height `y` hangs back, `sign` times. */
+function hangMove(hang: Readonly<HairHang> | null, front: boolean, frame: Readonly<Anime25DSecondaryDeformationFrame>, y: number, sign: number, point: { x: number; y: number }): void {
+  if (!hang) return
+  hairHangOffset(hang, y, hangPoint)
+  const sway = front ? frame.expression.fhAmp / DEFAULT_FRONT_HAIR_SWAY : frame.expression.rearHairSway / DEFAULT_REAR_HAIR_SWAY
+  point.x += sign * hangPoint.x * sway
+  point.y += sign * hangPoint.y * sway
+}
+
+const hung = (hang: Readonly<HairHang> | null): boolean => !!hang && hang.y[hang.y.length - 1] !== 0
+
+const pinnedCentre = { x: 0, y: 0, toX: 0, toY: 0 }
+
+/**
+ * Hangs an ornament with the hair it is seen on. `turn` and `origin` are its carry by the back hair with that hair's own
+ * hang left out; each of its points then hangs as the hair there does, and it goes, stiff, as near to them all as it can.
+ */
+function hangPinned(attachment: Readonly<Anime25DLayerAttachment>, frame: Readonly<Anime25DSecondaryDeformationFrame>, origin: { x: number; y: number }, turn: { cosine: number; sine: number }): void {
+  const { pins } = attachment.pinnedTo!
+  const { cosine, sine } = turn
+  const centre = pinnedCentre
+  centre.x = centre.y = centre.toX = centre.toY = 0
+  for (const pin of pins) {
+    const x = pin.x - attachment.x
+    const y = pin.y - attachment.y
+    patchPoint.x = origin.x + cosine * x - sine * y
+    patchPoint.y = origin.y + sine * x + cosine * y
+    hangMove(pin.hang, pin.front, frame, pin.y, 1, patchPoint)
+    const to = pin as { toX: number; toY: number }
+    to.toX = patchPoint.x
+    to.toY = patchPoint.y
+    centre.x += pin.x / pins.length
+    centre.y += pin.y / pins.length
+    centre.toX += pin.toX / pins.length
+    centre.toY += pin.toY / pins.length
   }
-  if (front) {
-    hairHangOffset(front, y, hangPoint)
-    const sway = frame.expression.fhAmp / DEFAULT_FRONT_HAIR_SWAY
-    point.x += hangPoint.x * sway
-    point.y += hangPoint.y * sway
-  }
+  turnOf(pins, turn)
+  const x = attachment.x - centre.x
+  const y = attachment.y - centre.y
+  origin.x = centre.toX + turn.cosine * x - turn.sine * y
+  origin.y = centre.toY + turn.sine * x + turn.cosine * y
 }
 
 const coiffureMove: HeadTurnOffset = { x: 0, y: 0 }
@@ -631,6 +666,11 @@ export function writeAnime25DAttachmentTransform(
   output: Float32Array,
 ): void {
   const { x, y, origin, tangent, binding } = attachment
+  // Upright nothing hangs, and it goes as the back hair carries it.
+  const pinned = attachment.pinnedTo && attachment.meshSamples && frame.expression.physics &&
+    (hung(attachment.pinnedTo.back) || attachment.pinnedTo.pins.some((pin) => hung(pin.hang)))
+    ? attachment.pinnedTo
+    : null
   origin.x = x
   origin.y = y
   tangent.x = x + 1
@@ -638,9 +678,9 @@ export function writeAnime25DAttachmentTransform(
   if (attachment.meshSamples) {
     sampleAttachmentMesh(attachment.meshSamples[0], origin)
     sampleAttachmentMesh(attachment.meshSamples[1], tangent)
-    if (attachment.pinnedTo) {
-      pinnedMove(attachment, frame, y, origin)
-      pinnedMove(attachment, frame, y, tangent)
+    if (pinned) {
+      hangMove(pinned.back, false, frame, y, -1, origin)
+      hangMove(pinned.back, false, frame, y, -1, tangent)
     }
   } else {
     deformAnime25DSecondaryPoint(origin, x, y, 0, binding, frame)
@@ -655,11 +695,18 @@ export function writeAnime25DAttachmentTransform(
     const { samples, points } = attachment.patch
     for (let i = 0; i < samples.length; i++) {
       sampleAttachmentMesh(samples[i], patchPoint)
-      if (attachment.pinnedTo) pinnedMove(attachment, frame, samples[i].y, patchPoint)
+      if (pinned) hangMove(pinned.back, false, frame, samples[i].y, -1, patchPoint)
       points[i].toX = patchPoint.x
       points[i].toY = patchPoint.y
     }
     turnOf(points, patchTurn)
+    cosine = patchTurn.cosine
+    sine = patchTurn.sine
+  }
+  if (pinned) {
+    patchTurn.cosine = cosine
+    patchTurn.sine = sine
+    hangPinned(attachment, frame, origin, patchTurn)
     cosine = patchTurn.cosine
     sine = patchTurn.sine
   }

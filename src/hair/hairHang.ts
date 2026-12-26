@@ -12,7 +12,7 @@ const REAR_LONG = 0.7
 const REAR_LONG_FROM = 1.2
 const REAR_LONG_OVER = 0.8
 /** Front hair at the lower lid, all of it alike: more, and it is drawn over the eyes. */
-const BROW = 0.14
+const BROW = 0.135
 /** Front hair hanging free below the lid, and how far below it, in face heights, a lock must reach to hang so. */
 const SIDE_LOCK = 0.95
 const SIDE_LOCK_FROM = 0.02
@@ -25,6 +25,8 @@ const FREE_AT = 0.45
  * has its hair go one way all along, not in and out again as it passes the front.
  */
 const BROW_TURNED = 0.85
+/** The fringe gives back all of that by this share of a full turn: the far eye is under it by then. */
+const BROW_TURNED_AT = 0.5
 const SIDE_LOCK_TURNED = 0.2
 const REAR_TURNED = 0.35
 /** The tilt, radians, from which on it counts in full to which side the head is tilted. */
@@ -154,9 +156,9 @@ export function writeHairHang(hang: HairHang, frame: Readonly<HairCarryFrame>, b
   const standing = Boolean(frame.figure)
   const lean = (y: number) => (!standing && frame.bodyBendHeight ? bodyLeanShare(y, frame.bodyPivotY ?? y, frame.bodyBendHeight) : 1)
   const side = Math.max(-1, Math.min(1, (hang.roll.at + hang.lean.at) / TILTED))
-  const turned = smoothstep(-side * (frame.expression?.headYaw ?? 0))
-  const brow = 1 - BROW_TURNED * turned
-  const free = 1 - hang.freeTurned * turned
+  const away = -side * (frame.expression?.headYaw ?? 0)
+  const brow = 1 - BROW_TURNED * smoothstep(away / BROW_TURNED_AT)
+  const free = 1 - hang.freeTurned * smoothstep(away)
   let above = carried(hang.heldY)
   let across = 0
   let down = 0
