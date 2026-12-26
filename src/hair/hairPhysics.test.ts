@@ -4,7 +4,7 @@ import { createHairChain } from './hairChain'
 import {
   frontHairUpperParallaxScale,
   HAIR_CHAIN_LINKS,
-  hairHangShare,
+  hairHangRate,
   hairLockCharacter,
   hairStrandDynamics,
   rearStrandCharacters,
@@ -202,10 +202,9 @@ test('locks of one front hair are each tuned apart, and a tuft above the face is
   assert.ok(tuft.frequencyScale > 1.3 && tuft.dampingRatioScale < 1)
 })
 
-test('hair longer than the face hangs back from a tilt, a bang goes round with the head', () => {
-  assert.equal(hairHangShare(0.5, true), 0)
-  assert.ok(hairHangShare(1, true) > 0 && hairHangShare(1, true) < hairHangShare(1, false))
-  assert.ok(hairHangShare(2, false) > hairHangShare(1, false))
+test('long hair comes to hang from a tilt slower than short, and rear hair slower than front', () => {
+  assert.ok(hairHangRate(2, false) < hairHangRate(1, false))
+  assert.ok(hairHangRate(1, false) < hairHangRate(1, true))
 })
 
 test('a pair of twin tails swings looser than hair falling from the crown', () => {

@@ -1,4 +1,5 @@
 import type { ChestWeightField } from '../body/chestPhysics'
+import type { HairHang } from '../hair/hairHang'
 import type { HeadTurn, HeadTurnOffset } from '../head/headTurn'
 import type { AttachmentTurn, HostKeyMove } from '../head/turnKeyforms'
 import type { AttachmentMesh, AttachmentMeshSample, MovedPoint } from '../mesh/attachmentMesh'
@@ -10,9 +11,11 @@ import type {
 } from '../stage/secondaryDeformation'
 import { sampleChestWeight } from '../body/chestPhysics'
 import { packageLayerOf } from '../edit/editPreview'
+import { hairHangOffset } from '../hair/hairHang'
 import { headTurnOffset } from '../head/headTurn'
 import { hostKeyMove, turnKeyformOffset, undoHostKey } from '../head/turnKeyforms'
 import { bindAttachmentMesh, offsetAttachmentMeshSample, sampleAttachmentMesh, turnOf } from '../mesh/attachmentMesh'
+import { DEFAULT_FRONT_HAIR_SWAY, DEFAULT_REAR_HAIR_SWAY } from '../motion/driver'
 import { isAnime25DRigidAttachment } from '../package/anime25dLayerSemantics'
 import { deformAnime25DSecondaryPoint } from '../stage/secondaryDeformation'
 import { layerMount } from './layerMount'
@@ -120,6 +123,8 @@ export interface Anime25DLayerAttachment {
   tangent: { x: number; y: number }
   /** A head ornament on the back hair drawn over the front hair: it sits on the head's side (carryWithCoiffure). */
   coiffure?: boolean
+  /** Of these, the hair it is seen on, where that is front hair, and the back hair it rides: how each hangs back from a tilt. */
+  pinnedTo?: { front: HairHang | null; back: HairHang | null }
 }
 
 /** Points of the hair an ornament lies on, each read on the hair's mesh. */
@@ -426,7 +431,7 @@ export function bindAnime25DLayerAttachment(
     origin: { x, y },
     tangent: { x: x + 1, y },
     ...(source.role === 'headwear' && host.source.role === 'back-hair' && overFrontHair(source, samples, hosts, readPixels)
-      ? { coiffure: true }
+      ? { coiffure: true, ...pinnedTo(source, samples, hosts, host, readPixels) }
       : {}),
   }
 }
@@ -513,6 +518,58 @@ function overFrontHair(
   })
 }
 
+/**
+ * The front hair most of such an ornament lies on. The back hair, whole behind it all, carries it, but hangs back from
+ * a tilt sooner than the hair on the brow does: the ornament goes with the hair it is seen on (pinnedMove).
+ */
+function pinnedTo(
+  source: Anime25DPlaybackLayer,
+  samples: readonly AttachmentSample[],
+  hosts: readonly AttachmentHost[],
+  host: AttachmentHost,
+  readPixels: ReadAttachmentPixels | undefined,
+): Pick<Anime25DLayerAttachment, 'pinnedTo'> {
+  const own = hosts.findIndex((candidate) => candidate.source === source)
+  const z = (index: number) => hosts[index].source.z ?? index
+  const under = hosts
+    .map((candidate, index) => ({ candidate, index }))
+    .filter(({ candidate, index }) => candidate.source.role === 'front-hair' && z(index) < z(own))
+    .sort((a, b) => z(b.index) - z(a.index))
+    .map(({ candidate }) => ({ candidate, pixels: readPixels?.(candidate.source) ?? null, weight: 0 }))
+  let total = 0
+  let front = 0
+  for (const sample of samples) {
+    total += sample.weight
+    const top = under.find(({ candidate, pixels }) => pixels && attachmentCoverage([sample], candidate.source, pixels) > 0.5)
+    if (!top) continue
+    top.weight += sample.weight
+    front += sample.weight
+  }
+  if (!(front > total * 0.5)) return {}
+  const most = under.reduce((best, next) => next.weight > best.weight ? next : best)
+  return { pinnedTo: { front: most.candidate.secondaryDeformation.hairHang ?? null, back: host.secondaryDeformation.hairHang ?? null } }
+}
+
+const hangPoint = { x: 0, y: 0 }
+
+/** Moves `point`, read on the back hair at rest height `y`, as the front hair there hangs instead. */
+function pinnedMove(attachment: Readonly<Anime25DLayerAttachment>, frame: Readonly<Anime25DSecondaryDeformationFrame>, y: number, point: { x: number; y: number }): void {
+  const { front, back } = attachment.pinnedTo!
+  if (!frame.expression.physics) return
+  if (back) {
+    hairHangOffset(back, y, hangPoint)
+    const sway = frame.expression.rearHairSway / DEFAULT_REAR_HAIR_SWAY
+    point.x -= hangPoint.x * sway
+    point.y -= hangPoint.y * sway
+  }
+  if (front) {
+    hairHangOffset(front, y, hangPoint)
+    const sway = frame.expression.fhAmp / DEFAULT_FRONT_HAIR_SWAY
+    point.x += hangPoint.x * sway
+    point.y += hangPoint.y * sway
+  }
+}
+
 const coiffureMove: HeadTurnOffset = { x: 0, y: 0 }
 const rearMove: HeadTurnOffset = { x: 0, y: 0 }
 
@@ -581,6 +638,10 @@ export function writeAnime25DAttachmentTransform(
   if (attachment.meshSamples) {
     sampleAttachmentMesh(attachment.meshSamples[0], origin)
     sampleAttachmentMesh(attachment.meshSamples[1], tangent)
+    if (attachment.pinnedTo) {
+      pinnedMove(attachment, frame, y, origin)
+      pinnedMove(attachment, frame, y, tangent)
+    }
   } else {
     deformAnime25DSecondaryPoint(origin, x, y, 0, binding, frame)
     deformAnime25DSecondaryPoint(tangent, x + 1, y, 1, binding, frame)
@@ -594,6 +655,7 @@ export function writeAnime25DAttachmentTransform(
     const { samples, points } = attachment.patch
     for (let i = 0; i < samples.length; i++) {
       sampleAttachmentMesh(samples[i], patchPoint)
+      if (attachment.pinnedTo) pinnedMove(attachment, frame, samples[i].y, patchPoint)
       points[i].toX = patchPoint.x
       points[i].toY = patchPoint.y
     }

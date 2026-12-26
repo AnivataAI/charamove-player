@@ -105,18 +105,22 @@ const FRONT_WIND_SWAY = 0.2
 const REAR_WIND_SWAY = 0.4
 
 /**
- * How much of a tilt hair hangs back from, toward the vertical (hairHang.ts). A layer
- * of bangs only is short and held at the hairline, so it goes round with the head; hair
- * longer than the face hangs free like a droop that follows the head's tilt.
+ * How fast a layer comes to hang from a tilt (hairHang.ts), as a share of its longest lock's own frequency: a lock
+ * swings to and fro several times faster than it creeps to where it hangs.
  */
-const FRONT_HAIR_HANG = 0.5
-const REAR_HAIR_HANG = 0.7
-const HANG_SHORT = 0.5
-const HANG_LONG = 1.3
+const HANG_RATE = 0.35
 
-export function hairHangShare(lengthRatio: number, frontHair: boolean): number {
-  const t = clamp((lengthRatio - HANG_SHORT) / (HANG_LONG - HANG_SHORT), 0, 1)
-  return (frontHair ? FRONT_HAIR_HANG : REAR_HAIR_HANG) * t * t * (3 - 2 * t)
+/** Radians a second a layer whose longest lock is `lengthRatio` face heights comes to hang at. */
+export function hairHangRate(lengthRatio: number, frontHair: boolean): number {
+  return HANG_RATE * (frontHair ? FRONT_HAIR_CHAIN : REAR_HAIR_CHAIN).omega * lengthRatio ** LENGTH_RESPONSE_EXPONENT
+}
+
+/** How much of what a tilt throws a lock's root by the lock feels (easeTiltThrow). */
+const FRONT_TILT_THROW = 0.6
+const REAR_TILT_THROW = 0.6
+
+export function tiltThrowShare(frontHair: boolean): number {
+  return frontHair ? FRONT_TILT_THROW : REAR_TILT_THROW
 }
 
 /**
