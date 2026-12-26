@@ -7,10 +7,12 @@ const HANG_STEPS = 32
 const HAIR_DRAPE_ROLL_FLOOR = 0.2
 /** How much of its tilt rear hair hanging free gives up: a bob nearly all, hair down the back less (it rests on her). */
 const REAR_SHORT = 0.96
-const REAR_LONG = 0.7
+const REAR_LONG = 0.57
 /** Rear hair is a bob down to this many face heights below the top of the face, and long from there on by the second. */
 const REAR_LONG_FROM = 1.2
 const REAR_LONG_OVER = 0.8
+/** How many times sooner hair down the back comes to hang: that slowly, it would go round with the head and show its inside. */
+const REAR_LONG_SOONER = 5
 /** Front hair at the lower lid, all of it alike: more, and it is drawn over the eyes. */
 const BROW = 0.135
 /** Front hair hanging free below the lid, and how far below it, in face heights, a lock must reach to hang so. */
@@ -111,9 +113,10 @@ export function bindHairHang(
   const height = Math.max(1, face.y1 - face.y0)
   const from = frontHair ? Math.max(heldY + 1, lidY) : heldY
   const freeY = Math.max(from + 1, Math.min(face.y1, from + FREE_AT * (bottomY - from)))
+  const long = frontHair ? 0 : smoothstep(((bottomY - heldY) / height - REAR_LONG_FROM) / REAR_LONG_OVER)
   const share = frontHair
     ? (SIDE_LOCK - BROW) * smoothstep(((bottomY - from) / height - SIDE_LOCK_FROM) / SIDE_LOCK_OVER)
-    : REAR_SHORT + (REAR_LONG - REAR_SHORT) * smoothstep(((bottomY - heldY) / height - REAR_LONG_FROM) / REAR_LONG_OVER)
+    : REAR_SHORT + (REAR_LONG - REAR_SHORT) * long
   const stepY = (bottomY - heldY) / HANG_STEPS
   const middle = (_: unknown, step: number) => heldY + stepY * (step + 0.5)
   return {
@@ -123,7 +126,7 @@ export function bindHairHang(
     free: Float64Array.from({ length: HANG_STEPS }, middle).map((y) => share * smoothstep((y - from) / (freeY - from))),
     freeTurned: frontHair ? SIDE_LOCK_TURNED : REAR_TURNED,
     kept: 1,
-    rate: hairHangRate(Math.max(...lengthRatios), frontHair),
+    rate: hairHangRate(Math.max(...lengthRatios), frontHair) * (1 + (REAR_LONG_SOONER - 1) * long ** 3),
     roll: { at: 0, speed: 0 },
     lean: { at: 0, speed: 0 },
     settled: false,
@@ -139,7 +142,8 @@ export function bindHairHang(
  * layer afterwards), and all of it down a standing figure's hair, which its chest has turned already.
  *
  * The hair comes to hang over a moment: `elapsed` seconds on from the last frame it hangs from a tilt that lags the
- * head's, so that a head stopped short swings it to where it will rest, not past it. With none it hangs there at once.
+ * head's, so that a head stopped short swings it to where it will rest, not past it; it never hangs from more of a tilt
+ * than the head has. With none it hangs there at once.
  */
 export function writeHairHang(hang: HairHang, frame: Readonly<HairCarryFrame>, bodyTilt: number, elapsed = 0): void {
   const roll = frame.headRollAngle ?? 0
@@ -185,7 +189,11 @@ export function writeHairHang(hang: HairHang, frame: Readonly<HairCarryFrame>, b
   }
 }
 
-/** Moves `lag` on by `elapsed` seconds toward `target`, critically damped; onto it when it is all but there, or at once with none. */
+/**
+ * Moves `lag` on by `elapsed` seconds toward `target`, critically damped; onto it when it is all but there, or at once
+ * with none. Never past it, nor on the other side of upright: only coming to hang takes a moment. As the head goes back
+ * the hang goes with it, for what was left of it would add to the way the hair is thrown just then.
+ */
 function followHang(lag: HangLag, target: number, rate: number, elapsed: number): void {
   const behind = lag.at - target
   if (!(elapsed > 0) || (Math.abs(behind) < 1e-6 && Math.abs(lag.speed) < 1e-5)) {
@@ -197,6 +205,11 @@ function followHang(lag: HangLag, target: number, rate: number, elapsed: number)
   const pull = lag.speed + rate * behind
   lag.at = target + (behind + pull * elapsed) * left
   lag.speed = (lag.speed - rate * pull * elapsed) * left
+  const nearer = target > 0 ? Math.max(0, Math.min(target, lag.at)) : Math.min(0, Math.max(target, lag.at))
+  if (nearer !== lag.at) {
+    lag.at = nearer
+    lag.speed = 0
+  }
 }
 
 /**

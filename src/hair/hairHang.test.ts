@@ -86,6 +86,29 @@ test('hair comes to hang over a moment, never past where it rests', () => {
   assert.ok(Math.abs(before - end) < 0.05)
 })
 
+test('as the head goes back its hair hangs no further than it would at rest there, and the other way only from upright', () => {
+  const roll = loose.headRollAngle!
+  const hang = bindHairHang([1.4], false, face, 320)!
+  const still = bindHairHang([1.4], false, face, 320)!
+  writeHairHang(hang, loose, 0)
+  const full = hang.x[32]
+  let before = full
+  // Back to upright in 0.2 s, on to the other side in as long again, and held there.
+  for (let i = 1; i <= 180; i++) {
+    const frame = { ...loose, headRollAngle: roll * Math.max(-1, 1 - i / 12) }
+    writeHairHang(hang, frame, 0, 1 / 60)
+    still.settled = false
+    writeHairHang(still, frame, 0)
+    const [x, end] = [hang.x[32], still.x[32]]
+    assert.ok(Math.abs(x) <= Math.abs(end) + 1e-9 && x * end >= -1e-9, `step ${i}: ${x} of ${end}`)
+    if (i <= 12) assert.ok(Math.abs(x - end) < 1e-6, `step ${i}: ${x}, not yet ${end}`)
+    // No jump: no more in a step than the head's own.
+    assert.ok(Math.abs(x - before) < Math.abs(full) * 0.15, `step ${i}: from ${before} to ${x}`)
+    before = x
+  }
+  assert.ok(Math.abs(before - still.x[32]) < 0.05)
+})
+
 test('a tilted head turning from side to side has its hair go one way all along', () => {
   for (const [frontHair, bottom] of [[true, 330], [false, 320]] as const) {
     const hang = bindHairHang([1.4], frontHair, face, bottom, LID)!
