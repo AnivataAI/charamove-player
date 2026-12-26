@@ -63,6 +63,21 @@ test('a turned ornament hangs by where its own key lays it, not by where it is d
   assert.ok(mean.x > 5)
 })
 
+test('an ornament on both hairs hangs by the numbers the native ports are checked against', () => {
+  // rust/src/tests/tests.rs `an_ornament_hangs_with_the_hair_it_is_seen_on_as_the_web_has_it`, swift HairTests.
+  const pinned = pinnedOn(6, 6)
+  assert.ok(Math.abs(hangKept(pinned, 300, NECK) - 0.8115816839472959) < 1e-9)
+  for (const hang of [pinned.back!, pinned.pins[0].hang!]) writeHairHang(hang, { ...NECK, headRollAngle: 0.4 }, 0)
+  const frame = { expression: { physics: true, fhAmp: 1.5, rearHairSway: 0.4 } } as unknown as Anime25DSecondaryDeformationFrame
+  const rest = Float32Array.from(pinned.pins.flatMap(({ restX, restY }) => [restX, restY]))
+  const origin = { x: 90, y: 130 }
+  const turn = { cosine: Math.cos(0.4), sine: Math.sin(0.4) }
+  hangPinned(pinned, { x: 40, y: 150 }, frame, origin, turn, { rest, laid: rest.map((v, i) => i % 2 ? v : v + 80) })
+  for (const [got, want] of [[origin.x, 106.99890501487553], [origin.y, 154.77557122692963], [turn.cosine, 0.9831310382026895], [turn.sine, 0.18290260173792464]]) {
+    assert.ok(Math.abs(got - want) < 1e-9, `${got} for ${want}`)
+  }
+})
+
 test('all front hair comes to hang at one rate, and working the hangs out again starts from the hair as bound', () => {
   const pinned = pinnedOn(6, 6)
   const fronts = [0.5, 2.2].map((ratio) => bindHairHang([ratio], true, FACE, 380, 170)!)

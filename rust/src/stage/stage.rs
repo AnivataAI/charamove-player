@@ -907,6 +907,7 @@ impl Stage {
         if frame.physics {
             self.hair.step(roots, &mesh.rest, &hair, rooted);
         } else {
+            self.hair.unsettle();
             self.hair.follow(&hair);
         }
         let shown = shown?;
@@ -959,6 +960,7 @@ impl Stage {
         let worked = |layer: usize| shows(&playback.layers[layer], shown[layer][0]) || cuts_others(layer) || self.modelled.follows_layer(layer);
         let laid: Vec<bool> = self.carried_swings.iter().map(|s| if s.bridge() { shows(&playback.layers[s.layer], shown[s.layer][0]) } else { worked(s.layer) || self.riders(playback, s.layer).into_iter().any(worked) }).collect();
         let mut swings: Vec<_> = self.carried_swings.iter_mut().zip(laid).filter_map(|(swing, laid)| laid.then_some(swing)).collect();
+        let hung = frame.physics.then_some(crate::ornament_pins::Hung { hangs: self.hair.hangs(), amplitude: hair.amplitude });
         let mut carried = Vec::with_capacity(self.attachments.len());
         let ahead = self.body.as_ref().map_or(0.0, |b| b.head_ahead());
         // (A host's own carry is before those of what it holds: `Attachment::bind_all`.)
@@ -968,7 +970,7 @@ impl Stage {
                     swings.remove(i).apply(mesh, &mut self.positions, &carried, t, frame.physics, air);
                 }
             }
-            let mut carry = attachment.apply(mesh, rest, &mut self.positions, &self.turn, playback.turn_keyforms.is_some(), self.body.as_ref());
+            let mut carry = attachment.apply(mesh, rest, &mut self.positions, &self.turn, playback.turn_keyforms.is_some(), self.body.as_ref(), hung.as_ref());
             if let Some(k) = &mut carry {
                 self.earwear.apply(&mut self.positions, rest, k, mesh, d, t, dt, ahead, frame.physics);
             }

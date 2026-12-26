@@ -43,7 +43,12 @@ public struct RigHairMotion: Sendable {
     /// (bodyFrames.ts `chain.hanging = 2`).
     public mutating func hangStill() {
         for i in springs?.indices ?? 0..<0 { springs![i].chain.hanging = 2 }
+        binding.hangHairStill()
     }
+    /// Not stepped meanwhile, it hangs at once from the pose it is next drawn in.
+    mutating func unsettleHang() { binding.unsettleHairHang() }
+    /// alignHairHangs (RigSceneBindings).
+    mutating func alignHang(rate: Double?, kept: Double?) { binding.alignHairHang(rate: rate,kept: kept) }
     mutating func replacePoseCorrections(_ corrections: [RigPoseCorrection.Binding]?) { binding.replacePoseCorrections(corrections) }
     public mutating func updatePoseCorrections(driver: RigPoseCorrection.Driver) { binding.updatePoseCorrections(driver: driver) }
     public mutating func step(frame: RigSecondaryDeformation.Frame, bodyPivot: SIMD2<Double>, wind: Bool, time: Double, elapsed: Double, loop: Double = 0) throws {
@@ -67,8 +72,10 @@ public struct RigHairMotion: Sendable {
                 let p = lift.project(.init(springs![i].supportX + sample.x,springs![i].supportY + sample.y))
                 springs![i].supportX = p.x - sample.x; springs![i].supportY = p.y - sample.y
             }
+            let eased = RigHairHang.easeTiltThrow(.init(springs![i].supportX,springs![i].supportY),root: .init(springs![i].rootX,springs![i].rootY),frame: frame)
+            springs![i].supportX = eased.x; springs![i].supportY = eased.y
         }
-        binding.updateHairHang(frame: frame)
+        binding.updateHairHang(frame: frame,elapsed: elapsed)
         for i in springs!.indices {
             springs![i].step(frontHair: mesh.frontHair,wind: wind,faceScale: frame.faceScale,time: time,
                              frontSoft: frame.expression.fhSoft,rearSoft: frame.expression.soft,elapsed: elapsed,loop: loop)

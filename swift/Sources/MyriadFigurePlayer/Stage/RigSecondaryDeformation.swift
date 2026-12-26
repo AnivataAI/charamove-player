@@ -154,7 +154,13 @@ public enum RigSecondaryDeformation {
             input.springs = samples
         }
         /// This frame's hang, by the frame its locks step in (bodyFrames.ts `updateSprings`).
-        mutating func updateHairHang(frame: Frame) { input.hairHang?.write(frame: frame) }
+        mutating func updateHairHang(frame: Frame, elapsed: Double) { input.hairHang?.write(frame: frame,elapsed: elapsed) }
+        mutating func hangHairStill() { input.hairHang?.hangStill() }
+        mutating func unsettleHairHang() { input.hairHang?.unsettle() }
+        mutating func alignHairHang(rate: Double?, kept: Double?) {
+            if let rate { input.hairHang?.rate = rate }
+            if let kept { input.hairHang?.kept = kept }
+        }
         public var headTurnRequest: RigHeadTurn.Request? {
             guard input.shellMode == .head, let feature = input.turnFeature else { return nil }
             return .init(feature: feature,depth: input.source.depth,facialSurface: facialSurface)

@@ -195,7 +195,7 @@ test('hair side by side hangs back together, whatever lock each is on or none', 
 
 test('side hair on a leaning body hangs by the numbers the native ports are checked against, a bust\'s and a standing figure\'s', () => {
   // rust/src/tests/tests.rs `her_hair_hangs_back_from_a_tilt_as_the_web_has_it`, swift HairTests.
-  const hang = bindHairHang([0.6, 1.1], true, face, 900, LID)!
+  let hang = bindHairHang([0.6, 1.1], true, face, 900, LID)!
   const check = (numbers: [y: number, x: number, down: number][]) => {
     for (const [y, x, down] of numbers) {
       const by = hairHangOffset(hang, y, { x: 0, y: 0 })
@@ -203,7 +203,23 @@ test('side hair on a leaning body hangs by the numbers the native ports are chec
     }
   }
   writeHairHang(hang, bust, 0.05)
-  check([[290, 7.1720302691833435, 2.5003733302413393], [455, 33.97034579758201, 9.245025598729288], [700, 27.862733947381724, 3.588529009045652], [900, 23.774889260691666, 0], [950, 23.774889260691666, 0]])
+  check([[120, 0.029059763740089298, 0.012259270675247081], [200, 2.0399018858890834, 0.8211568367707578], [290, 16.238926948190333, 4.7626713173872], [455, 77.50209777418249, 13.884723126146127], [700, 63.64593771667514, 5.407330051825423], [900, 54.46492469994985, 0], [950, 54.46492469994985, 0]])
   writeHairHang(hang, { ...bust, figure: {} }, 0.05)
-  check([[290, 7.0381005169954225, 2.85570062950111], [455, 33.481068331395306, 11.776476087419756], [700, 29.253500187733916, 12.880598650370676], [950, 28.914438062635405, 12.93703817045056]])
+  check([[290, 15.980598162087631, 5.568327297133888], [455, 76.77864437151834, 18.99387483349857], [700, 67.21285843388017, 20.638354982938274], [950, 66.48437714385666, 20.71928872614554]])
+  // On its way there, 0.15 s on from upright, her head turned.
+  hang = bindHairHang([0.6, 1.1], true, face, 900, LID)!
+  writeHairHang(hang, { ...bust, headRollAngle: 0 }, 0)
+  for (let i = 0; i < 3; i++) writeHairHang(hang, { ...bust, expression: { headYaw: -0.6 } }, 0.05, 0.05)
+  check([[200, 0.10269231116022759, 0.04331152210718514], [290, 2.947600321756148, 1.1254211046937717], [455, 15.77404065144943, 5.090915079329746], [700, -17.562122422005054, 2.228591208533155], [900, -26.067632061531718, 0]])
+  // Back hair a little longer than a bob, her head turned.
+  hang = bindHairHang([1.5], false, face, 430, LID)!
+  assert.ok(Math.abs(hang.rate - 6.293480948737143) < 1e-9)
+  writeHairHang(hang, { ...bust, expression: { headYaw: -0.6 } }, 0.05)
+  check([[120, 0.07714238840448082, 0.03230065004122659], [200, 7.201307591241055, 2.531391589217576], [290, 28.014819968418124, 8.487359886109363], [430, 60.345693611498625, 16.23484590207803]])
+  // What of a tilt's throw its roots feel, above her neck and below it.
+  const roots = [120, 420].map((rootY) => ({ rootX: 220, rootY, supportX: 90, supportY: 20 }))
+  easeTiltThrow(roots, true, { ...bust, neckPivotX: 160 })
+  for (const [i, [x, y]] of [[56.06804865153491, 3.391571232857814], [101.66277564682707, 13.246685118402354]].entries()) {
+    assert.ok(Math.abs(roots[i].supportX - x) < 1e-9 && Math.abs(roots[i].supportY - y) < 1e-9, `${JSON.stringify(roots[i])}`)
+  }
 })

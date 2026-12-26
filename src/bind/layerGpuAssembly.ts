@@ -554,9 +554,10 @@ export function bindLayerAttachments(
     )
     bindAttachmentRide(layer, playback, readBindingPixels)
   }
-  alignHairHangs(layers, playback.anchors)
   shareEarringHosts(layers, playback, readBindingPixels)
   shareHatAnchor(layers, playback, readBindingPixels)
+  // By what each ornament is held by in the end: a hat's pieces all by one's.
+  alignHairHangs(layers, playback.anchors)
   for (const child of layers) {
     const sources = new Set([
       child.attachment?.hostSource,
@@ -783,7 +784,9 @@ function shareHatAnchor(layers: Anime25DGpuLayer[], playback: Readonly<Anime25DP
     const lead = group.toSorted((a, b) => b.source.w * b.source.h - a.source.w * a.source.h)[0]
     for (const member of group) {
       if (member === lead || member.attachment!.hostSource !== lead.attachment!.hostSource) continue
-      member.attachment = { ...lead.attachment! }
+      const { pinnedTo } = lead.attachment!
+      // (Which of its vertices is nearest to each pin is its own to look up.)
+      member.attachment = { ...lead.attachment!, ...(pinnedTo ? { pinnedTo: { ...pinnedTo, near: undefined } } : {}) }
       member.attachmentTurn = bindAttachmentTurn(playback.turnKeyforms, member.source, member.rest,
         member.attachment.hostSource, member.attachment)
       if (member.attachmentTurn) member.deformed = member.rest.slice()

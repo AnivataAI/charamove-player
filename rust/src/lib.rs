@@ -160,6 +160,9 @@ mod carried_swing;
 #[path = "clothes/rest_brake.rs"]
 mod rest_brake;
 #[doc(hidden)]
+#[path = "clothes/ornament_pins.rs"]
+pub mod ornament_pins;
+#[doc(hidden)]
 #[path = "clothes/pieces.rs"]
 pub mod pieces;
 #[doc(hidden)]

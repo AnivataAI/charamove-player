@@ -24,6 +24,9 @@ public struct RigAttachmentBindings: Sendable {
         /// which its chains then swing from.
         public fileprivate(set) var pinnedTurn: RigTurnKeyforms.AttachmentTurn? = nil
         fileprivate var pinnedKeyed: [SIMD2<Float>]? = nil
+        /// Of a head ornament hung with the hair it is seen on (RigLayerAttachment.pins), its vertex nearest to each of those
+        /// points, by whose key they are laid (layPins).
+        fileprivate var nearPins: [Int] = []
         /// Its vertices bent from rest by its swing (bindHangBend sets layer.deformed to rest).
         fileprivate var bent: [SIMD2<Float>]? = nil
         /// A piece drawn on a standing figure's lower leg or shoe that lets go of its anchor there and stands with that
@@ -93,7 +96,7 @@ public struct RigAttachmentBindings: Sendable {
         for host in hosts { entries.append(try Self.bind(host,rest: rest,anchors: anchors,chestWeights: chestWeights,canvasWidth: canvasWidth,readPixels: readPixels,turnKeyforms: turnKeyforms,bodyTurnKeyforms: bodyTurnKeyforms,standingLeg: standingLeg,hanging: hanging,split: split,limbs: limbs,sources: sources,aliases: aliases,chained: chained[host.source.id]?.swing,candidates: &candidates)) }
         Self.shareEarringHosts(&entries,sources: sources,hanging: hanging,turnKeyforms: turnKeyforms,readPixels: readPixels)
         Self.shareHatAnchor(&entries,sources: sources,turnKeyforms: turnKeyforms)
-        for i in entries.indices { Self.swingOwn(&entries[i],chained) }
+        for i in entries.indices { Self.swingOwn(&entries[i],chained); Self.pin(&entries[i]) }
         let ids = hosts.map(\.source.id), held = entries.map { Self.held($0,ids) }
         var dependents = [Int:[Int]]()
         for (i, on) in held.enumerated() { for parent in on { dependents[ids[parent],default: []].append(ids[i]) } }
@@ -103,6 +106,12 @@ public struct RigAttachmentBindings: Sendable {
     private static func swingOwn(_ entry: inout Entry, _ chained: [Int:Chained]) {
         if entry.attachment == nil && entry.bridge == nil && chained[entry.source.id]?.whole != true { entry.swing = [] }
     }
+    private static func pin(_ entry: inout Entry) {
+        guard let pins = entry.attachment?.pins, !pins.isEmpty else { return }
+        entry.nearPins = RigOrnamentPins.nearest(pins,entry.rest)
+    }
+    /// Where what hangs with the hair it is seen on is seen on it, for each such ornament.
+    var pins: [[RigOrnamentPins.Pin]] { entries.compactMap { entry in entry.attachment.flatMap { $0.pins.isEmpty ? nil : $0.pins } } }
     /// Which of the layers `ids` `entry` is held on.
     private static func held(_ entry: Entry, _ ids: [Int]) -> [Int] {
         let parents = Set([entry.attachment?.hostID,entry.bridge?.upper.hostID,entry.bridge?.lower.hostID].compactMap { $0 })
@@ -306,7 +315,8 @@ public struct RigAttachmentBindings: Sendable {
             vertices[id] = bridge.output; transforms[id] = [1,0,0,0,1,0,0,0,1]; entry.bridge = bridge
         } else if let attachment = entry.attachment {
             guard let host = hosts[attachment.hostID] else { throw FigureError.invalid(String(localized: "rigAsset.error.attachmentHostGone", defaultValue: "附着宿主已失效")) }
-            var matrix = try attachment.transform(frame: frame,host: host)
+            var matrix = attachment.pins.isEmpty ? try attachment.transform(frame: frame,host: host)
+                : try hangPinned(&entry,on: attachment,frame: frame,amount: amount,nod: nod,host: host,hosts: hosts,dirty: &dirty)
             // An ornament on the head's side turns with it; a keyed head's takes its keys.
             if frame.keyedHead != true { attachment.carryWithCoiffure(frame.headTurn,&matrix) }
             // A pinned ornament takes its keys first; its chains then swing from that.
@@ -327,6 +337,29 @@ public struct RigAttachmentBindings: Sendable {
             }
         } else { return }
         if var mesh = hosts[id]?.mesh, let transform = transforms[id] { try mesh.update(deformed: vertices[id] ?? mesh.deformed,transform: transform); hosts[id]!.mesh = mesh }
+    }
+    /// The carry of an ornament pinned over the hair: it hangs back from a tilt with that, by where its own key lays it, so
+    /// that first (layAttached).
+    private static func hangPinned(_ entry: inout Entry, on attachment: RigLayerAttachment, frame: RigSecondaryDeformation.Frame, amount: Double, nod: Double, host: RigLayerAttachment.Host, hosts: [Int:RigLayerAttachment.Host], dirty: inout Set<Int>) throws -> [Float] {
+        var laid: [SIMD2<Float>]?
+        if var pinned = entry.pinnedTurn, var keyed = entry.pinnedKeyed {
+            _ = RigTurnKeyforms.deform(&pinned,amount: amount,nod: nod,rest: entry.rest,deformed: &keyed)
+            entry.pinnedTurn = pinned; entry.pinnedKeyed = keyed; laid = keyed
+        } else if entry.hangBend == nil, var turn = entry.turn, var keyed = entry.keyed {
+            if RigTurnKeyforms.deform(&turn,amount: amount,nod: nod,rest: entry.rest,deformed: &keyed) { dirty.insert(entry.source.id) }
+            entry.turn = turn; entry.keyed = keyed; laid = keyed
+        }
+        guard frame.expression.phys else { return try attachment.transform(frame: frame,host: host) }
+        var hangs = [Int:RigHairHang]()
+        for id in [attachment.hostID] + attachment.pins.map(\.hair) where hangs[id] == nil { hangs[id] = hosts[id]?.binding.input.hairHang }
+        let hung = RigOrnamentPins.Hung(hangs: hangs,front: frame.expression.fhAmp,rear: frame.expression.physAmp / 0.5)
+        guard hung.any(attachment.hostID,attachment.pins) else { return try attachment.transform(frame: frame,host: host) }
+        let pins = zip(attachment.pins,entry.nearPins).map { pin,v -> SIMD2<Double> in
+            guard let laid else { return pin.at }
+            let r = entry.rest[v], p = laid[v]
+            return .init(pin.at.x + (Double(p.x) - Double(r.x)),pin.at.y + (Double(p.y) - Double(r.y)))
+        }
+        return try attachment.transform(frame: frame,host: host,hung: hung,laid: pins)
     }
     /// swingOver (layerFrameDeformation.ts): a layer carried whole swung by the chains it is given, over where its host has
     /// carried it and its keys have turned it.
