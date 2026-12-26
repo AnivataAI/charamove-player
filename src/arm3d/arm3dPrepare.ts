@@ -175,9 +175,11 @@ export function* arm3DGroundClipSteps(
 ): Steps<{ pixels: Uint8ClampedArray; rect: { x: number; y: number; w: number; h: number } } | null> {
   const points = ground.flat()
   if (!points.length) return null
-  const x0 = Math.floor(Math.min(...points.map((q) => q[0])))
+  const left = Math.min(...points.map((q) => q[0]))
+  const right = Math.max(...points.map((q) => q[0]))
+  const x0 = Math.floor(left)
   const y0 = Math.floor(Math.min(...points.map((q) => q[1])))
-  const rect = { x: x0, y: y0, w: Math.max(1, Math.ceil(Math.max(...points.map((q) => q[0]))) - x0), h: Math.max(1, Math.ceil(Math.max(...points.map((q) => q[1]))) - y0) }
+  const rect = { x: x0, y: y0, w: Math.max(1, Math.ceil(right) - x0), h: Math.max(1, Math.ceil(Math.max(...points.map((q) => q[1]))) - y0) }
   // Softened and taken well inside: the held arm still sways a few pixels off where it was drawn. Where the box's foot
   // cuts it (its outline runs along there) it goes on below, so that it is not softened there.
   // (Straight down from where it is cut, so that what comes to the foot aslant keeps its slant. A nick there is
@@ -185,6 +187,9 @@ export function* arm3DGroundClipSteps(
   const foot = Math.max(...points.map((q) => q[1])) - 1
   const below = rect.h + BORDER * 3
   const nick = (ring: ReadonlyArray<readonly number[]>) => ring.some((q) => q[1] >= foot) && [0, 1].every((k) => Math.max(...ring.map((q) => q[k])) - Math.min(...ring.map((q) => q[k])) < BORDER * 2)
+  // Straight out of a side that cuts it, too: read `BORDER` in from an outline there, it would leave a faint trace of the arm.
+  const out = BORDER * 3
+  const sideOf = (q: readonly number[]) => q[0] <= left + 1 ? -out : q[0] >= right - 1 ? rect.w + out : 0
   const field = coverage(ground.filter((ring) => !nick(ring)).map((ring) => ring.flatMap(([x, y], i): Array<[number, number]> => {
     const at: [number, number] = [x - rect.x, y - rect.y]
     const last = ring[(i + ring.length - 1) % ring.length][1] >= foot
@@ -192,7 +197,16 @@ export function* arm3DGroundClipSteps(
     if (y < foot || !(last || next)) return [at]
     const under: [number, number] = [at[0], below]
     return last && next ? [under] : next ? [at, under] : [under, at]
-  })), rect.w, rect.h, 1, 3)
+  })).map((ring) => {
+    const side = ring.map(([x]) => sideOf([x + rect.x]))
+    return ring.flatMap((at, i): Array<[number, number]> => {
+      const last = side[(i + ring.length - 1) % ring.length] === side[i]
+      const next = side[(i + 1) % ring.length] === side[i]
+      if (!side[i] || !(last || next)) return [at]
+      const far: [number, number] = [side[i], at[1]]
+      return last && next ? [far] : next ? [at, far] : [far, at]
+    })
+  }), rect.w, rect.h, 1, 3)
   const portrait = yield* portraitOn(rect)
   // Red: how far it is cut away; green: its edge. Opaque, so neither is lost to premultiplying.
   const pixels = new Uint8ClampedArray(rect.w * rect.h * 4)
@@ -246,9 +260,84 @@ export function arm3DBodyOver(on: Uint8ClampedArray, rect: { x: number; y: numbe
 /** How far past the gesture's box a held arm is still cut: the modelled sleeve is a little wider than any drawn. */
 const PAST = 80
 
+/** The most an end of the ground widens past the box, a pixel along. */
+const STEEPEST = 3
+
+/**
+ * How the ground goes on past a side where its gesture's box cuts it (`side` 1 the right one, -1 the left): from the
+ * last column read there, each end of a stretch of it widening as it does over the `BORDER` before, or level where it
+ * does not. All level, an elbow the box cuts short would stand out as a ledge. Null where the ground ends inside the box.
+ */
+function groundPast(
+  { pixels, rect }: { pixels: Uint8ClampedArray; rect: { x: number; y: number; w: number; h: number } },
+  box: { x: number; w: number },
+  side: 1 | -1,
+): { from: number; row: (gy: number, past: number) => number; shown: (gy: number, gx: number) => number } | null {
+  const { w, h } = rect
+  if (w <= BORDER * 4 || (side > 0 ? rect.x + w < box.x + box.w - 2 : rect.x > box.x + 2)) return null
+  const from = side > 0 ? w - 1 - BORDER : BORDER
+  const share = (row: number, column: number) => pixels[(row * w + column) * 4] + pixels[(row * w + column) * 4 + 1]
+  const stretches = (column: number) => {
+    const out: Array<[number, number]> = []
+    for (let row = 0; row < h; row += 1) {
+      if (share(row, column) < 128) continue
+      if (row > 0 && share(row - 1, column) >= 128) out[out.length - 1][1] = row
+      else out.push([row, row])
+    }
+    return out
+  }
+  // (An end with no line along it is where the portrait hides the ground, not an edge of it.)
+  const lined = (row: number) => pixels[(row * w + from) * 4 + 1] >= 128
+  const now = stretches(from)
+  const before = stretches(from - side * BORDER)
+  const steep = (by: number) => Math.min(STEEPEST, Math.max(0, by / BORDER))
+  const ends = now.map(([top, foot], k) => {
+    const was = before.filter((q) => q[0] <= foot && q[1] >= top)
+    let deep = top
+    for (let row = top; row <= foot; row += 1) {
+      if (pixels[(row * w + from) * 4] > pixels[(deep * w + from) * 4]) deep = row
+    }
+    // (All line and nothing cut away, it would only grow a thick line.)
+    const cut = was.length > 0 && pixels[(deep * w + from) * 4] >= 128
+    return {
+      deep,
+      // (At the picture's own top or foot there is no edge to follow.)
+      up: cut && top > 0 && lined(top) ? steep(was[0][0] - top) : 0,
+      down: cut && foot < h - 1 && lined(foot) ? steep(foot - was[was.length - 1][1]) : 0,
+      // Its own rows alone: halfway to the next stretch.
+      low: k > 0 ? (now[k - 1][1] + top) / 2 : 0,
+      high: k < now.length - 1 ? (foot + now[k + 1][0]) / 2 : h - 1,
+    }
+  })
+  return {
+    from,
+    row: (gy, past) => {
+      let best = Math.min(h - 1, Math.max(0, gy))
+      let most = -1
+      for (const { deep, up, down, low, high } of ends) {
+        // Each end carried out, and between them the row most cut away, so that the line along each stays as thick.
+        const upper = gy + up * past
+        const lower = gy - down * past
+        const row = Math.floor(upper < deep ? Math.max(low, upper) : lower > deep ? Math.min(high, lower) : deep)
+        if (share(row, from) > most) {
+          most = share(row, from)
+          best = row
+        }
+      }
+      return best
+    },
+    // How much of it is left on column `gx` by what hides it there and not on the last column read.
+    shown: (gy, gx) => {
+      const row = Math.min(h - 1, Math.max(0, gy))
+      const there = share(row, from)
+      return there > 0 ? Math.min(1, share(row, Math.min(w - 1, Math.max(0, gx))) / there) : 1
+    },
+  }
+}
+
 /**
  * Where a bust's held arm is cut away, on its gesture's box and `PAST` about it (a pixel of the canvas each): `ground`'s
- * red and green (`arm3DGroundClip`), its edge carried on past its box (the line of it below only where it runs down:
+ * red and green (`arm3DGroundClip`), its edge carried on past its box (`groundPast`; the line of it below only where it runs down:
  * one running along the picture's foot would go on as a thick stump), and in blue the forearm where the gesture draws none. Its sleeve is modelled round, wider than some are drawn, and what is past the drawing wears the picture beside
  * it: a piece of the chest, standing still over the one that moves. Only where the figure without the arm (`under`, the
  * body's picture over it) already shows what the gesture does there (`portrait`). `forearm` null: one that swings off its drawing.
@@ -270,6 +359,8 @@ export function* arm3DHeldClipSteps(
   const vx = forearm ? forearm.w[0] - forearm.e[0] : 0
   const vy = forearm ? forearm.w[1] - forearm.e[1] : 0
   const vv = Math.max(1e-6, vx * vx + vy * vy)
+  const left = ground && groundPast(ground, box, -1)
+  const right = ground && groundPast(ground, box, 1)
   let any = false
   for (let row = 0; row < rect.h; row += 1) {
     if (row > 0 && row % 64 === 0) yield
@@ -283,11 +374,14 @@ export function* arm3DHeldClipSteps(
         const gx = Math.floor(x - g.x)
         const gy = Math.floor(y - g.y)
         if (gx >= -PAST && gx < g.w + PAST && gy >= -PAST && gy < g.h + PAST) {
-          const i = (Math.min(g.h - 1, Math.max(0, gy)) * g.w + Math.min(g.w - 1, Math.max(0, gx))) * 4
-          const above = (Math.max(0, g.h - 1 - BORDER * 2) * g.w + Math.min(g.w - 1, Math.max(0, gx))) * 4
+          const on = right && gx > right.from ? right : left && gx < left.from ? left : null
+          const from = on ? on.from : Math.min(g.w - 1, Math.max(0, gx))
+          const i = ((on ? on.row(gy, Math.abs(gx - from)) : Math.min(g.h - 1, Math.max(0, gy))) * g.w + from) * 4
+          const above = (Math.max(0, g.h - 1 - BORDER * 2) * g.w + from) * 4
           const line = gy < g.h ? ground.pixels[i + 1] : Math.min(ground.pixels[i + 1], ground.pixels[above + 1])
-          pixels[o] = Math.min(255, ground.pixels[i] + ground.pixels[i + 1] - line)
-          pixels[o + 1] = line
+          const shown = on ? on.shown(gy, gx) : 1
+          pixels[o] = Math.round(Math.min(255, ground.pixels[i] + ground.pixels[i + 1] - line) * shown)
+          pixels[o + 1] = Math.round(line * shown)
         }
       }
       if (forearm) {
