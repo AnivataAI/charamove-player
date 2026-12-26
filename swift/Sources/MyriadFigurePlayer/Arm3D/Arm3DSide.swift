@@ -955,8 +955,8 @@ extension Arm3D {
             }
             // It sets off once wholly in.
             if presence < 1 && !aiming { gestures[now].motion.wanted = false }
+            gestures[now].motion.step(time, before: lastTime)
             lastTime = time
-            gestures[now].motion.step(time)
             if let was = leaving {
                 let on = was.time + dt
                 leaving = on >= switchTime || was.gesture == now ? nil : (was.gesture, on)

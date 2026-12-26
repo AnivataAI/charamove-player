@@ -1063,8 +1063,8 @@ impl Side {
         if self.presence < 1.0 && !self.aiming {
             self.gestures[now].motion.wanted = false;
         }
+        self.gestures[now].motion.step(time, self.last_time);
         self.last_time = Some(time);
-        self.gestures[now].motion.step(time);
         if let Some((g, t)) = &mut self.leaving {
             *t += dt;
             if *t >= SWITCH || *g == now {

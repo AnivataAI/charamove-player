@@ -51,6 +51,19 @@ test('a held hand and a wave come round whole in a loop, and not without one', (
   }
 })
 
+test('a gesture the arm comes back to, another held meanwhile, takes one step where it was left, however long ago', () => {
+  const shape = arm3DShape(fixture('arm3d-oracle').models.bust, 100, 50)
+  const [left, next] = [new Arm3DMotion(shape, true, 0), new Arm3DMotion(shape, true, 0)]
+  for (const motion of [left, next]) {
+    motion.wanted = true
+    motion.step(0)
+  }
+  left.step(5, 4.99)
+  next.step(1 / 30)
+  assert.ok(next.progress > 0)
+  assert.equal(left.progress, next.progress)
+})
+
 test('setLoop has the breeze in the hair come round whole, and null lets it go again', async (t) => {
   t.after(installStagePage(fakePage({ width: 64, height: 64 })))
   const playback = fixture('hair-loop-oracle').runs[0].playback as Anime25DPlaybackDocument

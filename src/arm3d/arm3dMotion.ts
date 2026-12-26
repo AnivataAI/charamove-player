@@ -369,9 +369,13 @@ export class Arm3DMotion {
     this.p.v = u < 1 ? from * (6 * u * u - 6 * u) / span + v0 * (3 * u * u - 4 * u + 1) : 0
   }
 
-  /** On to `time`, in steps of a thirtieth of a second at most: a slow frame takes as many as it needs. */
-  step(time: number): void {
-    const gap = this.last === null ? 0 : Math.min(MAX_ANIMATION_CATCHUP_SECONDS, Math.max(0, time - this.last))
+  /**
+   * On to `time`, in steps of a thirtieth of a second at most: a slow frame takes as many as it needs. `before`: when the
+   * arm was last stepped. A gesture it has since come back to was left standing, and takes but one.
+   */
+  step(time: number, before = this.last): void {
+    const most = before === this.last ? MAX_ANIMATION_CATCHUP_SECONDS : 1 / 30
+    const gap = this.last === null ? 0 : Math.min(most, Math.max(0, time - this.last))
     this.last = time
     const steps = arm3DSteps(gap)
     for (let i = 0; i < steps; i += 1) this.advance(Math.min(1 / 30, gap / steps))
