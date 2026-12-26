@@ -5,10 +5,13 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { inflateSync } from 'node:zlib'
 import { makeTestFigure } from '../../scripts/test-figure'
+import { fakePage } from '../bind/atlasReads.test-support'
 import { DRIVER_LIMITS } from '../motion/driver'
 import { isAnime25DPlayback } from '../package/types'
+import { FigurePlayer } from '../player/player'
+import { conformancePackage, fakeCanvas, installStagePage, newGlLedger } from '../stage/stage.test-support'
 import { encodeRgbaPng, sha256Hex, straightFromReadPixels } from './framePng'
-import { checkFrameClips, FIGURE_FRAME_CLIPS, frameCount } from './frameRecorder'
+import { checkFrameClips, FIGURE_FRAME_CLIPS, frameCount, recordFigureFrames } from './frameRecorder'
 
 /** A PNG's width, height and the rows as stored (each its filter byte, then the filtered bytes). */
 function pngRows(png: Uint8Array): { width: number, height: number, header: number[], rows: Uint8Array } {
@@ -115,4 +118,39 @@ test('a frame is known again by its SHA-256', () => {
     const bytes = Uint8Array.from({ length }, (_, i) => (i * 31 + 7) & 0xFF)
     assert.equal(sha256Hex(bytes), createHash('sha256').update(bytes).digest('hex'), `${length} bytes`)
   }
+})
+
+test('a clip that loops is held at its pose, coming round in its own length, before its first frame; the next is not', async (t) => {
+  t.after(installStagePage(fakePage({ width: 64, height: 64 })))
+  const { createElement } = document
+  let figure = true
+  Object.assign(document, {
+    createElement: (kind: string) => {
+      if (!figure) return createElement.call(document, kind)
+      figure = false
+      return fakeCanvas(newGlLedger())
+    },
+  })
+  const done: string[] = []
+  const { set, setLoop, tick } = FigurePlayer.prototype
+  t.after(() => void Object.assign(FigurePlayer.prototype, { set, setLoop, tick }))
+  Object.assign(FigurePlayer.prototype, {
+    set(this: FigurePlayer, d: Parameters<typeof set>[0]) {
+      done.push(`wave ${d.handWaveR ?? '-'}`)
+      set.call(this, d)
+    },
+    setLoop(this: FigurePlayer, seconds: number | null) {
+      done.push(`loop ${seconds}`)
+      setLoop.call(this, seconds)
+    },
+    tick(this: FigurePlayer, dt: number) {
+      const [, ticks] = /^tick (\d+)$/.exec(done.at(-1) ?? '') ?? []
+      if (ticks) done.pop()
+      done.push(`tick ${Number(ticks ?? 0) + 1}`)
+      tick.call(this, dt)
+    },
+  })
+  const clips = [{ name: 'wave', loop: true, seconds: 3.4, set: { handWaveR: 1 } }, { name: 'nod', loop: false, seconds: 0.5, set: { handWaveR: 0 } }]
+  await recordFigureFrames(conformancePackage(), 'https://figure.test/atlas.png', undefined, { fps: 24, width: 32, clips })
+  assert.deepEqual(done, ['wave 0', 'loop 17', 'wave 1', 'tick 96', 'wave 1', 'tick 408', 'wave 0', 'loop null', 'tick 36', 'wave 0', 'tick 12'])
 })

@@ -1120,7 +1120,7 @@ export class Arm3DSide {
       this.facedFrom = this.faced
     }
     this.turned = false
-    const stance = this.transit.pose(wanted, Math.min(1 / 30, this.dt))
+    const stance = this.transit.pose(wanted, this.dt)
     this.stance = stance
     if (this.bustLook) {
       const at = this.gestures.indexOf(g)

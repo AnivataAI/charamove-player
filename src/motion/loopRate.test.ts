@@ -32,18 +32,21 @@ test('a held hand and a wave come round whole in a loop, and not without one', (
   const { models } = fixture('arm3d-oracle')
   for (const [model, wave] of [['bust', false], ['bust', true], ['figure', false], ['figure', true]] as const) {
     const shape = arm3DShape(models[model], 100, 50)
-    const apart = (loop: number) => {
+    const apart = (loop: number, fps = 60) => {
       const motion = new Arm3DMotion(shape, wave, model === 'figure' ? 1 : 0)
       motion.wanted = true
       motion.loop = loop
       const at: number[][][] = []
-      for (let i = 0; i <= 60 * 12.8; i++) {
-        motion.step(i / 60)
-        if (i === 60 * 6 || i === 60 * 12.8) at.push([...motion.pose(shape.rest.s).hand])
+      const [first, last] = [6 * fps, Math.round((6 + (loop || 6.8)) * fps)]
+      for (let i = 0; i <= last; i++) {
+        motion.step(i / fps)
+        if (i === first || i === last) at.push([...motion.pose(shape.rest.s).hand])
       }
       return Math.max(...at[0]!.map((p, i) => Math.hypot(...p.map((v, k) => v - at[1]![i]![k]!))))
     }
     assert.ok(apart(6.8) < 1e-3, `${model} ${wave}: ${apart(6.8)} px off after a loop`)
+    // However slow the frames are.
+    for (const fps of [25, 24, 12]) assert.ok(apart(17, fps) < 1e-3, `${model} ${wave}: ${apart(17, fps)} px off after a loop at ${fps} fps`)
     assert.ok(apart(0) > 1, `${model} ${wave}: ${apart(0)} px off without one`)
   }
 })

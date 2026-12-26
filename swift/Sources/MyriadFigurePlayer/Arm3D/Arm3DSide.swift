@@ -1012,7 +1012,7 @@ extension Arm3D {
                 facedFrom = faced
             }
             turned = false
-            let stance = transit.pose(wanted, fmin(dt, 1.0 / 30))
+            let stance = transit.pose(wanted, dt)
             self.stance = stance
             if bustLook {
                 wear = wear.count == gestures.count ? turnWear(wear, to: gi, step: dt / wearTime) : gestures.indices.map { $0 == gi ? 1 : 0 }

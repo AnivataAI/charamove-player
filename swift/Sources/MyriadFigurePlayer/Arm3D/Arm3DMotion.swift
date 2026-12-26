@@ -57,6 +57,9 @@ extension Arm3D {
         return pts
     }
 
+    /// `arm3DSteps`: how many steps of a thirtieth of a second at most a frame of `dt` seconds is for the arm.
+    static func frameSteps(_ dt: Double) -> Int { Swift.max(1, Int(ceil(dt * 30 - 1e-6))) }
+
     /// A damped spring, stepped in four (`Spring`).
     struct Spring: Equatable, Sendable {
         var x: Double, v = 0.0
@@ -252,9 +255,15 @@ extension Arm3D {
             p.v = u < 1 ? from * v0s / span + v0 * v1s : 0
         }
 
+        /// On to `time`, in steps of a thirtieth of a second at most: a slow frame takes as many as it needs.
         mutating func step(_ time: Double) {
-            let dt = last.map { clamp(time - $0, 0, 1.0 / 30) } ?? 0
+            let gap = last.map { clamp(time - $0, 0, 0.25) } ?? 0 // (`MAX_ANIMATION_CATCHUP_SECONDS`)
             last = time
+            let steps = frameSteps(gap)
+            for _ in 0..<steps { advance(Swift.min(gap / Double(steps), 1.0 / 30)) }
+        }
+
+        private mutating func advance(_ dt: Double) {
             let before = p.x
             // (A whole figure's arm keeps the spring both ways.)
             if wanted || figure {
