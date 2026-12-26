@@ -319,34 +319,87 @@ private func locksSwing(_ run: [String: Any], played: [String: Any], wind: Bool,
     return moved
 }
 
-/// writeHairHang (hairHang.ts), its numbers as the web works them out: a bust's side hair from her eyes at 200 down to
-/// 900, where the canvas cuts it, her head rolled 0.4 on a body leaning 0.05.
+/// hairHang.ts, its numbers as the web works them out (hairHang.test.ts): a bust's side hair from the top of her face at
+/// 100 down to 900, where the canvas cuts it, her head rolled 0.4 on a body leaning 0.05.
 @Test func hairHangsBackFromATiltAsTheWebHasIt() throws {
     let asset = try RigPreviewAsset(playbackData: try playback(sampleLayers),atlasData: png(width: 64,height: 64))
     var frame = try RigSceneMotion(bindings: try asset.prepareSceneBindings()).secondary
-    frame.figure = nil; frame.headRoll = 0.4; frame.bodyRotationCosine = cos(0.05); frame.bodyRotationSine = sin(0.05)
-    frame.neckPivotY = 350; frame.neckBottom = 360; frame.hairDrapeLength = 400; frame.bodyPivotY = 900; frame.bodyBendHeight = 540
-    var hang = try #require(RigHairHang(lengthRatios: [0.6,1.1],frontHair: true,faceCenterY: 200,faceBottom: 300,bottomY: 900))
-    hang.write(frame: frame)
-    let web: [(y: Double, dx: Double, dy: Double)] = [
-        (120,0,0),(200,0,0),(290,7.1720302691833435,2.5003733302413393),(455,33.97034579758201,9.245025598729288),
-        (700,27.862733947381724,3.588529009045652),(900,23.774889260691666,0),(950,23.774889260691666,0)]
-    for at in web {
-        let by = hang.offset(y: at.y)
-        #expect(abs(by.x - at.dx) < 1e-9 && abs(by.y - at.dy) < 1e-9,"\(at.y): \(by)")
+    frame.figure = nil; frame.headRoll = 0.4; frame.bodyRotationCosine = cos(0.05); frame.bodyRotationSine = sin(0.05); frame.expression.angleX = 0
+    frame.neckPivotX = 160; frame.neckPivotY = 350; frame.neckBottom = 360; frame.hairDrapeLength = 400; frame.bodyPivotY = 900; frame.bodyBendHeight = 540
+    var upright = frame
+    upright.headRoll = 0; upright.bodyRotationCosine = 1; upright.bodyRotationSine = 0
+    var turned = frame
+    turned.expression.angleX = -0.6
+    func check(_ hang: RigHairHang, _ web: [(y: Double, dx: Double, dy: Double)], _ what: Comment) {
+        for at in web {
+            let by = hang.offset(y: at.y)
+            #expect(abs(by.x - at.dx) < 1e-9 && abs(by.y - at.dy) < 1e-9,"\(what) \(at.y): \(by)")
+        }
     }
+    func side() throws -> RigHairHang { try #require(RigHairHang(lengthRatios: [0.6,1.1],frontHair: true,faceTop: 100,faceBottom: 300,bottomY: 900,lidY: 230)) }
+    var hang = try side()
+    hang.write(frame: frame)
+    check(hang,[(120,0.029059763740089298,0.012259270675247081),(200,2.0399018858890834,0.8211568367707578),(290,16.238926948190333,4.7626713173872),(455,77.50209777418249,13.884723126146127),
+                (700,63.64593771667514,5.407330051825423),(900,54.46492469994985,0),(950,54.46492469994985,0)],"leaning")
     // Standing, all of it on her chest.
     hang.write(frame: frame,bodyTilt: 0.05,standing: true)
-    let standing: [(y: Double, dx: Double, dy: Double)] = [
-        (290,7.0381005169954225,2.85570062950111),(455,33.481068331395306,11.776476087419756),(700,29.253500187733916,12.880598650370676),(950,28.914438062635405,12.93703817045056)]
-    for at in standing {
-        let by = hang.offset(y: at.y)
-        #expect(abs(by.x - at.dx) < 1e-9 && abs(by.y - at.dy) < 1e-9,"standing \(at.y): \(by)")
+    check(hang,[(290,15.980598162087631,5.568327297133888),(455,76.77864437151834,18.99387483349857),(700,67.21285843388017,20.638354982938274),(950,66.48437714385666,20.71928872614554)],"standing")
+    // On its way there, 0.15 s on from upright, her head turned.
+    hang = try side()
+    hang.write(frame: upright)
+    for _ in 0..<3 { hang.write(frame: turned,elapsed: 0.05) }
+    check(hang,[(200,0.10269231116022759,0.04331152210718514),(290,2.947600321756148,1.1254211046937717),(455,15.77404065144943,5.090915079329746),(700,-17.562122422005054,2.228591208533155),(900,-26.067632061531718,0)],"on its way")
+    // Not stepped meanwhile, or in a package taken in place of another, it hangs at once; then for one step more.
+    var resting = try side()
+    resting.write(frame: turned)
+    let there = [200.0,290,455,700].map { y in (y: y,dx: resting.offset(y: y).x,dy: resting.offset(y: y).y) }
+    var unsettled = hang
+    unsettled.unsettle(); unsettled.write(frame: turned,elapsed: 0.05)
+    check(unsettled,there,"at once")
+    var still = try side(), otherWay = turned
+    otherWay.headRoll = -0.4
+    still.write(frame: upright); still.hangStill()
+    still.write(frame: otherWay,elapsed: 0.05); still.write(frame: turned,elapsed: 0.05)
+    check(still,there,"still")
+    still.write(frame: upright,elapsed: 0.05); still.write(frame: turned,elapsed: 0.05)
+    #expect(abs(still.offset(y: 455).x - resting.offset(y: 455).x) > 10,"then over a moment again")
+    // Back hair a little longer than a bob, her head turned.
+    var back = try #require(RigHairHang(lengthRatios: [1.5],frontHair: false,faceTop: 100,faceBottom: 300,bottomY: 430,lidY: 230))
+    #expect(abs(back.rate - 6.293480948737143) < 1e-9)
+    back.write(frame: turned)
+    check(back,[(120,0.07714238840448082,0.03230065004122659),(200,7.201307591241055,2.531391589217576),(290,28.014819968418124,8.487359886109363),(430,60.345693611498625,16.23484590207803)],"back")
+    // What of a tilt's throw its roots feel, above her neck and below it.
+    let roots: [(y: Double, web: SIMD2<Double>)] = [(120,.init(56.06804865153491,3.391571232857814)),(420,.init(101.66277564682707,13.246685118402354))]
+    for (y,web) in roots {
+        let eased = RigHairHang.easeTiltThrow(.init(90,20),root: .init(220,y),frame: frame)
+        #expect(abs(eased.x - web.x) < 1e-9 && abs(eased.y - web.y) < 1e-9,"\(y): \(eased)")
     }
-    // An upright head leaves it as drawn; bangs, and hair wholly above her eyes, go round with her head.
-    frame.headRoll = 0; frame.bodyRotationCosine = 1; frame.bodyRotationSine = 0
-    hang.write(frame: frame)
-    #expect(hang.offset(y: 700) == .zero)
-    #expect(RigHairHang(lengthRatios: [0.5],frontHair: true,faceCenterY: 200,faceBottom: 300,bottomY: 260) == nil)
-    #expect(RigHairHang(lengthRatios: [2],frontHair: false,faceCenterY: 200,faceBottom: 300,bottomY: 180) == nil)
+    // An upright head leaves it as drawn; hair wholly above the top of her face goes round with her head.
+    hang.unsettle(); hang.write(frame: upright)
+    #expect(!hang.hangs && hang.offset(y: 700) == .zero)
+    #expect(RigHairHang(lengthRatios: [2],frontHair: false,faceTop: 100,faceBottom: 300,bottomY: 90,lidY: 230) == nil)
+}
+
+/// ornamentPins.ts, its numbers as the web works them out (ornamentPins.test.ts): an ornament of six points on her fringe
+/// and six on a tail well below, that her own key has laid 80 to the side.
+@Test func anOrnamentHangsWithTheHairItIsSeenOnAsTheWebHasIt() throws {
+    let fringe = try #require(RigHairHang(lengthRatios: [0.4],frontHair: true,faceTop: 0,faceBottom: 300,bottomY: 140,lidY: 170))
+    let tail = try #require(RigHairHang(lengthRatios: [1],frontHair: false,faceTop: 0,faceBottom: 300,bottomY: 420,lidY: 170))
+    func on(_ front: Int, _ back: Int) -> [RigOrnamentPins.Pin] {
+        func pin(_ x: Int, _ y: Int, _ front: Bool) -> RigOrnamentPins.Pin {
+            RigOrnamentPins.Pin(at: SIMD2<Double>(Double(x),Double(y)),front: front,hair: front ? 3 : 1)
+        }
+        let onFront = (0..<front).map { (i: Int) in pin(60 + i * 5,40 + i % 3 * 5,true) }
+        let onBack = (0..<back).map { (i: Int) in pin(20 + i * 5,260 + i % 3 * 5,false) }
+        return onFront + onBack
+    }
+    func kept(_ pins: [RigOrnamentPins.Pin]) -> Double { RigOrnamentPins.kept(pins,hangs: [1: tail,3: fringe],faceHeight: 300,neckPivotY: 320) }
+    #expect(abs(kept(on(6,6)) - 0.8115816839472959) < 1e-9)
+    #expect([kept(on(0,12)),kept(on(12,0)),kept(on(1,12)),kept([])] == [1,1,1,1])
+    let pins = on(6,6)
+    let hung = RigOrnamentPins.Hung(hangs: [1: tail.hanging(from: 0.4,neckPivotY: 320),3: fringe.hanging(from: 0.4,neckPivotY: 320)],front: 1.5,rear: 0.4 / 0.5)
+    #expect(hung.any(1,pins) && !RigOrnamentPins.Hung(hangs: [1: tail,3: fringe],front: 1.5,rear: 0.8).any(1,pins))
+    var origin = SIMD2(90.0,130.0), c = cos(0.4), s = sin(0.4)
+    hung.hang(pins,laid: pins.map { $0.at + SIMD2(80,0) },anchor: .init(40,150),origin: &origin,cosine: &c,sine: &s)
+    for (got,web) in [(origin.x,106.99890501487553),(origin.y,154.77557122692963),(c,0.9831310382026895),(s,0.18290260173792464)] { #expect(abs(got - web) < 1e-9,"\(got) for \(web)") }
 }

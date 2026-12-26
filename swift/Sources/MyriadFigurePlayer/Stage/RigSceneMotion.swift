@@ -407,6 +407,8 @@ public struct RigSceneMotion: Sendable {
             // What rides it reads that carry through its mesh, whose transform is the layer's own (layerAttachment.ts).
             if !required.contains(id), bindings.surfaces.attachments.dependents[id] != nil { try bindings.hosts[id]!.mesh!.update(deformed: bindings.hosts[id]!.mesh!.deformed,transform: transforms[id]!) }
         }
+        // (What is pinned to a hair layer hangs with it, shown or not.)
+        if layer.hair != nil { bindings.hosts[id]!.binding = layer.local.secondary }
         guard required.contains(id) else { return }
         // The keyed multiply colour, whether or not the vertices move this frame.
         if let keyform = layer.local.secondary.input.turnKeyform, keyform.multiply != nil, let turn = secondary.headTurn {

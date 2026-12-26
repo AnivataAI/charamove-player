@@ -5,7 +5,7 @@ import type { Anime25DStage } from './stage'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { fakePage } from '../bind/atlasReads.test-support'
-import { bindHairHang, hairHangOffset, writeHairHang } from '../hair/hairHang'
+import { bindHairHang, hairHangOffset, lowerLidY, writeHairHang } from '../hair/hairHang'
 import { BODY_ROLL_RADIANS, headRollRadians } from '../head/poseScale'
 import { FigurePlayer } from '../player/player'
 import { conformancePackage, fakeCanvas, installStagePage, newGlLedger } from './stage.test-support'
@@ -15,7 +15,7 @@ import { conformancePackage, fakeCanvas, installStagePage, newGlLedger } from '.
 
 interface Drawn { rest: Float32Array; points: Float32Array; layer: Anime25DGpuLayer; chest: number }
 
-/** Her back hair after three seconds at a pose, drawn with its hang or, `hung` false, without. */
+/** Her back hair after six seconds at a pose, drawn with its hang or, `hung` false, without. */
 async function drawn(standing: boolean, driver: Partial<Anime25DDriver>, hung = true): Promise<Drawn> {
   const playback = conformancePackage()
   const [face] = playback.layers
@@ -30,7 +30,7 @@ async function drawn(standing: boolean, driver: Partial<Anime25DDriver>, hung = 
     const stage = (player as unknown as { stage: Anime25DStage }).stage as unknown as { layers: Anime25DGpuLayer[]; body: { figure: { pose: { chestAngle: number } } | null } }
     const layer = stage.layers.find(one => one.source.name === 'back-hair')!
     if (!hung) layer.secondaryDeformation.hairHang = null
-    for (let i = 0; i < 180; i++) player.tick(1 / 60)
+    for (let i = 0; i < 360; i++) player.tick(1 / 60)
     return { rest: layer.rest.slice(), points: layer.deformed.slice(), layer, chest: stage.body.figure?.pose.chestAngle ?? 0 }
   } finally {
     player.dispose()
@@ -63,7 +63,7 @@ for (const [name, driver] of [['her head tilted', { headRoll: 1 }], ['her body l
   test(`a bust's hair hangs back at each height alike, on the canvas cut and off it (${name})`, () => onPage(async () => {
     const [on, off] = [await drawn(false, driver), await drawn(false, driver, false)]
     const { anchors } = conformancePackage()
-    const hang = bindHairHang([102 / 66, 60 / 66], false, anchors.face, 120)!
+    const hang = bindHairHang([102 / 66, 60 / 66], false, anchors.face, 120, lowerLidY(anchors))!
     writeHairHang(hang, {
       headRollAngle: headRollRadians(driver.headRoll ?? 0), hairDrapeLength: 66 * 1.5, neckPivotY: 80, neckBottom: 90, bodyPivotY: 110, bodyBendHeight: 20,
     }, (driver.bodyLean ?? 0) * BODY_ROLL_RADIANS)
@@ -81,6 +81,6 @@ test('a standing figure\'s hair hangs back from all of her chest\'s lean, howeve
     const [a, b] = [column[i - 1], column[i]]
     const tilt = (p: Float32Array) => Math.atan2(-(p[b] - p[a]), p[b + 1] - p[a + 1])
     const by = tilt(on.points) - tilt(off.points)
-    assert.ok(Math.abs(by + on.chest * on.layer.secondaryDeformation.hairHang!.share) < 0.0005, `at ${on.rest[b + 1]}: ${by} for a chest at ${on.chest}`)
+    assert.ok(Math.abs(by + on.chest * on.layer.secondaryDeformation.hairHang!.free[31]) < 0.0005, `at ${on.rest[b + 1]}: ${by} for a chest at ${on.chest}`)
   }
 }))

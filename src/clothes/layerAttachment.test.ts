@@ -1,3 +1,4 @@
+import type { HairHang } from '../hair/hairHang'
 import type {
   Anime25DChestProfile,
   Anime25DPlayback,
@@ -20,6 +21,7 @@ import {
   stepAnime25DTorsoShellRotation,
 } from '../body/torsoDeformation'
 import { drawnFor } from '../edit/editPreview'
+import { bindHairHang, hairHangOffset, writeHairHang } from '../hair/hairHang'
 import { createHeadTurn, headSilhouetteFromFace, headTurnOffset, PLAIN_HEAD_TURN_RADIANS, updateHeadTurn } from '../head/headTurn'
 import {
   anime25DShellModeForLayer,
@@ -221,6 +223,50 @@ test('a head ornament on the back hair sits on the head side only when drawn ove
   const behind = bindAnime25DLayerAttachment(art, [host(back), host(art), host(front)], anchors, null, 1024, read)
   assert.equal(behind?.hostName, back.name)
   assert.equal(behind?.coiffure, undefined)
+})
+
+test('an ornament hangs back from a tilt as the hair it is seen on does, though the back hair carries it', () => {
+  const art = layer('headwear', 'head', 10, 10, 10, 10)
+  const face = { cy: 10, y0: 0, y1: 20 }
+  const roll = { headRollAngle: 0.4, neckPivotY: 40, neckBottom: 1000 }
+  const [frontHang, rearHang] = [bindHairHang([1], true, face, 30, 16)!, bindHairHang([1], false, face, 30)!]
+  for (const hang of [frontHang, rearHang]) writeHairHang(hang, roll, 0)
+  // Both hairs as they are drawn, hung and nothing else.
+  const hung = (role: string, hang: HairHang) => {
+    const rest = Float32Array.from([0, 0, 30, 0, 0, 30, 30, 30, 0, 15, 30, 15])
+    const deformed = rest.map((v, i) => { const by = hairHangOffset(hang, rest[i | 1], { x: 0, y: 0 }); return v + (i % 2 ? by.y : by.x) })
+    const one = host(layer(role as 'front-hair', 'head', 0, 0, 30, 30))
+    return { ...one, secondaryDeformation: { ...one.secondaryDeformation, hairHang: hang }, rest, deformed, indices: Uint16Array.from([0, 1, 4, 1, 5, 4, 4, 5, 2, 5, 3, 2]) }
+  }
+  const [front, back] = [hung('front-hair', frontHang), hung('back-hair', rearHang)]
+  const frame = { expression: { physics: true, fhAmp: 1, rearHairSway: 0.5 } } as unknown as Anime25DSecondaryDeformationFrame
+  const placed = (covered: number) => {
+    const read = (l: Anime25DPlaybackLayer) => pixels(30, 30, (x) => l !== front.source || x < covered)
+    const bound = bindAnime25DLayerAttachment(art, [back, front, host(art)], anchors, null, 1024, read)!
+    assert.equal(bound.hostName, 'back-hair')
+    const m = new Float32Array(9)
+    writeAnime25DAttachmentTransform(bound, frame, m)
+    return { pinned: Boolean(bound.pinnedTo), x: m[0] * 15 + m[3] * 15 + m[6] - 15 }
+  }
+  const [frontAt, rearAt] = [frontHang, rearHang].map((hang) => hairHangOffset(hang, 15, { x: 0, y: 0 }).x)
+  assert.ok(Math.abs(rearAt - frontAt) > 0.5)
+  // Nearly all of it on the front hair, half of it, and none.
+  const [over, half, past] = [placed(19), placed(15), placed(0)]
+  const across = rearAt - frontAt
+  assert.ok(over.pinned && Math.abs(over.x - frontAt) < Math.abs(across) * 0.2, `${over.x} for ${frontAt}`)
+  assert.ok(half.pinned && Math.abs(half.x - (frontAt + rearAt) / 2) < Math.abs(across) * 0.2, `${half.x} between ${frontAt} and ${rearAt}`)
+  assert.ok(!past.pinned && Math.abs(past.x - rearAt) < 0.05, `${past.x} for ${rearAt}`)
+})
+
+test('an ornament is read for the hair under it across its width, whatever its size', () => {
+  for (const [w, h] of [[24, 96], [48, 48], [32, 48], [25, 97]]) {
+    const [front, back] = [host(layer('front-hair', 'head', 0, 0, 200, 200)), host(layer('back-hair', 'head', 0, 0, 200, 200))]
+    const art = layer('headwear', 'head', 10, 10, w, h)
+    const read = (l: Anime25DPlaybackLayer) => l === art ? pixels(w, h, () => true) : pixels(200, 200, (x) => l !== front.source || x < 10 + w / 2)
+    const { pins } = bindAnime25DLayerAttachment(art, [back, front, host(art)], anchors, null, 1024, read)!.pinnedTo!
+    const onFront = pins.filter((pin) => pin.front).length / pins.length
+    assert.ok(onFront > 0.35 && onFront < 0.65, `${w} by ${h}: ${onFront}`)
+  }
 })
 
 test('an ornament on the head side turns with the coiffure, not left behind with the back hair', () => {

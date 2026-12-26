@@ -52,13 +52,15 @@ public enum RigHairPhysics {
     /// FRONT_HAIR_CHAIN, REAR_HAIR_CHAIN (hairPhysics.ts:82–83); a bang swings at most 30°, rear hair 45° (71eb59534).
     private static let frontChain = RigHairChain.Tuning(omega: 24,damping: 0.7,carry: 0.8,tipStiffness: 0.8,drag: 10,limit: 0.52)
     private static let rearChain = RigHairChain.Tuning(omega: 12,damping: 0.9,carry: 0.55,tipStiffness: 0.6,drag: 3,limit: 0.79)
-    /// hairHangShare (hairPhysics.ts:102, 9619330da): how much of a tilt a lock hangs back from, toward the vertical. Bangs
-    /// are short and held at the hairline, so they go round with the head; a lock longer than the face hangs free like a
-    /// rigger's droop-by-AngleZ sway.
-    public static func hangShare(lengthRatio: Double, frontHair: Bool) -> Double {
-        let t = RigShell.clamp((lengthRatio - 0.5) / (1.3 - 0.5))
-        return (frontHair ? 0.5 : 0.7) * t * t * (3 - 2 * t)
+    /// How fast a layer comes to hang from a tilt (RigHairHang), as a share of its longest lock's own frequency: a lock
+    /// swings to and fro several times faster than it creeps to where it hangs (HANG_RATE).
+    private static let hangRate = 0.35
+    /// hairHangRate: radians a second a layer whose longest lock is `lengthRatio` face heights comes to hang at.
+    static func hangRate(lengthRatio: Double, frontHair: Bool) -> Double {
+        hangRate * (frontHair ? frontChain : rearChain).omega * pow(lengthRatio,-0.5)
     }
+    /// How much of what a tilt throws a lock's root by the lock feels (tiltThrowShare), front hair or not.
+    static let tiltThrow = 0.6
     public static func dynamics(rootY: Double, tipY: Double, referenceHeight: Double) -> Dynamics {
         let length = tipY - rootY
         guard length.isFinite, referenceHeight.isFinite, length > 0, referenceHeight > 0 else { return .init(lengthRatio: 1,amplitudeScale: 1,stiffnessScale: 1,dampingScale: 1) }

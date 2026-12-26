@@ -33,6 +33,31 @@ struct Tuning {
 const FRONT: Tuning = Tuning { omega: 24.0, damping: 0.7, carry: 0.8, tip_stiffness: 0.8, drag: 10.0, limit: 0.52 };
 const REAR: Tuning = Tuning { omega: 12.0, damping: 0.9, carry: 0.55, tip_stiffness: 0.6, drag: 3.0, limit: 0.79 };
 
+/// How fast a layer comes to hang from a tilt (`crate::hang`), as a share of its longest lock's own frequency: a lock swings
+/// to and fro several times faster than it creeps to where it hangs (`HANG_RATE`).
+const HANG_RATE: f64 = 0.35;
+/// How much of what a tilt throws a lock's root by the lock feels (`tiltThrowShare`), front hair or not.
+const TILT_THROW: f64 = 0.6;
+
+/// `hairHangRate`: radians a second a layer whose longest lock is `ratio` face heights comes to hang at.
+pub(crate) fn hang_rate(ratio: f64, front: bool) -> f64 {
+    HANG_RATE * if front { FRONT } else { REAR }.omega * ratio.powf(-0.5)
+}
+
+/// `easeTiltThrow`: `[x, y]`, where a lock's root is seen, less the part of a tilt's throw its lock does not feel. A tilt
+/// swings the crown a long way round her neck, and hair that is falling to hang from it as it goes would fly past where it
+/// rests. A turn, a nod and her body throw it as before.
+pub(crate) fn ease_tilt_throw([x, y]: [f64; 2], root: [f64; 2], carry: &Carry<'_>) -> [f64; 2] {
+    if carry.roll == 0.0 {
+        return [x, y];
+    }
+    let a = carry.anchors;
+    let spared = 1.0 - TILT_THROW;
+    let (s, c) = (carry.roll * crate::hang::roll_share(a, root[1])).sin_cos();
+    let (dx, dy) = (root[0] - a.neck_pivot.x as f64, root[1] - a.neck_pivot.y as f64);
+    [x - spared * (dx * c - dy * s - dx), y - spared * (dx * s + dy * c - dy)]
+}
+
 /// A fixed-length particle ribbon (`RigHairChain`).
 #[derive(Debug, Clone)]
 struct Chain {
@@ -237,6 +262,8 @@ struct Lock {
 /// One hair layer's locks and how its vertices follow them.
 #[derive(Debug, Clone)]
 struct Layer {
+    /// Which of her layers it is.
+    index: usize,
     range: std::ops::Range<usize>,
     front: bool,
     locks: Vec<Lock>,
@@ -371,7 +398,6 @@ impl Hair {
     }
 
     pub fn new(playback: &Playback, mesh: &Mesh) -> Hair {
-        let face = &playback.anchors.face;
         let shell = &playback.shell_profile;
         let mut layers = Vec::new();
         for (index, layer) in playback.layers.iter().enumerate() {
@@ -381,9 +407,34 @@ impl Hair {
             }
             let rest = &mesh.rest[range.clone()];
             let front = layer.role == "front-hair";
-            layers.push(hair_layer(layer, rest, range, ([cols, rows], mesh.swing_cells[index]), front, face, shell));
+            layers.push(hair_layer((index, layer), rest, range, ([cols, rows], mesh.swing_cells[index]), front, &playback.anchors, shell));
         }
-        Hair { layers }
+        let mut hair = Hair { layers };
+        // `alignHairHangs`: all front hair comes to hang at one rate, the slowest of them, so that a fringe and the locks
+        // beside it stay together meanwhile; and all back hair hangs back only as far as the ornaments lying on both can
+        // follow.
+        let rate = hair.layers.iter().filter(|l| l.front).filter_map(|l| l.hang.as_ref()).map(|h| h.rate).fold(f64::INFINITY, f64::min);
+        let kept = playback.attachments.iter().filter_map(|(_, held)| held.pins()).map(|pins| crate::ornament_pins::hang_kept(pins, &hair.hangs(), &playback.anchors)).fold(1.0, f64::min);
+        for layer in &mut hair.layers {
+            if let Some(hang) = &mut layer.hang {
+                if layer.front {
+                    hang.rate = rate;
+                } else if playback.layers[layer.index].role == "back-hair" {
+                    hang.kept = kept;
+                }
+            }
+        }
+        hair
+    }
+
+    /// How the hair of each of her layers hangs back from a tilt, where any of it does.
+    pub(crate) fn hangs(&self) -> Vec<(usize, &Hang)> {
+        self.layers.iter().filter_map(|l| Some((l.index, l.hang.as_ref()?))).collect()
+    }
+
+    /// Her hair not stepped meanwhile, it hangs at once from the pose it is next drawn in.
+    pub(crate) fn unsettle(&mut self) {
+        self.layers.iter_mut().filter_map(|l| l.hang.as_mut()).for_each(Hang::unsettle);
     }
 
     /// Whether `range` is a hair layer's.
@@ -399,7 +450,7 @@ impl Hair {
         for layer in &mut self.layers {
             let tuning = if layer.front { FRONT } else { REAR };
             if let Some(hang) = &mut layer.hang {
-                hang.write(&f.carry);
+                hang.write(&f.carry, f.turn, f.elapsed);
             }
             for lock in &mut layer.locks {
                 let (mut x, mut y) = (lock.root[0], lock.root[1]);
@@ -408,7 +459,7 @@ impl Hair {
                     x += (base[v][0] as f64 - rest[v][0] as f64) * w;
                     y += (base[v][1] as f64 - rest[v][1] as f64) * w;
                 }
-                let [x, y] = support([x, y], lock.root);
+                let [x, y] = ease_tilt_throw(support([x, y], lock.root), lock.root, &f.carry);
                 let wind = if f.air.wind { f.air.at(f.t, lock.phase) } else { 0.0 };
                 let t = Tuning {
                     omega: tuning.omega * lock.stiffness.sqrt() * lock.frequency,
@@ -433,8 +484,11 @@ impl Hair {
     /// For a package taken in place of another: each lock's next two steps hang it still from where they find its root
     /// (bodyFrames.ts `chain.hanging = 2`).
     pub(crate) fn hang_still(&mut self) {
-        for lock in self.layers.iter_mut().flat_map(|l| &mut l.locks) {
-            lock.chain.hanging = 2;
+        for layer in &mut self.layers {
+            layer.locks.iter_mut().for_each(|lock| lock.chain.hanging = 2);
+            if let Some(hang) = &mut layer.hang {
+                hang.still();
+            }
         }
     }
 
@@ -503,14 +557,15 @@ impl Hair {
 }
 
 fn hair_layer(
-    layer: &crate::package::Layer,
+    (index, layer): (usize, &crate::package::Layer),
     rest: &[[f32; 2]],
     range: std::ops::Range<usize>,
     ([cols, rows], cells): ([usize; 2], usize),
     front: bool,
-    face: &crate::package::Span,
+    anchors: &crate::package::Anchors,
     shell: &ShellProfile,
 ) -> Layer {
+    let face = &anchors.face;
     let (face_top, face_bottom) = (face.y0 as f64, face.y1 as f64);
     let strands: &[Strand] = &layer.strands;
     let count = strands.len();
@@ -639,10 +694,10 @@ fn hair_layer(
             }
         }
     }
-    let hang = Hang::bind(dynamics.iter().map(|d| d.0), front, face, layer.bottom());
+    let hang = Hang::bind(dynamics.iter().map(|d| d.0), front, face, layer.bottom(), crate::hang::lower_lid(anchors));
     let between = (cells > 1).then(|| Between::new([cols, rows], cells));
     let tails = layer.tails.as_ref().filter(|_| layer.role == "back-hair").and_then(|tails| HairTails::bind(rest, tails, between.as_ref().map(|b| b.is.as_slice())));
-    Layer { range, front, locks, weights, along, hang, pins, bangs, edges, triangles, mobility, between, tails }
+    Layer { index, range, front, locks, weights, along, hang, pins, bangs, edges, triangles, mobility, between, tails }
 }
 
 /// A strand of rear hair shorter than this, in face heights, is a stray end (`STRAY_STRAND`). A vertex has one depth down

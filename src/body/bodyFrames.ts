@@ -31,7 +31,7 @@ import {
   jawMotionTarget,
   stepJawMotion,
 } from '../face/jawMotion'
-import { writeHairHang } from '../hair/hairHang'
+import { easeTiltThrow, writeHairHang } from '../hair/hairHang'
 import { stepAnime25DHairLayerSprings } from '../hair/hairPhysics'
 import { writeHairRootMotion } from '../hair/hairRootMotion'
 import { stepHairTails } from '../hair/hairTails'
@@ -360,7 +360,14 @@ export class Anime25DBodyFrames {
         writeHairRootMotion(roots, this.secondaryDeformationFrame,
           anchors.bodyPivot.x, anchors.bodyPivot.y,
           this.renderFrame.bodyRotationCosine, this.renderFrame.bodyRotationSine, this.bodyLiftField)
-        if (roots.deformation.hairHang) writeHairHang(roots.deformation.hairHang, this.secondaryDeformationFrame, this.bodyTilt())
+        if (roots.deformation.springs) easeTiltThrow(roots.deformation.springs, roots.deformation.frontHair, this.secondaryDeformationFrame)
+        if (roots.deformation.hairHang) writeHairHang(roots.deformation.hairHang, this.secondaryDeformationFrame, this.bodyTilt(), dt)
+      }
+    }
+    else {
+      // Not drawn meanwhile, it hangs at once from the pose it is next drawn in.
+      for (const { secondaryDeformation: { hairHang } } of layers) {
+        if (hairHang) hairHang.settled = false
       }
     }
     if (this.hangsStill) {
@@ -369,6 +376,7 @@ export class Anime25DBodyFrames {
       if (e.physics) {
         for (const layer of layers) {
           for (const spring of layer.springs ?? []) spring.chain.hanging = 2
+          if (layer.secondaryDeformation.hairHang) layer.secondaryDeformation.hairHang.settled = false
           layer.earwearPhysics?.hangStill()
           if (layer.attachment || layer.neckwearBridge) layer.piecePhysics?.hangStill()
         }

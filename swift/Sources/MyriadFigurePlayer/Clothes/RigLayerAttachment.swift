@@ -44,6 +44,8 @@ public struct RigLayerAttachment: Sendable {
     public internal(set) var coiffure = false
     /// On the back hair: points of the hair it lies on, whose turn as a whole it takes (layerAttachment.ts `patch`, hairUnder).
     var patch: [RigAttachmentMesh.Sample]? = nil
+    /// Of a `coiffure`, where it is seen on what hair, by which it hangs back from a tilt (pinnedTo); else none.
+    public internal(set) var pins: [RigOrnamentPins.Pin] = []
     /// Where they rest.
     var patchPoints: [SIMD2<Double>] { patch?.map { SIMD2($0.x,$0.y) } ?? [] }
 
@@ -135,7 +137,25 @@ public struct RigLayerAttachment: Sendable {
             if cutHost == nil, host.source.role == "back-hair" { patch = hairUnder(mesh,supported) }
         }
         let coiffure = source.role == "headwear" && host.source.role == "back-hair" && overFrontHair(source,samples: samples,hosts: hosts,readPixels: readPixels)
-        return .init(hostID: host.source.id,hostName: host.source.name,x: center.x,y: center.y,binding: binding,meshSamples: samplesOnMesh,coiffure: coiffure,patch: patch)
+        let pins = coiffure ? pinnedTo(source,samples: samples,hosts: hosts,host: host,readPixels: readPixels) : []
+        return .init(hostID: host.source.id,hostName: host.source.name,x: center.x,y: center.y,binding: binding,meshSamples: samplesOnMesh,coiffure: coiffure,patch: patch,pins: pins)
+    }
+    /// pinnedTo (layerAttachment.ts): the hair such an ornament is seen on, point by point: the topmost front hair drawn
+    /// under it there, else the back hair that carries it.
+    private static func pinnedTo(_ source: Source, samples: [Footprint], hosts: [Host], host: Host, readPixels: ReadPixels?) -> [RigOrnamentPins.Pin] {
+        guard let own = hosts.firstIndex(where: { $0.source.id == source.id }) else { return [] }
+        func drawn(_ index: Int) -> Double { hosts[index].source.z ?? Double(index) }
+        let under = hosts.indices.filter { hosts[$0].source.role == "front-hair" && drawn($0) < drawn(own) }
+            .sorted { drawn($0) != drawn($1) ? drawn($0) > drawn($1) : $0 < $1 }.map { (hosts[$0].source,image(hosts[$0].source,readPixels)) }
+        let behind = image(host.source,readPixels)
+        func covers(_ hair: Source, _ pixels: RigContactRaster?, _ p: SIMD2<Double>) -> Bool {
+            guard let pixels else { return false }
+            return coverage([.init(x: p.x,y: p.y,weight: 1)],source: hair,image: pixels) > 0.5
+        }
+        return RigOrnamentPins.spread(over: samples.filter { $0.weight > 0.5 }.map { SIMD2($0.x,$0.y) }).compactMap { p in
+            if let front = under.first(where: { covers($0.0,$0.1,p) }) { return .init(at: p,front: true,hair: front.0.id) }
+            return covers(host.source,behind,p) ? .init(at: p,front: false,hair: host.source.id) : nil
+        }
     }
     /// PATCH_POINTS (layerAttachment.ts): how many points across, and down, an ornament's hair is read at.
     static let patchPoints = 5
@@ -193,12 +213,17 @@ public struct RigLayerAttachment: Sendable {
     /// The anchor and a pixel across, as the host's per-vertex bindings are taken again there (vertices 0, 1).
     private var anchorPoints: [SIMD2<Float>] { [.init(Float(x),Float(y)),.init(Float(x + 1),Float(y))] }
     /// The tangent (or the hair under it) carries rotation only. Scale/shear from a deforming surface do not resize art.
-    public func transform(frame: RigSecondaryDeformation.Frame, host: Host) throws -> [Float] {
+    public func transform(frame: RigSecondaryDeformation.Frame, host: Host) throws -> [Float] { try transform(frame: frame,host: host,hung: nil,laid: []) }
+    /// `hung`: the hair it is pinned to as it hangs back this frame, where any does; `laid`, its pins as its own key lays them.
+    func transform(frame: RigSecondaryDeformation.Frame, host: Host, hung: RigOrnamentPins.Hung?, laid: [SIMD2<Double>]) throws -> [Float] {
         guard host.source.id == hostID else { throw FigureError.invalid(String(localized: "rigAsset.error.attachmentHostID", defaultValue: "附着宿主身份不匹配")) }
-        let origin: SIMD2<Double>, tangent: SIMD2<Double>
+        var origin: SIMD2<Double>, tangent: SIMD2<Double>
+        // Upright nothing hangs, and it goes as the back hair carries it.
+        let hung = meshSamples == nil ? nil : hung
+        func behind(_ y: Double) -> SIMD2<Double> { hung?.offset(hostID,front: false,y: y) ?? .zero }
         if let samples = meshSamples {
             guard let hostMesh = host.mesh else { throw FigureError.invalid(String(localized: "rigAsset.error.attachmentHostMesh", defaultValue: "附着宿主网格已失效")) }
-            origin = try hostMesh.sample(samples[0]); tangent = try hostMesh.sample(samples[1])
+            origin = try hostMesh.sample(samples[0]) - behind(y); tangent = try hostMesh.sample(samples[1]) - behind(y)
         } else {
             // Source JS shares pose-correction objects with its host. Read the live Swift value
             // so analytic fallback observes the same per-frame weights. Chest samples stay fixed.
@@ -209,7 +234,8 @@ public struct RigLayerAttachment: Sendable {
         }
         let dx = tangent.x - origin.x, dy = tangent.y - origin.y, length = hypot(dx,dy)
         var cosine = length > 1e-6 ? dx / length : 1, sine = length > 1e-6 ? dy / length : 0
-        if let patch, let hostMesh = host.mesh { (cosine,sine) = RigAttachmentMesh.turn(try patch.map { (SIMD2($0.x,$0.y),try hostMesh.sample($0)) }) }
+        if let patch, let hostMesh = host.mesh { (cosine,sine) = RigAttachmentMesh.turn(try patch.map { (SIMD2($0.x,$0.y),try hostMesh.sample($0) - behind($0.y)) }) }
+        hung?.hang(pins,laid: laid,anchor: .init(x,y),origin: &origin,cosine: &cosine,sine: &sine)
         let result: [Float] = [Float(cosine),Float(sine),0,Float(-sine),Float(cosine),0,Float(origin.x - cosine * x + sine * y),Float(origin.y - sine * x - cosine * y),1]
         guard result.allSatisfy(\.isFinite) else { throw FigureError.invalid(String(localized: "rigAsset.error.attachmentTransform", defaultValue: "附着变换不是有限数值")) }; return result
     }

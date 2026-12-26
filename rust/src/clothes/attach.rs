@@ -8,8 +8,10 @@
 use std::collections::HashMap;
 
 use crate::contact::{self, Sample};
+use crate::glint::js_hypot;
 use crate::keyform::{self, Bound};
 use crate::mesh::Mesh;
+use crate::ornament_pins::{HairPin, Hung};
 use crate::package::{Layer, Playback};
 use crate::split::{Art, Pixels};
 use crate::turn::{HeadTurn, Surface, View};
@@ -33,7 +35,7 @@ pub(crate) fn coupled(playback: &Playback, layer: &Layer) -> bool {
 }
 
 /// Where an accessory is held: its host and the point on it, canvas pixels.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Hold {
     pub host: usize,
     pub anchor: [f64; 2],
@@ -43,14 +45,26 @@ pub struct Hold {
     /// On her back hair: the bounds of what of it lies there (left, top, right, bottom), whose hair's turn as a whole
     /// it takes (`hairUnder`).
     pub patch: Option<[f64; 4]>,
+    /// Of a `coiffure`, where it is seen on what hair, by which it hangs back from a tilt (`pinnedTo`); else none.
+    pub pins: Vec<HairPin>,
 }
 
 /// How an accessory is held: at one point, or (a necklace down from her neck) at her neck and at
 /// her top.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Held {
     Rigid(Hold),
     Bridge { upper: Hold, lower: Hold },
+}
+
+impl Held {
+    /// The hair a head ornament is seen on, where it hangs with it (`Hold::pins`).
+    pub(crate) fn pins(&self) -> Option<&[HairPin]> {
+        match self {
+            Held::Rigid(hold) if !hold.pins.is_empty() => Some(&hold.pins),
+            _ => None,
+        }
+    }
 }
 
 /// A footprint point: canvas position and its alpha's weight.
@@ -303,7 +317,28 @@ fn hold(playback: &Playback, index: usize, image: &impl Fn(usize) -> Option<Art>
             patch = Some(on.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |[l, t, r, b], s| [l.min(s.0), t.min(s.1), r.max(s.0), b.max(s.1)]));
         }
     }
-    Some(Hold { host, anchor: center, coiffure: over_front_hair(playback, index, host, &samples, image), patch })
+    let coiffure = over_front_hair(playback, index, host, &samples, image);
+    let pins = if coiffure { pinned_to(playback, index, host, &samples, image) } else { Vec::new() };
+    Some(Hold { host, anchor: center, coiffure, patch, pins })
+}
+
+/// `pinnedTo`: the hair such an ornament is seen on, point by point: the topmost front hair drawn under it there, else the
+/// back hair that carries it.
+fn pinned_to(playback: &Playback, index: usize, host: usize, samples: &[Footprint], image: &impl Fn(usize) -> Option<Art>) -> Vec<HairPin> {
+    let layers = &playback.layers;
+    let mut under: Vec<usize> = (0..layers.len()).filter(|&c| layers[c].role == "front-hair" && layers[c].z < layers[index].z).collect();
+    under.sort_by(|&a, &b| layers[b].z.total_cmp(&layers[a].z));
+    let under: Vec<(usize, Option<Art>)> = under.into_iter().map(|c| (c, image(c))).collect();
+    let behind = image(host);
+    let covers = |c: usize, art: &Option<Art>, p: [f64; 2]| art.as_ref().is_some_and(|art| coverage(&[(p[0], p[1], 1.0)], &layers[c], art) > 0.5);
+    let solid: Vec<[f64; 2]> = samples.iter().filter(|s| s.2 > 0.5).map(|s| [s.0, s.1]).collect();
+    crate::ornament_pins::spread_over(&solid)
+        .into_iter()
+        .filter_map(|at| match under.iter().find(|(c, art)| covers(*c, art, at)) {
+            Some((c, _)) => Some(HairPin { at, front: true, hair: *c }),
+            None => covers(host, &behind, at).then_some(HairPin { at, front: false, hair: host }),
+        })
+        .collect()
 }
 
 /// Least share of a head ornament lying on her front hair for it to be pinned on her head's side.
@@ -347,7 +382,7 @@ fn bridge(playback: &Playback, index: usize, image: &impl Fn(usize) -> Option<Ar
         if contact.len() < 8 || (contact.len() as f64) < points.len() as f64 * 0.25 {
             return None;
         }
-        Some(Hold { host, anchor: centroid(&contact)?, coiffure: false, patch: None })
+        Some(Hold { host, anchor: centroid(&contact)?, coiffure: false, patch: None, pins: Vec::new() })
     };
     Some((held_by(&upper, "neck")?, held_by(&lower, "topwear")?))
 }
@@ -357,18 +392,18 @@ fn bridge(playback: &Playback, index: usize, image: &impl Fn(usize) -> Option<Ar
 /// them apart.
 fn share_earring_hosts(playback: &Playback, held: &mut [(usize, Held)]) {
     let layers = &playback.layers;
-    let hold_of = |h: &Held| match h {
-        Held::Rigid(hold) => *hold,
-        Held::Bridge { upper, .. } => *upper,
+    let host_of = |h: &Held| match h {
+        Held::Rigid(hold) => hold.host,
+        Held::Bridge { upper, .. } => upper.host,
     };
     for group in earring_groups(playback, held).into_iter().filter(|group| group.len() > 1) {
         let area = |k: usize| layers[held[k].0].w * layers[held[k].0].h;
-        let lead = group.iter().copied().find(|&k| layers[hold_of(&held[k].1).host].role == "ears").unwrap_or_else(|| {
+        let lead = group.iter().copied().find(|&k| layers[host_of(&held[k].1)].role == "ears").unwrap_or_else(|| {
             group[1..].iter().fold(group[0], |lead, &k| if area(k) > area(lead) { k } else { lead })
         });
-        let shared = held[lead].1;
+        let shared = held[lead].1.clone();
         for &k in &group {
-            held[k].1 = shared;
+            held[k].1 = shared.clone();
         }
     }
 }
@@ -442,11 +477,11 @@ fn share_hat_anchor(playback: &Playback, held: &mut [(usize, Held)], image: &imp
         }
         let area = |k: usize| layers[held[k].0].w * layers[held[k].0].h;
         let lead = group[1..].iter().fold(group[0], |lead, &k| if area(k) > area(lead) { k } else { lead });
-        let shared = held[lead].1;
+        let shared = held[lead].1.clone();
         let host_of = |h: &Held| if let Held::Rigid(hold) = h { Some(hold.host) } else { None };
         for &k in &group {
             if host_of(&held[k].1) == host_of(&shared) {
-                held[k].1 = shared;
+                held[k].1 = shared.clone();
             }
         }
     }
@@ -490,14 +525,19 @@ impl Patch {
         self.0.iter().map(Sample::at)
     }
 
-    fn turn(&self, mesh: &Mesh, positions: &[[f32; 2]]) -> [f64; 2] {
-        turn_of(&self.0.iter().map(|s| (s.at(), s.carried(&mesh.rest, positions))).collect::<Vec<_>>())
+    /// `hung`: how far her hair at a rest height has hung back, which is left out.
+    fn turn(&self, mesh: &Mesh, positions: &[[f32; 2]], hung: impl Fn(f64) -> [f64; 2]) -> [f64; 2] {
+        let carried = |s: &Sample| {
+            let (p, by) = (s.carried(&mesh.rest, positions), hung(s.at()[1]));
+            [p[0] - by[0], p[1] - by[1]]
+        };
+        turn_of(&self.0.iter().map(|s| (s.at(), carried(s))).collect::<Vec<_>>())
     }
 }
 
 /// `turnOf`: the turn (cosine, sine) that best takes points from where they rest to where they are (least squares,
 /// about their middles); none when they are one point.
-fn turn_of(points: &[([f64; 2], [f64; 2])]) -> [f64; 2] {
+pub(crate) fn turn_of(points: &[([f64; 2], [f64; 2])]) -> [f64; 2] {
     let count = points.len() as f64;
     let sum = points.iter().fold([0.0; 4], |[x, y, tx, ty], (p, q)| [x + p[0], y + p[1], tx + q[0], ty + q[1]]);
     let [x, y, tx, ty] = sum.map(|v| v / count);
@@ -511,7 +551,25 @@ fn turn_of(points: &[([f64; 2], [f64; 2])]) -> [f64; 2] {
     if length > 1e-6 { [along / length, across / length] } else { [1.0, 0.0] }
 }
 
+/// Which of `rest` is nearest to `at`, the first of them.
+fn nearest(rest: &[[f32; 2]], [x, y]: [f64; 2]) -> usize {
+    let (mut nearest, mut least) = (0, f64::INFINITY);
+    for (v, p) in rest.iter().enumerate() {
+        let away = js_hypot(p[0] as f64 - x, p[1] as f64 - y);
+        if away < least {
+            (nearest, least) = (v, away);
+        }
+    }
+    nearest
+}
+
 impl Turn {
+    /// Where its own key lays vertex `v`, resting at `r`, before the carry (`deformAttachmentTurn`).
+    fn laid(&self, v: usize, r: [f32; 2], moved: [f64; 4], amount: f64, nod: f64) -> [f64; 2] {
+        let o = keyform::offset(&self.own, v, amount, nod);
+        self.undo(moved, r[0] as f64 + o[0], r[1] as f64 + o[1])
+    }
+
     /// `hostKeyMove`: how far the host's key moves the anchor, and how far it turns there.
     fn host_move(&self, amount: f64, nod: f64) -> [f64; 4] {
         let Some(host) = &self.host else { return [0.0, 0.0, 1.0, 0.0] };
@@ -622,7 +680,9 @@ impl Lone {
 #[derive(Debug, Clone)]
 enum Carry {
     /// `host`: what it is held on, whose lean it takes (`binding = {...host.secondaryDeformation}`).
-    Rigid { host: usize, anchor: [f64; 2], at: At, coiffure: bool, patch: Option<Patch> },
+    /// `pinned`: of a head ornament hung with the hair it is seen on, where it is, and its vertex nearest to each of those
+    /// points, by whose key they are laid (`layPins`).
+    Rigid { host: usize, anchor: [f64; 2], at: At, coiffure: bool, patch: Option<Patch>, pinned: Vec<(HairPin, usize)> },
     /// Each end on its own host (`deformNeckwearBridge` leans `bridge.upper` and `bridge.lower`).
     Bridge { upper: (usize, [f64; 2], At), lower: (usize, [f64; 2], At), weights: Vec<f32> },
 }
@@ -686,14 +746,17 @@ impl Attachment {
                     Held::Rigid(hold) => {
                         let (host, anchor, at) = at(hold)?;
                         let patch = hold.patch.filter(|_| matches!(at, At::Mesh(_))).and_then(|bounds| Patch::bind(mesh, host, bounds));
-                        (Carry::Rigid { host, anchor, at, coiffure: hold.coiffure, patch }, *hold)
+                        // (Alone, its carry is read off no mesh of her hair's, and is as it was.)
+                        let pins: &[HairPin] = if matches!(at, At::Mesh(_)) { &hold.pins } else { &[] };
+                        let pinned = pins.iter().map(|pin| (*pin, nearest(rest, pin.at))).collect();
+                        (Carry::Rigid { host, anchor, at, coiffure: hold.coiffure, patch, pinned }, hold)
                     }
                     Held::Bridge { upper, lower } => {
                         let a = &playback.anchors;
                         let (top, bottom) = (a.neck_top? as f64, a.neck_bottom as f64);
                         let span = (playback.layers[*layer].h as f64 * 0.35).min((bottom - top) * 0.5).max(1.0);
                         let weights = rest.iter().map(|p| crate::shell::smooth((p[1] as f64 - (bottom - span / 2.0)) / span) as f32).collect();
-                        (Carry::Bridge { upper: at(upper)?, lower: at(lower)?, weights }, *upper)
+                        (Carry::Bridge { upper: at(upper)?, lower: at(lower)?, weights }, upper)
                     }
                 };
                 let turn = playback.turn_keyforms.as_ref().filter(|_| !swings(*layer)).and_then(|keys| {
@@ -738,8 +801,10 @@ impl Attachment {
     /// `rest`: its own vertices as they rest this frame, what it carries to place (its `deformed`, which its
     /// `layerTransform` carries): `mesh.rest`, but for a gesture arm on its way up or down (`Gestures::lift_rest`).
     /// Where its hosts are is read against `mesh.rest` still: they are not lifted.
+    /// `hung`: her hair as it hangs back from a tilt; none without her physics.
     /// Held rigid, it gives back its carry as the reference player writes it (`Carried`).
-    pub(crate) fn apply(&self, mesh: &Mesh, rest: &[[f32; 2]], positions: &mut [[f32; 2]], turn: &HeadTurn, keyed: bool, lean: Option<&crate::figure::Body>) -> Option<Carried> {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn apply(&self, mesh: &Mesh, rest: &[[f32; 2]], positions: &mut [[f32; 2]], turn: &HeadTurn, keyed: bool, lean: Option<&crate::figure::Body>, hung: Option<&Hung<'_>>) -> Option<Carried> {
         let (amount, nod) = (turn.amount, turn.nod_amount);
         let range = mesh.ranges[self.layer].clone()?;
         // `transform`: the host's surface at the anchor (or her hair under it, `Patch`) carries its rotation, never its stretch.
@@ -762,10 +827,26 @@ impl Attachment {
         let carried = |host: usize, anchor: [f64; 2], at: &At, positions: &[[f32; 2]]| place(surface(at, positions), leaned(host, anchor), anchor);
         let host_move = self.turn.as_ref().map(|t| t.host_move(amount, nod));
         match &self.carry {
-            Carry::Rigid { host, anchor, at, coiffure, patch } => {
+            Carry::Rigid { host, anchor, at, coiffure, patch, pinned } => {
                 let (mut frame, grown) = (surface(at, positions), leaned(*host, *anchor));
+                let pins: Vec<HairPin> = pinned.iter().map(|(pin, _)| *pin).collect();
+                // Upright nothing hangs, and it goes as her back hair carries it.
+                let hung = hung.filter(|hung| !pins.is_empty() && hung.any(*host, &pins));
+                let behind = |y: f64| hung.map_or([0.0; 2], |hung| hung.behind(*host, y));
                 if let Some(patch) = patch {
-                    [frame.1, frame.2] = patch.turn(mesh, positions);
+                    [frame.1, frame.2] = patch.turn(mesh, positions, behind);
+                }
+                if let Some(hung) = hung {
+                    let by = behind(anchor[1]);
+                    frame.0 = [frame.0[0] - by[0], frame.0[1] - by[1]];
+                    // Each pin as the ornament's own key has laid the vertex nearest to it (in singles).
+                    let laid = |(pin, v): &(HairPin, usize)| {
+                        let r = rest[range.start + v];
+                        let (Some(turn), Some(moved)) = (&self.turn, host_move) else { return pin.at };
+                        let p = turn.laid(*v, r, moved, amount, nod);
+                        [0, 1].map(|k| pin.at[k] + (p[k] as f32 as f64 - r[k] as f64))
+                    };
+                    frame = hung.hang(&pins, &pinned.iter().map(laid).collect::<Vec<_>>(), *anchor, frame);
                 }
                 let m = place(frame, grown, *anchor);
                 // `carryWithCoiffure`: below the widest of her skull her back hair stays behind her
@@ -784,8 +865,7 @@ impl Attachment {
                     let r = rest[i];
                     let mut p = [r[0] as f64, r[1] as f64];
                     if let (Some(turn), Some(moved)) = (&self.turn, host_move) {
-                        let o = keyform::offset(&turn.own, v, amount, nod);
-                        p = turn.undo(moved, p[0] + o[0], p[1] + o[1]);
+                        p = turn.laid(v, r, moved, amount, nod);
                         if gives {
                             keyed.push([p[0] as f32, p[1] as f32]);
                         }

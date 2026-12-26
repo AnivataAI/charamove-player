@@ -8,6 +8,7 @@ import type {
   Anime25DSecondaryDeformationBinding,
   Anime25DSecondaryDeformationFrame,
 } from '../stage/secondaryDeformation'
+import type { HairPin, KeyedVertices, PinnedHair } from './ornamentPins'
 import { sampleChestWeight } from '../body/chestPhysics'
 import { packageLayerOf } from '../edit/editPreview'
 import { headTurnOffset } from '../head/headTurn'
@@ -16,6 +17,7 @@ import { bindAttachmentMesh, offsetAttachmentMeshSample, sampleAttachmentMesh, t
 import { isAnime25DRigidAttachment } from '../package/anime25dLayerSemantics'
 import { deformAnime25DSecondaryPoint } from '../stage/secondaryDeformation'
 import { layerMount } from './layerMount'
+import { hangMove, hangPinned, hangsPinned } from './ornamentPins'
 import { cutFrom } from './partSplit'
 
 interface AttachmentHost {
@@ -120,6 +122,8 @@ export interface Anime25DLayerAttachment {
   tangent: { x: number; y: number }
   /** A head ornament on the back hair drawn over the front hair: it sits on the head's side (carryWithCoiffure). */
   coiffure?: boolean
+  /** Of these, where it is seen on what hair, and how the back hair it rides hangs back from a tilt (hangPinned). */
+  pinnedTo?: PinnedHair
 }
 
 /** Points of the hair an ornament lies on, each read on the hair's mesh. */
@@ -426,7 +430,7 @@ export function bindAnime25DLayerAttachment(
     origin: { x, y },
     tangent: { x: x + 1, y },
     ...(source.role === 'headwear' && host.source.role === 'back-hair' && overFrontHair(source, samples, hosts, readPixels)
-      ? { coiffure: true }
+      ? { coiffure: true, ...pinnedTo(source, samples, hosts, host, readPixels) }
       : {}),
   }
 }
@@ -513,6 +517,61 @@ function overFrontHair(
   })
 }
 
+/** How many points across, and down, an ornament is read at for the hair it is seen on. */
+const PIN_CELLS = 7
+
+/** Of the points an ornament is drawn at, one for each cell of a grid over them that it reaches: the nearest to the cell's middle. */
+function spreadOver(samples: readonly AttachmentSample[]): AttachmentSample[] {
+  let [left, right, top, bottom] = [Infinity, -Infinity, Infinity, -Infinity]
+  for (const { x, y } of samples) {
+    left = Math.min(left, x)
+    right = Math.max(right, x)
+    top = Math.min(top, y)
+    bottom = Math.max(bottom, y)
+  }
+  const cell = (at: number, from: number, to: number) => ((at - from) / Math.max(1e-6, to - from)) * PIN_CELLS
+  const picked = new Map<number, { sample: AttachmentSample; away: number }>()
+  for (const sample of samples) {
+    const [across, down] = [cell(sample.x, left, right), cell(sample.y, top, bottom)]
+    const [column, row] = [across, down].map((at) => Math.min(PIN_CELLS - 1, Math.floor(at)))
+    const away = Math.hypot(across - column - 0.5, down - row - 0.5)
+    const key = row * PIN_CELLS + column
+    if (!(away >= (picked.get(key)?.away ?? Infinity))) picked.set(key, { sample, away })
+  }
+  return [...picked.values()].map(({ sample }) => sample)
+}
+
+/**
+ * The hair such an ornament is seen on, point by point. The back hair, whole behind it all, carries it, but hangs back
+ * from a tilt sooner than the hair on the brow does, and one drawing may hold a clip on the fringe and a bow on a tail.
+ */
+function pinnedTo(
+  source: Anime25DPlaybackLayer,
+  samples: readonly AttachmentSample[],
+  hosts: readonly AttachmentHost[],
+  host: AttachmentHost,
+  readPixels: ReadAttachmentPixels | undefined,
+): Pick<Anime25DLayerAttachment, 'pinnedTo'> {
+  const own = hosts.findIndex((candidate) => candidate.source === source)
+  const z = (index: number) => hosts[index].source.z ?? index
+  const under = hosts
+    .map((candidate, index) => ({ candidate, index }))
+    .filter(({ candidate, index }) => candidate.source.role === 'front-hair' && z(index) < z(own))
+    .sort((a, b) => z(b.index) - z(a.index))
+    .map(({ candidate }) => ({ candidate, pixels: readPixels?.(candidate.source) ?? null }))
+  const hostPixels = readPixels?.(host.source) ?? null
+  const covers = (at: AttachmentHost, pixels: Anime25DAttachmentPixels | null, sample: AttachmentSample) =>
+    !!pixels && attachmentCoverage([sample], at.source, pixels) > 0.5
+  const pins: HairPin[] = []
+  for (const sample of spreadOver(samples.filter(({ weight }) => weight > 0.5))) {
+    const { x, y } = sample
+    const front = under.find(({ candidate, pixels }) => covers(candidate, pixels, sample))?.candidate
+    if (!front && !covers(host, hostPixels, sample)) continue
+    pins.push({ restX: x, restY: y, x, y, toX: x, toY: y, front: !!front, hang: (front ?? host).secondaryDeformation.hairHang ?? null })
+  }
+  return pins.length ? { pinnedTo: { back: host.secondaryDeformation.hairHang ?? null, pins } } : {}
+}
+
 const coiffureMove: HeadTurnOffset = { x: 0, y: 0 }
 const rearMove: HeadTurnOffset = { x: 0, y: 0 }
 
@@ -572,8 +631,11 @@ export function writeAnime25DAttachmentTransform(
   attachment: Anime25DLayerAttachment,
   frame: Readonly<Anime25DSecondaryDeformationFrame>,
   output: Float32Array,
+  keyed: Readonly<KeyedVertices> | null = null,
 ): void {
   const { x, y, origin, tangent, binding } = attachment
+  // Upright nothing hangs, and it goes as the back hair carries it.
+  const pinned = attachment.pinnedTo && attachment.meshSamples && hangsPinned(attachment.pinnedTo, frame) ? attachment.pinnedTo : null
   origin.x = x
   origin.y = y
   tangent.x = x + 1
@@ -581,6 +643,10 @@ export function writeAnime25DAttachmentTransform(
   if (attachment.meshSamples) {
     sampleAttachmentMesh(attachment.meshSamples[0], origin)
     sampleAttachmentMesh(attachment.meshSamples[1], tangent)
+    if (pinned) {
+      hangMove(pinned.back, false, frame, y, -1, origin)
+      hangMove(pinned.back, false, frame, y, -1, tangent)
+    }
   } else {
     deformAnime25DSecondaryPoint(origin, x, y, 0, binding, frame)
     deformAnime25DSecondaryPoint(tangent, x + 1, y, 1, binding, frame)
@@ -594,10 +660,18 @@ export function writeAnime25DAttachmentTransform(
     const { samples, points } = attachment.patch
     for (let i = 0; i < samples.length; i++) {
       sampleAttachmentMesh(samples[i], patchPoint)
+      if (pinned) hangMove(pinned.back, false, frame, samples[i].y, -1, patchPoint)
       points[i].toX = patchPoint.x
       points[i].toY = patchPoint.y
     }
     turnOf(points, patchTurn)
+    cosine = patchTurn.cosine
+    sine = patchTurn.sine
+  }
+  if (pinned) {
+    patchTurn.cosine = cosine
+    patchTurn.sine = sine
+    hangPinned(pinned, attachment, frame, origin, patchTurn, keyed)
     cosine = patchTurn.cosine
     sine = patchTurn.sine
   }

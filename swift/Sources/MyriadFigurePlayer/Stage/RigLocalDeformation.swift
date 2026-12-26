@@ -24,7 +24,10 @@ public enum RigLocalDeformation {
             mouth = RigMouthDeformation.resolve(fade: source.fade)
         }
         public mutating func updateSprings(_ samples: [RigSecondaryDeformation.SpringSample]?) throws { try secondary.updateSprings(samples) }
-        mutating func updateHairHang(frame: RigSecondaryDeformation.Frame) { secondary.updateHairHang(frame: frame) }
+        mutating func updateHairHang(frame: RigSecondaryDeformation.Frame, elapsed: Double) { secondary.updateHairHang(frame: frame,elapsed: elapsed) }
+        mutating func hangHairStill() { secondary.hangHairStill() }
+        mutating func unsettleHairHang() { secondary.unsettleHairHang() }
+        mutating func alignHairHang(rate: Double?, kept: Double?) { secondary.alignHairHang(rate: rate,kept: kept) }
         mutating func replacePoseCorrections(_ corrections: [RigPoseCorrection.Binding]?) { secondary.replacePoseCorrections(corrections) }
         mutating func stand(on limb: RigSecondaryDeformation.Binding.Limb) { secondary.stand(on: limb) }
         public mutating func updatePoseCorrections(driver: RigPoseCorrection.Driver) { secondary.updatePoseCorrections(driver: driver) }
