@@ -171,6 +171,21 @@ test('a wide sleeve hangs from an arm held out, a narrow one does not', () => {
   assert.ok(below(BROAD) > 20, `wide: ${below(BROAD)}`)
 })
 
+test('a wide sleeve slides down a raised arm by a little, and does not gather at the elbow', () => {
+  const { manifest, motion, points } = made(BROAD)
+  const long = () => {
+    const sleeve = points('sleeve0')
+    let sum = 0
+    for (let o = 72; o < sleeve.length; o += 72) sum += Math.hypot(...middle(sleeve.slice(o, o + 72)).map((v, z) => v - middle(sleeve.slice(o - 72, o))[z]!))
+    return sum / manifest.arms[0].scale
+  }
+  motion.update(standingPose(), 0)
+  const hanging = long()
+  motion.update(patchPose(standingPose(), { left: { elbow: [0, -1, 0], forearm: [0, 0, 0], twist: 0 } }), 0)
+  const share = long() / hanging
+  assert.ok(share > 0.8 && share < 0.92, `${share} of its length`)
+})
+
 test('a loose end pushed into the trunk comes out in front of it', () => {
   const { manifest } = made(SLIGHT)
   const trunk = new TrunkMotion(manifest)
@@ -429,7 +444,7 @@ test('a skirt lies on a leg that is lifted, comes after the hips and to rest aga
       const next = o % 72 === 69 ? o - 69 : o + 3
       for (const share of [0, 0.5]) {
         const far = Math.hypot(...at.map((v, z) => skirt[o + z]! * (1 - share) + skirt[next + z]! * share - v))
-        assert.ok(far > thick * (share === 0 ? 0.85 : 0.84), `${o / 3 + share} is ${far} from the middle of a thigh ${thick} thick`)
+        assert.ok(far > thick * 1.08, `${o / 3 + share} is ${far} from the middle of a thigh ${thick} thick`)
       }
     }
   }
@@ -441,6 +456,9 @@ test('a skirt lies on a leg that is lifted, comes after the hips and to rest aga
       assert.ok(off < 36, `row ${r} is ${off} out of line`)
     }
   }
+  // The thigh comes forward: the cloth at its side comes with it less than half as far as that before it.
+  const forward = (at: number) => gone[(14 * 24 + at) * 3 + 2]!
+  assert.ok(forward(9) > 100 && forward(12) < forward(9) * 0.58, `${forward(12)} beside ${forward(9)}`)
   for (let i = 0; i < 240; i++) motion.update(stand, 6)
   assert.ok(furthest(points('skirt'), still) < 3, `back at rest: ${furthest(points('skirt'), still)}`)
   for (let i = 0; i < 24; i++) motion.update({ ...stand, wind: 1 }, 6)

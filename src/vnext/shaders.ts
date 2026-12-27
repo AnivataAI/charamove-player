@@ -157,7 +157,7 @@ uniform vec2 u_join;     // from which drawing y to which it takes to its light 
 uniform ivec2 u_tag;     // part and kind
 uniform ivec3 u_low;     // of the legs and has sides to paint, a skirt, an open one
 uniform vec4 u_sides;    // how far they are to be painted anew; the least alpha there; the waist; how uneven a hem is still one line
-uniform sampler2D u_heights; // heights in the drawing by its columns: a skirt's lower edge; a sleeve's front one and back one; from where to where an arm is covered
+uniform highp sampler2D u_heights; // heights in the drawing by its columns: a skirt's lower edge; a sleeve's front one and back one; from where to where an arm is covered
 uniform ivec2 u_table;   // the part's first row there, and how many columns
 uniform ivec2 u_worn;    // a sleeve that is cloth all the way round, an arm in one
 uniform Picture u_raised; // that sleeve's front once the arm is raised

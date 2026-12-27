@@ -105,7 +105,7 @@ The second arm's drawing coordinates are mirrored onto the first's side.
 | `plain` | optional | the same without the lines that belong to a hanging arm; shown as the arm lifts |
 | `back` | optional | what is seen from behind |
 | `ring` | `arm`, `sleeve`; optional on others | vertices to a ring, at least 3, for a surface built of rings round an arm, at most 1024 of them, one after another from the shoulder down. A ring's vertices all have one y and are evenly spaced round the arm, the first at its +x side, a quarter on the one nearest the viewer (−z), then −x, then the far side. As the arm lifts, a worn ring's far side is painted from its near side; the arm's own skin has its `back` for that. Everything of the legs has it, §3.3 |
-| `raised` | `sleeve`, optional | for one that is cloth all the way round, what it shows once its arm is raised, below; its `back` is then read past where `picture` shows |
+| `raised` | `sleeve`, optional | for one that is cloth all the way round, what it shows once its arm is raised, below; it must have a `back` too, which is then read past where `picture` shows |
 | `covered` | `arm`, optional | accessor, 2 to a column of the drawing from x 0 on, at most 4096: from which drawing y to which a sleeve covers it. Raised, it is kept behind the cloth there |
 | `open`, `gaps`, `hem`, `hemEven` | `skirt`, and `gaps` on any of the legs | §3.3 |
 | `frontOnly` | optional | only its front is drawn |
@@ -122,7 +122,7 @@ A hanging sleeve hides its own back and inside. For a raised arm `raised` has:
 | `lining` | the colour of the inside, 0…255; absent, the inside is drawn like the outside |
 | `edges` | accessor, 2 to a column of the drawing from x 0 on, at most 4096: the drawing y of the front's lower edge and of the back's |
 
-Without it a sleeve is drawn from `picture` and `plain` however the arm is held.
+Blood shows on the raised cloth where the hanging sleeve is stained. Without `raised` a sleeve is drawn from `picture` and `plain` however the arm is held.
 
 Roles: `body` (skin of trunk and neck), `trunk` (worn on it), `head`, `backHair`, `arm` (its skin; every figure has
 one a side), `band` (close round an arm), `sleeve`, `cape` (over the shoulder, following the arm later), `hand` (the

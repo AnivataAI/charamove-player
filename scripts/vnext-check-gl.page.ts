@@ -471,7 +471,7 @@ async function raisedSleeve(hand: VnextHand, counts: Record<string, number>): Pr
     manifest: { ...rest, atlas: { ...manifest.atlas, height: height * 2 } },
     atlas,
     blood: null,
-    surfaces: surfaces.map(s => ({ ...s, part: { ...s.part, ...change(s.part) }, positions: s.part.role === 'arm' ? s.positions.map((v, o) => o % 3 === 1 ? v : v * wide) : s.positions })),
+    surfaces: surfaces.map(s => ({ ...s, part: { ...s.part, ...change(s.part) }, heights: s.heights?.map(row => row.slice()), positions: s.part.role === 'arm' ? s.positions.map((v, o) => o % 3 === 1 ? v : v * wide) : s.positions })),
   })
   const made = as(() => ({}))
   const { draw: drawAt, letGo } = drawing(made, hand, failures)
@@ -511,6 +511,23 @@ async function raisedSleeve(hand: VnextHand, counts: Record<string, number>): Pr
   // An arm a little wider than its sleeve.
   const thick = differing(draw(as(() => ({}), 1.75), { left: HAND_UP }), draw(as(() => ({ covered: undefined }), 1.75), { left: HAND_UP }), 8)
   tell('an arm that comes through its sleeve', thick, thick > 500)
+  // Covered only from half way down, it comes through above that.
+  const half = as(() => ({}), 1.75)
+  half.surfaces.filter(s => s.part.role === 'arm').forEach(s => s.heights![0]!.fill(s.heights![1]![0]! - 150))
+  const above = differing(draw(half, { left: HAND_UP }), draw(as(() => ({}), 1.75), { left: HAND_UP }), 8)
+  tell('an arm that comes through above where it is covered', above, above > 100 && above < thick)
+
+  // How the edges slant tells how the cloth is carried round the side: of the front the front's own, by its slant alone.
+  const slanting = (row: number, by: (x: number) => number): VnextFigure => {
+    const figure = as(p => p.raised ? { frontOnly: true } : {})
+    return { ...figure, surfaces: figure.surfaces.map(s => s.part.raised ? { ...s, heights: s.heights!.map((heights, i) => i === row ? heights.map((y, x) => y + by(x)) : heights) } : s) }
+  }
+  const front = draw(slanting(0, () => 0), poses.away!)
+  const told = (row: number, by: (x: number) => number) => differing(front, draw(slanting(row, by), poses.away!), 8)
+  const [own, shifted, others] = [told(0, x => x / 2), told(0, () => 5), told(1, x => x / 2)]
+  tell('a sleeve’s front with its edge slanting', own, own > 200)
+  tell('a sleeve’s front with its edge a little lower', shifted, shifted === 0)
+  tell('a sleeve’s front with the back’s edge slanting', others, others === 0)
   letGo()
   return failures
 }
