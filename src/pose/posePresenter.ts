@@ -26,6 +26,11 @@ export class PosePresenter {
     return this.shown !== null
   }
 
+  /** What the shown pose is drawn from; null while none is shown. */
+  get frame(): DrawnFrame | null {
+    return this.shown && this.shown.pose
+  }
+
   /** Another package: what was shown is gone with the one before. */
   reset(): void {
     this.key = null

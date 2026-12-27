@@ -29,7 +29,7 @@ import type { Anime25DPose } from '../pose/pose'
 import type { PresentedFigure } from '../pose/posePresenter'
 import type { AtlasDensity } from '../render/atlasSampling'
 import type { Anime25DRenderableLayer, Anime25DRendererBindings, Anime25DRenderFrame } from '../render/renderer'
-import type { DrawnFrame } from './drawnFrame'
+import type { DrawingParts, DrawnFrame } from './drawnFrame'
 import type { LayerDeformationContext } from './layerFrameDeformation'
 import type { PackageState, PreparedSwap, SwapParts } from './playerSwap'
 import { carriedPieces } from '../arms/armCarried'
@@ -67,9 +67,10 @@ import { drawnTouchLayers, hitTestVisibleTouch, touchRegionForRole } from '../pl
 import { PosePresenter } from '../pose/posePresenter'
 import { AtlasSamplingProgram } from '../render/atlasSamplingProgram'
 import { BustFade } from '../render/bustFade'
+import { drawnRoles, partShares, PartSharesProgram } from '../render/partShares'
 import { createAnime25DRendererBindings, disposeAnime25DRendererBindings } from '../render/renderer'
 import { compileProgram, createAtlasTexture, loadImage } from '../render/webglRuntime'
-import { drawFrame } from './drawnFrame'
+import { drawFrame, drawFrameAgain, drawPartShares } from './drawnFrame'
 import { DrawSwitches } from './drawSwitches'
 import { deformLayers, settleDependentLayers } from './layerFrameDeformation'
 import { measurePackage, prepareSwapSteps, releaseSwap } from './playerSwap'
@@ -101,6 +102,9 @@ export class Anime25DStage<Measured = unknown> {
   /** What an outfit swap measures against (playerSwap). */
   private readonly parts: SwapParts<Measured>
   private readonly rendererBindings: Anime25DRendererBindings
+  /** What a frame is drawn with, the figure's own or a pose's. */
+  private readonly drawing: DrawingParts
+  private readonly partShares = new PartSharesProgram()
   private readonly poses: PosePresenter
   /** The frame drawn last; null before the first, and for another outfit. */
   private drawn: DrawnFrame | null = null
@@ -228,7 +232,8 @@ export class Anime25DStage<Measured = unknown> {
       bindings = createAnime25DRendererBindings(gl, this.program)
       this.rendererBindings = bindings
       this.sampling = new AtlasSamplingProgram(gl, this.program, bindings)
-      this.poses = new PosePresenter({ gl, program: this.program, bindings, armVariants: this.armVariants, sticker: this.spinnerSticker, lighting: this.lighting, bustFade: () => this.bustFade() })
+      this.drawing = { gl, program: this.program, bindings, armVariants: this.armVariants, sticker: this.spinnerSticker, lighting: this.lighting, bustFade: () => this.bustFade() }
+      this.poses = new PosePresenter(this.drawing)
       this.adoptPackage(measurePackage(this.parts, held, rigManifest))
     } catch (error) {
       // A failed constructor has no owner that can call dispose().
@@ -782,6 +787,45 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
   }
 
   /**
+   * Which part of the figure each pixel of the frame on the canvas shows. The frame, the figure's own or a shown pose,
+   * is drawn once more with each part in its group's colour, `read` is called with that on the canvas, to copy it
+   * out before it returns, and the frame is drawn back as it was. Premultiplied, as ever: red, green and blue are how much
+   * of the pixel is of the first, second and third of `groups`, alpha how much of it is the figure. A group is
+   * roles of layers (partRoles lists this figure's); a role in none is black, hiding what is behind it all the same, and
+   * one in two is in both. An arm is `handwear`, drawn or modelled, its sleeve and its hand alike. Lights, the thinking
+   * sticker and glints are left out, the bust's fade is not. False, with nothing called or changed, where there is no
+   * frame, while an outfit is being taken in, or where the GPU will not have it. The first call compiles a shader; until
+   * then this costs nothing. Throws a RangeError for more than three groups.
+   */
+  renderParts(groups: readonly (readonly string[])[], read: () => void): boolean {
+    const shares = partShares(groups)
+    const atlas = this.atlasTexture
+    const frame = this.poses.frame ?? this.drawn
+    if (this.disposed || this.making || !atlas || !this.drawn || !frame) return false
+    const asShares = this.partShares.ready(this.gl, this.rendererBindings, shares, this.magnification(), this.finerAtlas)
+    if (!asShares) return false
+    try {
+      try {
+        drawPartShares(this.drawing, asShares, shares, atlas, frame)
+      }
+      catch {
+        // (A shader of the arms' that does not compile.)
+        return false
+      }
+      read()
+      return true
+    }
+    finally {
+      drawFrameAgain(this.drawing, atlas, frame)
+    }
+  }
+
+  /** The roles of the layers this figure can draw, for renderParts: also those only some expression or gesture shows. */
+  partRoles(): string[] {
+    return drawnRoles(this.layers)
+  }
+
+  /**
    * The live package's light atlas (docs/light.md §7: its surface's normals and heights, laid out as its atlas), or
    * null for none. With one, a key light shades the figure by its surface and its parts cast shadows on one another;
    * without, the light goes by the figure's outline alone. A new package starts without one. An ImageBitmap is made
@@ -930,6 +974,7 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     this.gl.deleteProgram(this.program)
     disposeAnime25DRendererBindings(this.gl, this.rendererBindings)
     this.spinnerSticker.dispose(this.gl)
+    this.partShares.dispose(this.gl)
     this.fade.dispose(this.gl)
     this.lighting.dispose(this.gl)
     // A canvas still in the document must keep the context
@@ -1068,7 +1113,12 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
    */
   private updateAtlasSampling(): void {
     const { viewWidth } = this.renderFrame
-    if (!this.disposed && viewWidth > 1) this.sampling.update(this.gl.drawingBufferWidth / (viewWidth * this.atlasTexelsPerUnit), this.finerAtlas)
+    if (!this.disposed && viewWidth > 1) this.sampling.update(this.magnification(), this.finerAtlas)
+  }
+
+  /** Drawing buffer pixels per atlas pixel. */
+  private magnification(): number {
+    return this.gl.drawingBufferWidth / (this.renderFrame.viewWidth * this.atlasTexelsPerUnit)
   }
 
   private draw(work?: Anime25DFrameWork): void {
@@ -1076,7 +1126,7 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     this.renderFrame.eyeCry = this.current.eyeCry
     const frame = this.frameNow()
     this.drawn = frame
-    drawFrame({ gl: this.gl, program: this.program, bindings: this.rendererBindings, armVariants: this.armVariants, sticker: this.spinnerSticker, lighting: this.lighting, bustFade: () => this.bustFade() }, this.atlasTexture, frame, work)
+    drawFrame(this.drawing, this.atlasTexture, frame, work)
     this.driving.drawn()
   }
 }
