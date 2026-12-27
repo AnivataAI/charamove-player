@@ -3,7 +3,7 @@
 A second kind of figure, in development beside the one in [format.md](format.md): the figure as thin layered surfaces
 (skin, garments, sleeves, bands, hair) on one shared skeleton, with one modelled hand that every figure shares. The
 two kinds have nothing in common: neither player reads the other's packages, and the packages of format.md are not
-affected by anything here.
+affected by anything here. A figure of this kind may be given the head of one of those, though (§6).
 
 `src/vnext/format.ts` is the reference for the fields, `src/vnext/` the player, `scripts/vnext-pack.ts` the tool that
 writes packages. Names and shapes may change until the kind is released; a change that an older player would misread
@@ -68,7 +68,7 @@ A surface has at most 65 536 vertices, and the hand too. More is refused.
 | `geometry` | `file`, and its length in `bytes` |
 | `atlas` | `file`, `width`, `height` |
 | `blood` | the same, with the atlas's width and height; or absent |
-| `parts` | the surfaces (§3.2), at most 255; the order does not matter |
+| `parts` | the surfaces (§3.2), at most 254; the order does not matter |
 
 ### 3.1 An arm
 
@@ -154,11 +154,53 @@ is not, colours premultiplied. `src/vnext/pose.ts` describes every value of a po
 
 There is no package entry for this player yet: it is reached by its source path.
 
-## 6. Tools
+## 6. A painted head
+
+A package of [format.md](format.md) made from the same picture has a head with a face that moves. It can stand in for the
+figure's own: a folder with `head.json`, and beside it that package's playback document and its atlas as they are.
+
+| Field | Meaning |
+|---|---|
+| `format` | `"charamove-vnext-head"` |
+| `version` | `1` |
+| `playback`, `atlas` | the two files' names, as in §1 |
+| `place` | where it lies in the drawing: a point of the package's canvas is `scale` times itself, and `x` and `y` on |
+| `back` | the names of the layers that hang behind the figure; the head's others are drawn before what they cover |
+
+```ts
+import { loadVnextHead } from './src/vnext/head'
+
+await player.setHead(await loadVnextHead('/figures/one/head/head.json'))
+player.setFace({ lidL: 0, lidR: 0, jaw: 0.6 })
+```
+
+`setHead(null)` takes it off again, and `replaceFigure()` takes it off too, since a head belongs to one figure. While it
+is on, the parts with the role `head` or `backHair` and the strands from `head` are not drawn. A figure without one is
+drawn as ever, and a page that does not import `src/vnext/head.ts` does not carry the other player.
+
+- **Turning.** The pose alone turns the head: `head`, and on top of it the trunk's yaw and lean. The head's own reach is
+  that of its package, about 30° either way with turn keys and 11° without, 11° up and down, and 24° to the side; past
+  that it stays there while the body goes on. The point it turns about is held on the neck.
+- **The face.** `setFace()` takes the values of [driver.json](driver.json) but for those that move the head and the body.
+  They ease as in the other player, which also blinks (`autoBlink`) and swings the hair (`physics`, `hairWind`).
+  `drawPose(pose, seconds, { face })` writes them for one frame; the jaw and the hair still have that player's own give,
+  and `cut` lets both come to rest.
+- **What covers what.** The head has the depth of the figure's own head, neck and chest where it lies over them, place by
+  place, so a hand goes before the face or behind the head, and hair that falls forward lies on the clothes. All of its
+  front counts as one surface: a hand cannot go between two locks of the front hair.
+- **The neck** goes on up behind the jaw under a painted head, so that it does not end in sight when the chin lifts.
+- `blood` does not show on a painted head, and `wind` does not move its hair.
+- `getPose()` keeps the head as it stood, so `renderPose()` draws the frame again exactly.
+
+`vnext-pack head` finds `place` by itself, from the two heads as painted, and prints by how much they still differ over
+the head, in drawing pixels; it refuses two that are not of one picture.
+
+## 7. Tools
 
 ```bash
 tsx scripts/vnext-pack.ts figure <scene dir> <out dir> [--webp QUALITY]
 tsx scripts/vnext-pack.ts hand <hand dir> <out dir> [--webp QUALITY]
+tsx scripts/vnext-pack.ts head <rig dir> <figure package> <out dir>
 tsx scripts/vnext-compare.ts <package dir> <hand dir> <job.json> <frames.rgb> [--out DIR] [--samples N] [--bench]
 tsx scripts/vnext-preview.ts <packages dir> [--port N]
 tsx scripts/vnext-check-gl.ts [--software] [--engine chromium|firefox|webkit]
@@ -168,7 +210,7 @@ tsx scripts/vnext-check-gl.ts [--software] [--engine chromium|firefox|webkit]
 how far apart the pictures are. The player follows that pipeline as frozen on 2026-12-27 (1227p). `vnext-preview` is a page with sliders; `vnext-check-gl` draws a made-up figure on a
 real WebGL2.
 
-## 7. Size and speed
+## 8. Size and speed
 
 Measured on 2026-12-27 on an Apple M4 whose other work kept the load between 25 and 40, so the times are on the slow
 side. 800 × 960 pixels, two samples a pixel each way, every value of the pose changing in every frame.

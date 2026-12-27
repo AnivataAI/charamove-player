@@ -1,16 +1,20 @@
 // Draws a made-up vNext figure on a real WebGL2 (Chromium, Firefox or WebKit) and fails when a program does not build,
 // the context reports an error, objects are left on the card, a frame comes out empty or not premultiplied, a raised arm, a turn or blood changes
-// nothing, or a stored frame, or the one before the context was lost, is not drawn again as it was.
+// nothing, a painted head is not put on, turned, covered or taken off again, or a stored frame, or the one before the context was lost, is not drawn again as it was.
 //
 //   tsx scripts/vnext-check-gl.ts [--software] [--engine chromium|firefox|webkit]
 //
 // --software draws Chromium with SwiftShader. Browsers come from `pnpm exec playwright install <engine>`.
 
 import type { VnextGlReport } from './vnext-check-gl.page'
+import { readFileSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 import { chromium, firefox, webkit } from 'playwright'
+
+/** The made-up figure of the other player, whose head is painted in layers. */
+const PAINTED = new URL('../src/fixtures/test-figure/', import.meta.url)
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2)
@@ -31,7 +35,9 @@ async function main(): Promise<void> {
     page.on('pageerror', error => errors.push(error.message))
     page.on('console', message => message.type() === 'error' && errors.push(message.text()))
     await page.addScriptTag({ content: bundled.outputFiles[0]!.text })
-    const report = await page.evaluate(() => (globalThis as any).VnextGl.run()) as VnextGlReport
+    const { anime25dPlayback } = JSON.parse(readFileSync(new URL('manifest.json', PAINTED), 'utf8')) as { anime25dPlayback: unknown }
+    const atlas = `data:image/png;base64,${readFileSync(new URL('atlas.png', PAINTED)).toString('base64')}`
+    const report = await page.evaluate(([playback, atlas]) => (globalThis as any).VnextGl.run(playback, atlas), [anime25dPlayback, atlas]) as VnextGlReport
     console.log(report.renderer)
     for (const [name, count] of Object.entries(report.counts)) console.log(`${name.padEnd(42)} ${String(count).padStart(7)} pixels`)
     const failures = [...report.failures, ...errors]

@@ -24,6 +24,10 @@ const CHARM_LEVEL = 540
 /** The modelled hand is thinner than what is painted on it; what is wound round it lies over it. */
 const HAND_SWELL = 2.8
 const PALM_SWELL = 7
+/** How many times as high the neck goes above the chin under a painted head, whose chin lifts further off it. */
+const NECK_RAISED = 2.4
+/** How far back that part of it leans, to a unit up, so that no turn brings it through the face. */
+const NECK_LEAN = 0.35
 
 /** How the arm was drawn, for telling how its light has changed: hanging, the fingers easy. */
 const DRAWN_FINGERS = [[16, 24, 12, -1], [22, 28, 14, -5], [27, 32, 16, -11], [31, 32, 16, -20], [12, 10, 14, 22, 0, 0]]
@@ -50,6 +54,8 @@ interface Moving extends PosedSurface {
   /** The way the mesh is wound: 1 or −1. */
   facing: number
   headShare?: Float32Array
+  /** The skin with its neck gone on up behind the jaw. */
+  raised?: Float32Array
   worn?: WornOnArm
   strand?: StrandMotion
   charm?: CharmMotion
@@ -65,7 +71,8 @@ export class FigureMotion {
   /** How far each arm still hangs as drawn, 1…0. */
   readonly near: [number, number] = [1, 1]
   private readonly moving: Moving[]
-  private readonly trunk: TrunkMotion
+  /** What carries the trunk and the head, as in the pose last placed. */
+  readonly trunk: TrunkMotion
   private readonly rig: HandRig
   private readonly bent: Float32Array
   private readonly normal: Float32Array
@@ -178,6 +185,24 @@ export class FigureMotion {
     this.shade()
   }
 
+  /** Has the neck go on up behind the jaw, from the next pose on, or end where the figure's own head hides it. */
+  raiseNeck(on: boolean): void {
+    const { chin } = this.manifest.landmarks
+    for (const m of this.moving) {
+      if (m.part.role !== 'body') continue
+      const raised = m.raised = on ? m.surface.positions.slice() : undefined
+      if (!raised) continue
+      const above = Array.from({ length: raised.length / 3 }, (_, v) => v * 3).filter(o => raised[o + 1]! > -chin)
+      // No deeper than it is anywhere: what hangs behind the figure stays behind it (relief.ts).
+      const deepest = above.reduce((least, o) => Math.min(least, raised[o + 2]!), Infinity)
+      for (const o of above) {
+        const up = (raised[o + 1]! + chin) * NECK_RAISED
+        raised[o + 1] = up - chin
+        raised[o + 2] = Math.max(deepest, raised[o + 2]! - up * NECK_LEAN)
+      }
+    }
+  }
+
   /** Lets everything loose hang still from the next frame on. */
   settle(): void {
     for (const m of this.moving) {
@@ -228,7 +253,7 @@ export class FigureMotion {
         case 'head':
         case 'body':
         case 'backHair':
-          points.set(positions)
+          points.set(m.raised ?? positions)
           for (let o = 0; o < points.length; o += 3) {
             const share = part.role === 'head' ? 1 : m.headShare ? m.headShare[o / 3]! : 0
             if (share > 0) trunk.turnHead(points, o, share)

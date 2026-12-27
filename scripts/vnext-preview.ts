@@ -3,6 +3,7 @@
 //   tsx scripts/vnext-preview.ts <packages dir> [--port N]
 //
 // <packages dir> holds a folder a figure, as scripts/vnext-pack.ts writes them, and the shared hand's in `hand`. The
+// painted head of a figure, if it has one, is in the figure's folder `head`. The
 // page is bundled again at each load, so a change to the player shows on reloading. It is served to this machine only.
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
@@ -45,6 +46,7 @@ const PAGE = `<!doctype html>
     <label><input type="checkbox" id="act" checked> 播放示例动作</label>
     <label><input type="checkbox" id="breathing" checked> 呼吸</label>
     <label><input type="checkbox" id="clear"> 看透明底</label>
+    <label id="painted"><input type="checkbox" id="head" checked> 用会动的头</label>
   </div>
   <p id="speed"></p>
   <p id="status"></p>
@@ -71,7 +73,7 @@ createServer(async (request, response) => {
   try {
     if (pathname === '/') return send('text/html; charset=utf-8', PAGE)
     if (pathname === '/page.js') return send('text/javascript; charset=utf-8', await script())
-    if (pathname === '/packages.json') return send('application/json', JSON.stringify(readdirSync(root).filter(name => existsSync(join(root, name, 'figure.json'))).sort()))
+    if (pathname === '/packages.json') return send('application/json', JSON.stringify(readdirSync(root).filter(name => existsSync(join(root, name, 'figure.json'))).sort().map(name => ({ name, head: existsSync(join(root, name, 'head', 'head.json')) }))))
     const path = resolve(root, `.${decodeURIComponent(pathname.replace(/^\/packages\//, '/'))}`)
     if (path.startsWith(root + sep) && TYPES[extname(path)] && existsSync(path)) return send(TYPES[extname(path)]!, readFileSync(path))
     response.writeHead(404).end()

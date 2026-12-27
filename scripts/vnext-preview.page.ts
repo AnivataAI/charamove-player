@@ -1,6 +1,7 @@
 // The page of scripts/vnext-preview.ts: choose a figure, move it with sliders, or watch it go through a short act.
 
-import type { VnextArmPose, VnextFigure, VnextHand, VnextPose } from '../src/vnext/index'
+import type { VnextArmPose, VnextFace, VnextFigure, VnextHand, VnextPose } from '../src/vnext/index'
+import { loadVnextHead } from '../src/vnext/head'
 import { blendVnextPoses, closeVnext, loadVnextFigure, loadVnextHand, standingPose, VNEXT_HAND_SHAPES, VnextPlayer } from '../src/vnext/index'
 
 type Side = 'left' | 'right'
@@ -60,6 +61,7 @@ let player: VnextPlayer | null = null
 let hand: VnextHand
 let figure: VnextFigure | null = null
 const body = { yaw: 0, side: 0, forward: 0, headYaw: 0, headRoll: 0, headNod: 0, blood: 0, wind: 0 }
+const face = { lidL: 1, lidR: 1, gazeX: 0, gazeY: 0, browLift: 0, jaw: 0, lipCurve: 0 } satisfies Partial<VnextFace>
 const arms: Record<Side, ArmDials> = { left: { ...HANGING }, right: { ...HANGING } }
 const refresh: (() => void)[] = []
 
@@ -74,6 +76,7 @@ function send(immediate = false): void {
     left: armOf(arms.left),
     right: armOf(arms.right),
   }, { immediate })
+  player?.setFace(face, { immediate })
 }
 
 function slider<T extends object>(group: HTMLElement, values: T, key: keyof T, label: string, low: number, high: number, step = 1): void {
@@ -142,6 +145,14 @@ function makeDials(): void {
     Object.assign(arms.left, HANGING)
     Object.assign(arms.right, HANGING)
   })
+  const features = section('脸（有会动的头才动）')
+  slider(features, face, 'lidL', '左眼睁开', 0, 1, 0.05)
+  slider(features, face, 'lidR', '右眼睁开', 0, 1, 0.05)
+  slider(features, face, 'gazeX', '看左右', -1, 1, 0.05)
+  slider(features, face, 'gazeY', '看上下', -1, 1, 0.05)
+  slider(features, face, 'browLift', '抬眉', -1, 1, 0.05)
+  slider(features, face, 'jaw', '张嘴', 0, 1, 0.05)
+  slider(features, face, 'lipCurve', '嘴角', -1, 1, 0.05)
   for (const [side, title] of [['left', '画面左边的手臂'], ['right', '画面右边的手臂']] as const) {
     const box = section(title)
     buttons(box, Object.keys(ARMS), name => Object.assign(arms[side], ARMS[name]))
@@ -155,6 +166,15 @@ function makeDials(): void {
     const shapes: Record<string, Shape> = { 自然: 'relaxed', 微弯: 'soft', 张开: 'open', 拳头: 'fist' }
     buttons(box, Object.keys(shapes), name => arms[side].shape = shapes[name]!)
   }
+}
+
+/** Whether each figure has a painted head. */
+const heads = new Map<string, boolean>()
+const withHead = document.querySelector<HTMLInputElement>('#head')!
+
+async function wear(name: string): Promise<void> {
+  document.querySelector<HTMLElement>('#painted')!.hidden = !heads.get(name)
+  await player!.setHead(heads.get(name) && withHead.checked ? await loadVnextHead(`/packages/${name}/head/head.json`) : null)
 }
 
 async function choose(name: string): Promise<void> {
@@ -171,6 +191,7 @@ async function choose(name: string): Promise<void> {
     size()
   }
   figure = next
+  await wear(name)
   send(true)
   status.textContent = `${name}：载入 ${Math.round(performance.now() - start)} 毫秒`
 }
@@ -228,10 +249,13 @@ function frame(now: number): void {
 
 async function main(): Promise<void> {
   makeDials()
-  const names = await (await fetch('/packages.json')).json() as string[]
+  const packages = await (await fetch('/packages.json')).json() as { name: string, head: boolean }[]
+  const names = packages.map(({ name }) => name)
+  for (const { name, head } of packages) heads.set(name, head)
   figureChoice.append(...names.map(name => new Option(name, name)))
   hand = await loadVnextHand('/hand/hand.json')
   figureChoice.addEventListener('change', () => void choose(figureChoice.value).catch(failed))
+  withHead.addEventListener('change', () => void wear(figureChoice.value).catch(failed))
   breathing.addEventListener('change', () => player?.setBreathing(breathing.checked))
   playing.addEventListener('change', () => playing.checked || send())
   document.querySelector<HTMLInputElement>('#clear')!.addEventListener('change', (event) => {

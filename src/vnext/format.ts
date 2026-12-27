@@ -159,6 +159,11 @@ export function isOnArm(role: VnextRole): boolean {
   return ON_ARM.has(role)
 }
 
+/** Whether a part is of the head, and gives way to a head of its own (face.ts). */
+export function isOfHead({ role, strand }: Pick<VnextPart, 'role' | 'strand'>): boolean {
+  return role === 'head' || role === 'backHair' || strand?.from === 'head'
+}
+
 /** Why a package could not be read: `field` names the place. */
 export class VnextPackageError extends Error {
   override readonly name = 'VnextPackageError'
@@ -169,6 +174,8 @@ export class VnextPackageError extends Error {
 
 /** No measurement in a package is larger, either way: what is would come out of the arithmetic as no number at all. */
 const LARGEST = 1e6
+/** Parts at most: a tag has 8 bits for them, of which 0 is nothing and 255 a painted head. */
+const MOST_PARTS = 254
 /** Vertices of a surface at most: an index has 16 bits. */
 const MOST_VERTICES = 65536
 /** Rings of a surface round an arm at most: a sleeve's are smoothed over one another. */
@@ -284,7 +291,7 @@ export function readVnextManifest(value: unknown): VnextManifest {
     if (image.width !== atlas.width || image.height !== atlas.height) throw new VnextPackageError(field, 'This figure package has its blood laid out otherwise than its atlas')
   }
   if (!Array.isArray(m.parts)) throw new VnextPackageError('parts', 'This figure package has no parts')
-  if (m.parts.length > 255) throw new VnextPackageError('parts', 'This figure package has more than 255 parts')
+  if (m.parts.length > MOST_PARTS) throw new VnextPackageError('parts', `This figure package has more than ${MOST_PARTS} parts`)
   const bytes = geometry.bytes as number
   m.parts.forEach((value, i) => {
     const field = `parts[${i}]`

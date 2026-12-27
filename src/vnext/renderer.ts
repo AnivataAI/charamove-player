@@ -1,10 +1,14 @@
 // The graphics card's half of a vNext frame: draws a FigureMotion's surfaces (shaders.ts tells how).
 
+import type { HeadPainter, HeadPicture, Region } from './face'
 import type { VnextPart, VnextPicture } from './format'
 import type { VnextFigure, VnextHand } from './load'
 import type { FigureMotion, PosedSurface } from './motion'
+import type { HeadRelief } from './relief'
 import { FigureError } from '../package/errors'
-import { finishFragment, handFragment, KIND, linesFragment, SURFACE_VERTEX, surfaceFragment, WHOLE_VERTEX } from './shaders'
+import { isOfHead } from './format'
+import { RELIEF_COLUMNS, RELIEF_ROWS } from './relief'
+import { finishFragment, handFragment, HEAD_VERTEX, headFragment, KIND, linesFragment, SURFACE_VERTEX, surfaceFragment, WHOLE_VERTEX } from './shaders'
 
 /** Where the canvas looks: the drawing's point at its middle (figure x, drawing y), and canvas pixels to a drawing unit. */
 export interface VnextView { x: number, y: number, scale: number }
@@ -25,11 +29,21 @@ interface Drawn {
   buffers: WebGLBuffer[]
   tag: [number, number]
 }
+interface Sheet { program: Program, vao: WebGLVertexArrayObject, depths: WebGLBuffer, buffers: WebGLBuffer[], count: number, textures: Record<HeadPicture, WebGLTexture> }
 interface Target { width: number, height: number, color: WebGLTexture, tags: WebGLTexture, lines: WebGLTexture, depth: WebGLRenderbuffer, frame: WebGLFramebuffer, lineFrame: WebGLFramebuffer }
+
+/** A painted head as it is to be drawn: where its pictures lie as the viewer sees them, and how deep. */
+export interface HeadSheet {
+  painter: HeadPainter
+  relief: HeadRelief
+  place: Readonly<Region>
+}
 
 export class VnextRenderer {
   private readonly surface: Program
   private readonly hand: Program
+  /** What a painted head is drawn with, once there is one. */
+  private sheet: Sheet | null = null
   private readonly lines: Program
   private readonly finish: Program
   private readonly textures: WebGLTexture[] = []
@@ -182,7 +196,7 @@ export class VnextRenderer {
   }
 
   /** Draws the surfaces as they are now, premultiplied, over nothing; `blood` is how much of it shows. */
-  draw(motion: FigureMotion, view: Readonly<VnextView>, blood: number, asked: number): void {
+  draw(motion: FigureMotion, view: Readonly<VnextView>, blood: number, asked: number, head: HeadSheet | null = null): void {
     const { gl } = this
     const { width, height } = gl.canvas
     if (width === 0 || height === 0 || gl.isContextLost()) return
@@ -210,6 +224,7 @@ export class VnextRenderer {
     this.useAtlas(this.blood ? blood : 0)
     let current: Program | null = null
     for (const drawn of this.drawn) {
+      if (head && isOfHead(drawn.part)) continue
       const program = drawn.part.role === 'hand' ? this.hand : this.surface
       if (program !== current) gl.useProgram(program.program)
       if (program !== current && program === this.hand) this.useHand()
@@ -223,6 +238,8 @@ export class VnextRenderer {
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, drawn.posed.light)
       gl.drawElements(gl.TRIANGLES, drawn.posed.triangles.length, gl.UNSIGNED_SHORT, 0)
     }
+
+    if (head) this.drawHead(head, [view.x - width / 2 / view.scale, view.y - height / 2 / view.scale, scale, scale], target)
 
     gl.disable(gl.DEPTH_TEST)
     gl.bindVertexArray(this.whole)
@@ -243,6 +260,97 @@ export class VnextRenderer {
     gl.uniform4i(this.finish.at.u_shade!, Math.round(-0.5 * reach), Math.round(-reach), Math.round(-reach), Math.round(-1.6 * reach))
     gl.drawArrays(gl.TRIANGLES, 0, 3)
     gl.bindVertexArray(null)
+  }
+
+  /** The sheet a painted head is drawn on: a grid with a vertex in the middle of each cell of its relief, stretched to its edges. */
+  private makeSheet(): Sheet {
+    const { gl } = this
+    const program = this.program(HEAD_VERTEX, headFragment)
+    const vao = gl.createVertexArray()
+    gl.bindVertexArray(vao)
+    const buffer = (kind: number, data: BufferSource | number, usage: number) => {
+      const made = gl.createBuffer()
+      gl.bindBuffer(kind, made)
+      gl.bufferData(kind, data as BufferSource, usage)
+      return made
+    }
+    const across = (i: number, count: number) => i === 0 ? 0 : i === count - 1 ? 1 : (i + 0.5) / count
+    const cells = RELIEF_COLUMNS * RELIEF_ROWS
+    const places = buffer(gl.ARRAY_BUFFER, Float32Array.from({ length: cells * 2 }, (_, i) => i % 2 === 0 ? across((i / 2) % RELIEF_COLUMNS, RELIEF_COLUMNS) : across(Math.floor(i / 2 / RELIEF_COLUMNS), RELIEF_ROWS)), gl.STATIC_DRAW)
+    gl.enableVertexAttribArray(0)
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
+    const depths = buffer(gl.ARRAY_BUFFER, cells * 8, gl.STREAM_DRAW)
+    gl.enableVertexAttribArray(1)
+    gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 0, 0)
+    const triangles: number[] = []
+    for (let row = 0; row < RELIEF_ROWS - 1; row++) {
+      for (let column = 0; column < RELIEF_COLUMNS - 1; column++) {
+        const a = row * RELIEF_COLUMNS + column
+        triangles.push(a, a + 1, a + RELIEF_COLUMNS, a + 1, a + RELIEF_COLUMNS + 1, a + RELIEF_COLUMNS)
+      }
+    }
+    const indices = buffer(gl.ELEMENT_ARRAY_BUFFER, Uint16Array.from(triangles), gl.STATIC_DRAW)
+    gl.bindVertexArray(null)
+    const texture = () => {
+      const made = gl.createTexture()
+      gl.bindTexture(gl.TEXTURE_2D, made)
+      this.sampling(gl.LINEAR)
+      return made
+    }
+    return { program, vao, depths, buffers: [places, depths, indices], count: triangles.length, textures: { back: texture(), front: texture(), whole: texture() } }
+  }
+
+  /** Lays the head's pictures over the figure where they are nearer: first what hangs behind it, then the rest. */
+  private drawHead({ painter, relief, place }: HeadSheet, view: [number, number, number, number], target: Target): void {
+    const { gl } = this
+    const sheet = this.sheet ??= this.makeSheet()
+    const has = { back: false, front: false, whole: false }
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+    painter.pictures((which, canvas) => {
+      gl.activeTexture(gl.TEXTURE0)
+      gl.bindTexture(gl.TEXTURE_2D, sheet.textures[which])
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, canvas)
+      has[which] = true
+    })
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+    const { program, at } = sheet.program
+    gl.useProgram(program)
+    gl.uniform4f(at.u_place!, place.x, place.y, place.w, place.h)
+    gl.uniform4f(at.u_view!, ...view)
+    gl.uniform2f(at.u_size!, target.width, target.height)
+    gl.bindVertexArray(sheet.vao)
+    gl.bindBuffer(gl.ARRAY_BUFFER, sheet.depths)
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, relief.depths)
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+    for (const half of ['back', 'front'] as const) {
+      if (!has[half]) continue
+      this.bind(0, sheet.textures[half], at.u_head!)
+      this.bind(1, sheet.textures[half === 'front' && has.whole ? 'whole' : half], at.u_whole!)
+      gl.uniform1f(at.u_back!, half === 'back' ? 1 : 0)
+      gl.uniform1i(at.u_tagging!, 0)
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.NONE])
+      gl.enable(gl.BLEND)
+      gl.depthMask(false)
+      gl.drawElements(gl.TRIANGLES, sheet.count, gl.UNSIGNED_SHORT, 0)
+      gl.uniform1i(at.u_tagging!, 1)
+      gl.drawBuffers([gl.NONE, gl.COLOR_ATTACHMENT1])
+      gl.disable(gl.BLEND)
+      gl.depthMask(true)
+      gl.drawElements(gl.TRIANGLES, sheet.count, gl.UNSIGNED_SHORT, 0)
+    }
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1])
+  }
+
+  /** Lets go of what a painted head was drawn with. */
+  dropHead(): void {
+    const { gl, sheet } = this
+    if (!sheet) return
+    gl.deleteProgram(sheet.program.program)
+    gl.deleteVertexArray(sheet.vao)
+    for (const buffer of sheet.buffers) gl.deleteBuffer(buffer)
+    for (const texture of Object.values(sheet.textures)) gl.deleteTexture(texture)
+    this.sheet = null
   }
 
   private bind(unit: number, texture: WebGLTexture, at: WebGLUniformLocation): void {
@@ -308,6 +416,7 @@ export class VnextRenderer {
   dispose(): void {
     const { gl } = this
     this.dropTarget()
+    this.dropHead()
     for (const { vao, buffers } of this.drawn) {
       gl.deleteVertexArray(vao)
       for (const buffer of buffers) gl.deleteBuffer(buffer)

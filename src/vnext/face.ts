@@ -1,0 +1,57 @@
+// What a head painted in layers is to the vNext player: the player asks it for its picture and puts it on the figure's
+// neck. head.ts makes one of a package of the player of src/index.ts; nothing here reads it, so that a page without
+// such heads does not carry that player.
+
+import type { Anime25DDriver } from '../motion/driver'
+
+/** The driver's values that belong to the figure below the neck, or that its pose gives. */
+type Bodily = 'headYaw' | 'headPitch' | 'headRoll' | 'bodyLean' | 'torsoFollow' | 'torsoTurn' | 'bodyLift' | 'bodyPitch' | 'bust' | 'bustY' | 'armY' | 'armPos'
+  | `armRaise${'L' | 'R'}` | `armSwing${'L' | 'R'}` | `hand${'Wave' | 'Point' | 'Chest' | 'Chin'}${'L' | 'R'}`
+  | 'breathing' | 'torsoBreath' | 'idleSway' | 'followPointer' | 'thinking' | 'singing' | 'talking'
+
+/** What a face does (docs/driver.json): lids, gaze, brows, mouth, stickers, and the hair's sway. */
+export type VnextFace = Omit<Anime25DDriver, Bodily>
+
+/** How the head is turned, against the picture's own plane, in radians: to the picture's right, face down, and leaning to its left. */
+export interface HeadTurn { yaw: number, nod: number, roll: number }
+
+/**
+ * The pictures of a head: what hangs behind the figure, all the rest, and both at once, which tells what the head shows
+ * where the rest is opaque: a face may be painted over with the hair behind it.
+ */
+export type HeadPicture = 'back' | 'front' | 'whole'
+
+/** A part of the drawing, in drawing pixels. */
+export interface Region { x: number, y: number, w: number, h: number }
+
+/** A head made ready for one player. */
+export interface HeadPainter {
+  /** Sets how many pixels a drawing pixel gets, about; the pictures are to be asked for again. */
+  resize: (scale: number) => void
+  /**
+   * Moves the head on by `seconds`. `face` is written as it is; without, the face eases to what setFace asked. `cut`
+   * lets the hair hang still.
+   */
+  update: (turn: HeadTurn, seconds: number, options: { cut?: boolean, face?: Partial<VnextFace> }) => void
+  setFace: (face: Partial<VnextFace>, immediate: boolean) => void
+  /**
+   * Draws its pictures as it stands and hands them over one by one, in whichever order comes cheapest; a canvas holds
+   * its picture only during the call. One with nothing behind the figure has its front alone. False, and none handed over, while its context is lost.
+   */
+  pictures: (take: (which: HeadPicture, canvas: HTMLCanvasElement) => void) => boolean
+  /** The point it turns about on the neck, in the drawing. */
+  pivot: readonly [number, number]
+  /** The part of the drawing its pictures cover. */
+  region: () => Region
+  /** The head as last drawn, as data restore() draws again; null before. */
+  state: () => unknown
+  /** False for the state of another head. */
+  restore: (state: unknown) => boolean
+  dispose: () => void
+}
+
+/** A head as loaded: any number of players may open it. */
+export interface VnextHead {
+  /** `again` is called when a lost context has come back and the pictures have to be asked for once more. */
+  open: (again: () => void) => Promise<HeadPainter>
+}

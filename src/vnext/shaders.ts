@@ -8,6 +8,9 @@ export const DEPTH_RANGE = 2048
 /** What a tag calls a surface: its material, with a loose end of a band told apart from a band. */
 export const KIND = { skin: 1, cloth: 2, band: 3, garment: 4, ornament: 5, head: 6, hand: 7, lock: 11, looseBand: 12 } as const
 
+/** The part a painted head goes by in a tag: one more than a figure's own may be. */
+export const HEAD_PART = 255
+
 const TAG = /* glsl */`
 // 8 bits of part, 4 of kind, 20 of depth in 256ths.
 uint packTag(int part, int kind, float depth) {
@@ -147,6 +150,42 @@ void main() {
 }
 `
 
+/** A painted head's picture on a sheet as deep as the head is; what it covers is told by depth alone. */
+export const HEAD_VERTEX = /* glsl */`#version 300 es
+precision highp float;
+layout(location = 0) in vec2 a_at;      // across and down the picture
+layout(location = 1) in vec2 a_depths;  // of the front picture, and of the back one
+uniform vec4 u_place;    // the picture's left, top, width and height as the viewer sees it
+uniform vec4 u_view;
+uniform vec2 u_size;
+uniform float u_back;    // 1 for the back picture
+out vec2 v_at;
+out float v_depth;
+void main() {
+  float z = mix(a_depths.x, a_depths.y, u_back);
+  gl_Position = vec4((u_place.xy + a_at * u_place.zw - u_view.xy) * u_view.zw / u_size * 2.0 - 1.0, -z / ${DEPTH_RANGE}.0, 1.0);
+  v_at = a_at;
+  v_depth = z;
+}
+`
+
+/** The head once for its colours, laid over what is there, and once for its tags, where it is more than half there. */
+const HEAD_BODY = /* glsl */`
+in vec2 v_at;
+in float v_depth;
+uniform sampler2D u_head;
+uniform sampler2D u_whole;   // the head with what hangs behind it: what is to be seen where this picture is opaque
+uniform bool u_tagging;
+layout(location = 0) out vec4 o_color;
+layout(location = 1) out uint o_tag;
+void main() {
+  vec4 color = textureLod(u_head, v_at, 0.0);
+  if (color.a < (u_tagging ? 0.5 : 0.5 / 255.0)) discard;
+  o_color = color.a > 0.998 ? textureLod(u_whole, v_at, 0.0) : color;
+  o_tag = packTag(${HEAD_PART}, ${KIND.head}, v_depth);
+}
+`
+
 /** A pass over every pixel, from the tags. */
 export const WHOLE_VERTEX = /* glsl */`#version 300 es
 void main() {
@@ -162,6 +201,7 @@ precision highp usampler2D;
 
 export const surfaceFragment = HEAD + TAG + PICTURES + SURFACE_BODY
 export const handFragment = HEAD + TAG + HAND_BODY
+export const headFragment = HEAD + TAG + HEAD_BODY
 
 /** Marks each sample in front of a neighbour far enough behind it: where a line is to go. */
 export const linesFragment = `${HEAD}${TAG}${/* glsl */`
@@ -247,13 +287,13 @@ void main() {
         continue;
       }
       uint here = texelFetch(u_tags, at, 0).r;
-      if (partOf(here) == 0) continue;
-      vec3 color = texelFetch(u_colors, at, 0).rgb;
+      // Colours are premultiplied; one of a head's soft edges may be over nothing.
+      vec4 color = texelFetch(u_colors, at, 0);
       int kind = kindOf(here);
-      if (kind <= ${KIND.band} || kind == ${KIND.looseBand}) {
-        color *= 1.0 - SHADE * (shadeFrom(at, u_shade.xy, here, kind) + shadeFrom(at, u_shade.zw, here, kind));
+      if (partOf(here) != 0 && (kind <= ${KIND.band} || kind == ${KIND.looseBand})) {
+        color.rgb *= 1.0 - SHADE * (shadeFrom(at, u_shade.xy, here, kind) + shadeFrom(at, u_shade.zw, here, kind));
       }
-      sum += vec4(color, 1.0);
+      sum += color;
     }
   }
   o_color = sum / float(u_samples * u_samples);

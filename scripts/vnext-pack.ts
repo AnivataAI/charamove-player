@@ -2,23 +2,32 @@
 //
 //   tsx scripts/vnext-pack.ts figure <scene dir> <out dir> [--webp QUALITY]
 //   tsx scripts/vnext-pack.ts hand <hand dir> <out dir> [--webp QUALITY]
+//   tsx scripts/vnext-pack.ts head <rig dir> <figure package> <out dir>
 //
 // <scene dir> holds the pipeline's scene.json and scene.bin; <hand dir> its hand.json, hand.v, hand.t, hand-front.png
 // and hand-back.png. Pictures are written as PNG, or as WebP with cwebp (which must be installed): a QUALITY of 100 is
-// lossless, less is not.
+// lossless, less is not. <rig dir> holds a package of the player of src/index.ts, manifest.json and atlas.png, made from
+// the same picture as the figure; its head is found in the figure's drawing (vnext-align.ts), and by how much the two
+// still differ is told.
 
+import type { Anime25DPlaybackDocument } from '../src/package/types'
 import type { VnextArm, VnextHandManifest, VnextManifest, VnextMaterial, VnextPart, VnextPicture, VnextRole, VnextSide } from '../src/vnext/format'
+import type { VnextHeadManifest } from '../src/vnext/head'
+import type { Pixels } from './vnext-align'
 import { Buffer } from 'node:buffer'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { deflateSync, inflateSync } from 'node:zlib'
+import { readAnime25DPlayback } from '../src/package/packageFormat'
 import { readVnextHandManifest, readVnextManifest, VNEXT_FORMAT, VNEXT_HAND_FORMAT, VNEXT_VERSION } from '../src/vnext/format'
 import { GeometryWriter } from '../src/vnext/geometry'
+import { layersBehind, readVnextHeadManifest, VNEXT_HEAD_FORMAT, VNEXT_HEAD_VERSION } from '../src/vnext/head'
+import { align, painted, paintedHead } from './vnext-align'
 
-const USAGE = 'usage: vnext-pack figure|hand <in dir> <out dir> [--webp QUALITY]'
+const USAGE = 'usage: vnext-pack figure|hand <in dir> <out dir> [--webp QUALITY]\n       vnext-pack head <rig dir> <figure package> <out dir>'
 
 /** The pipeline's scene.json, as far as it is read here. Offsets are bytes into scene.bin. */
 interface SceneImage { x: number, y: number, w: number, h: number, a: number, b: number }
@@ -72,8 +81,6 @@ const RING = 56
 /** The hand's pictures cover this much of the shared arm's space: left, bottom, width, height. */
 const SHEET = [-200, -1010, 400, 1370] as const
 const MATERIALS: Record<number, VnextMaterial> = { 1: 'skin', 2: 'cloth', 3: 'band', 4: 'garment', 5: 'ornament', 6: 'head', 7: 'hand', 11: 'lock' }
-
-interface Pixels { width: number, height: number, rgba: Uint8Array }
 
 /** An 8-bit PNG with alpha, or without, as straight RGBA. */
 export function readPng(path: string): Pixels {
@@ -430,6 +437,28 @@ function packHand(from: string, out: string, webp: number | null): void {
   writeFileSync(join(out, 'hand.json'), JSON.stringify(readVnextHandManifest(manifest)))
 }
 
+/** Heads that lie further apart than this from place to place, in drawing pixels, are not of one picture. */
+const FAR_APART = 2
+
+function packHead(rig: string, figure: string, out: string): void {
+  const file = JSON.parse(readFileSync(join(rig, 'manifest.json'), 'utf8')) as { anime25dPlayback?: Anime25DPlaybackDocument }
+  const document = file.anime25dPlayback ?? file as Anime25DPlaybackDocument
+  const playback = readAnime25DPlayback(document)
+  const { parts, atlas } = readVnextManifest(JSON.parse(readFileSync(join(figure, 'figure.json'), 'utf8')))
+  const picture = parts.find(p => p.role === 'head')?.picture
+  if (!picture) throw new Error('the figure has no head to put this one in place of')
+  if (!atlas.file.endsWith('.png')) throw new Error('the figure’s atlas is not a PNG: pack it without --webp to align a head to it')
+  const back = layersBehind(playback)
+  const { place, error } = align(paintedHead(playback, readPng(join(rig, 'atlas.png')), new Set(back)), painted(readPng(join(figure, atlas.file)), picture, picture.x, picture.y))
+  console.log(`scale ${place.scale.toFixed(5)}, x ${place.x.toFixed(2)}, y ${place.y.toFixed(2)}; apart by ${error.median.toFixed(2)} px in the middle of ${error.places} places, ${error.most.toFixed(2)} px at most in 19 of 20`)
+  if (error.median > FAR_APART) throw new Error('the two heads are not of the same picture')
+  mkdirSync(out, { recursive: true })
+  const manifest: VnextHeadManifest = { format: VNEXT_HEAD_FORMAT, version: VNEXT_HEAD_VERSION, playback: 'playback.json', atlas: 'atlas.png', place, back }
+  writeFileSync(join(out, 'head.json'), JSON.stringify(readVnextHeadManifest(manifest)))
+  writeFileSync(join(out, 'playback.json'), JSON.stringify(document))
+  copyFileSync(join(rig, 'atlas.png'), join(out, 'atlas.png'))
+}
+
 /** Where a vertex of the hand is on its two pictures, and how far it faces the viewer. Round the sides the picture is spread out as the skin goes round. */
 function paintedAt(v: Float32Array, o: number, radii: number[][]): [number, number, number] {
   const [nx, ny, nz] = [v[o + 3]!, v[o + 4]!, v[o + 5]!]
@@ -471,6 +500,11 @@ function main(): void {
   const at = argv.indexOf('--webp')
   const webp = at < 0 ? null : Number(argv[at + 1])
   const [what, from, to, ...rest] = at < 0 ? argv : argv.toSpliced(at, 2)
+  if (what === 'head' && from && to && rest.length === 1 && webp === null) {
+    const made = resolve(rest[0]!)
+    if (existsSync(made)) throw new Error(`${made} already exists`)
+    return packHead(resolve(from), resolve(to), made)
+  }
   if ((what !== 'figure' && what !== 'hand') || !from || !to || rest.length > 0 || (webp !== null && !(webp >= 0 && webp <= 100))) throw new Error(USAGE)
   const out = resolve(to)
   if (existsSync(out)) throw new Error(`${out} already exists`)

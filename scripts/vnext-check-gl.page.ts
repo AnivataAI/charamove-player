@@ -1,8 +1,10 @@
 // The page's side of scripts/vnext-check-gl.ts, bundled into the page as `VnextGl`: draws the made-up figure of
 // src/vnext/figure.test-support.ts with a vNext player on a real WebGL2, and tells how its frames differ.
 
+import type { Anime25DPlaybackDocument } from '../src/package/types'
 import type { VnextFigure, VnextHand, VnextPosePatch } from '../src/vnext/index'
 import { BROAD, madeFigure, madeHand, madePicture, SLIGHT } from '../src/vnext/figure.test-support'
+import { layersBehind, makeVnextHead, VNEXT_HEAD_FORMAT, VNEXT_HEAD_VERSION } from '../src/vnext/head'
 import { patchPose, standingPose, VNEXT_HAND_SHAPES, VnextPlayer } from '../src/vnext/index'
 import { atlasBitmap, bloodBitmap, readHandMesh, readSurfaces } from '../src/vnext/load'
 
@@ -41,6 +43,8 @@ function counting(gl: WebGL2RenderingContext): () => string[] {
   for (const kind of KINDS) {
     const live = new Set<unknown>()
     left.set(kind, live)
+    // With the context goes all that was made in it.
+    gl.canvas.addEventListener('webglcontextlost', () => live.clear())
     const [make, drop] = [`create${kind}`, `delete${kind}`] as const
     const own = gl as unknown as Record<string, (...args: unknown[]) => unknown>
     const [made, dropped] = [own[make]!.bind(gl), own[drop]!.bind(gl)]
@@ -105,10 +109,136 @@ function wrongTurns(slight: VnextFigure, broad: VnextFigure, hand: VnextHand): s
   return failures
 }
 
-export async function run(): Promise<VnextGlReport> {
+const HAND_UP = { elbow: [0.55, 0.75, -0.35] as [number, number, number], forearm: [28, 0, -3] as [number, number, number], twist: 0, fingers: VNEXT_HAND_SHAPES.open.map(f => [...f]) }
+
+/** A painted head on one figure and then another: put on, moved, stored, covered, drawn again after each context was lost, and taken off. */
+async function paintedHead(figures: VnextFigure[], hand: VnextHand, document_: Anime25DPlaybackDocument, atlas: string, counts: Record<string, number>): Promise<string[]> {
+  const failures: string[] = []
+  const players = new Set<unknown>()
+  const contexts: { gl: WebGL2RenderingContext, canvas: HTMLCanvasElement, left: () => string[] }[] = []
+  // The head makes its canvas for itself.
+  const make = document.createElement.bind(document)
+  document.createElement = ((name: string) => {
+    const made = make(name)
+    if (made instanceof HTMLCanvasElement) {
+      const get = made.getContext.bind(made) as (...args: unknown[]) => unknown
+      made.getContext = ((...args: unknown[]) => {
+        const gl = get(...args)
+        if (gl instanceof WebGL2RenderingContext && !contexts.some(c => c.gl === gl)) contexts.push({ gl, canvas: made, left: counting(gl) })
+        return gl
+      }) as typeof made.getContext
+    }
+    return made
+  }) as typeof document.createElement
+  try {
+    for (const [i, figure] of figures.entries()) {
+      const { height, offsetX, center: [middle] } = figure.manifest.drawing
+      const { chin } = figure.manifest.landmarks
+      const playback = document_ as unknown as { anchors: { face: { cx: number, y1: number } }, layers: Parameters<typeof layersBehind>[0]['layers'] }
+      const { cx, y1 } = playback.anchors.face
+      const scale = height / 1100
+      const place = { scale, x: middle - offsetX - cx * scale, y: chin - y1 * scale }
+      const head = makeVnextHead({ format: VNEXT_HEAD_FORMAT, version: VNEXT_HEAD_VERSION, playback: 'playback.json', atlas: 'atlas.png', place, back: layersBehind(playback) }, document_, atlas)
+      const canvas = document.createElement('canvas')
+      const player = new VnextPlayer(canvas, figure, hand)
+      const own = contexts.at(-1)!
+      players.add(own.gl)
+      player.setBreathing(false)
+      player.resize(WIDTH, HEIGHT, 1)
+      const read = (name: string): Uint8Array => {
+        const pixels = new Uint8Array(WIDTH * HEIGHT * 4)
+        own.gl.readPixels(0, 0, WIDTH, HEIGHT, own.gl.RGBA, own.gl.UNSIGNED_BYTE, pixels)
+        for (const { gl } of contexts) {
+          const error = gl.isContextLost() ? 0 : gl.getError()
+          if (error !== 0) failures.push(`${name}: a context reports ${error}`)
+        }
+        let over = 0
+        for (let k = 0; k < pixels.length; k += 4) over += Number(Math.max(pixels[k]!, pixels[k + 1]!, pixels[k + 2]!) > pixels[k + 3]! + 1)
+        if (over > 0) failures.push(`${name}: ${over} pixels brighter than premultiplied colours can be`)
+        return pixels
+      }
+      const draw = (name: string, patch: VnextPosePatch, face: object = {}): Uint8Array => {
+        player.drawPose(patchPose(standingPose(), patch), 1 / 24, { cut: true, face: { autoBlink: false, hairWind: false, ...face } })
+        return read(name)
+      }
+      const differ = (what: string, a: Uint8Array, b: Uint8Array, least: number, most: number) => {
+        let count = 0
+        for (let k = 0; k < a.length; k += 4) count += Number([0, 1, 2, 3].some(c => Math.abs(a[k + c]! - b[k + c]!) > 2))
+        const name = `figure ${i + 1}: ${what}`
+        counts[name] = count
+        if (count < least || count > most) failures.push(`${name}: ${count} pixels changed`)
+      }
+      const bare = draw('bare', {})
+      const before = own.left().join()
+      await player.setHead(head)
+      const painted = contexts.at(-1)!
+      const stand = draw('a painted head', {})
+      differ('a painted head put on', bare, stand, 3000, Infinity)
+      differ('its lids shut', stand, draw('lids', {}, { lidL: 0, lidR: 0 }), 60, 3000)
+      differ('its mouth open', stand, draw('mouth', {}, { jaw: 1 }), 15, 1500)
+      const turned = draw('turned', { yaw: 12, side: 6, forward: 8, head: { yaw: 8 } }, { jaw: 0.5 })
+      const stored = structuredClone(player.getPose()!)
+      differ('it turned', stand, turned, 3000, Infinity)
+      const covered = { ...HAND_UP, elbow: [0.9, -0.5, -0.3] as [number, number, number], forearm: [20, 0, -75] as [number, number, number] }
+      const reached = draw('a hand before it', { left: covered })
+      if (!player.renderPose(stored)) failures.push('a stored frame of a painted head is refused')
+      differ('a stored frame of it again', turned, read('stored'), 0, 0)
+      if (player.renderPose({ ...stored, head: { ...stored.head as object, figure: 'another' } })) failures.push('a stored frame of another head is drawn')
+      differ('after a frame that was refused', turned, read('refused'), 0, 0)
+
+      for (const [what, lost] of [['the player’s', own], ['the head’s', painted]] as const) {
+        const lose = lost.gl.getExtension('WEBGL_lose_context')
+        if (!lose) continue
+        const event = (name: string) => new Promise(resolve => lost.canvas.addEventListener(name, resolve, { once: true }))
+        const gone = event('webglcontextlost')
+        lose.loseContext()
+        await gone
+        player.drawPose(standingPose(), 1 / 24)
+        const back = event('webglcontextrestored')
+        setTimeout(() => lose.restoreContext(), 0)
+        await back
+        // The head reads its atlas once more.
+        for (let tries = 0; tries < 100 && !player.getPose()!.head; tries++) await new Promise(resolve => setTimeout(resolve, 20))
+        differ(`after ${what} context came back`, stand, draw('restored', {}), 0, 0)
+      }
+
+      await player.setHead(null)
+      differ('the head taken off', bare, draw('taken off', {}), 0, 0)
+      const uncovered = draw('the hand without it', { left: covered })
+      // The hand itself is the same with the head behind it.
+      let hidden = 0
+      let whole = 0
+      const none = draw('no hand', {})
+      for (let k = 0; k < bare.length; k += 4) {
+        if ([0, 1, 2].every(c => Math.abs(uncovered[k + c]! - none[k + c]!) <= 40)) continue
+        whole++
+        hidden += Number([0, 1, 2].some(c => Math.abs(uncovered[k + c]! - reached[k + c]!) > 40))
+      }
+      counts[`figure ${i + 1}: of a raised arm, before a head`] = whole
+      if (whole < 500 || hidden > whole * 0.12) failures.push(`figure ${i + 1}: ${hidden} of a raised arm's ${whole} pixels are behind the head`)
+      if (own.left().join() !== before) failures.push(`a head taken off leaves ${own.left().join(', ')}, not ${before}`)
+
+      // Asked for twice at once, and let go of before it is there.
+      await Promise.all([player.setHead(head), player.setHead(head)])
+      const late = player.setHead(head)
+      player.dispose()
+      await late
+      if (own.left().length > 0) failures.push(`a player with a head let go leaves ${own.left().join(', ')}`)
+      const live = contexts.filter(({ gl }) => !players.has(gl) && !gl.isContextLost()).length
+      if (live > 0) failures.push(`${live} contexts of heads let go are not given back`)
+    }
+  }
+  finally {
+    document.createElement = make
+  }
+  return failures
+}
+
+export async function run(playback: Anime25DPlaybackDocument, playbackAtlas: string): Promise<VnextGlReport> {
   const [slight, broad, clear, hand] = await Promise.all([figureOf(SLIGHT), figureOf(BROAD), figureOf(SLIGHT, true), handOf()])
   const failures = wrongTurns(slight, broad, hand)
   const counts: Record<string, number> = {}
+  failures.push(...await paintedHead([slight, broad], hand, playback, playbackAtlas, counts))
   let renderer = ''
   const canvas = document.createElement('canvas')
   for (const samples of [1, 2, 3, 4]) {
@@ -154,8 +284,7 @@ export async function run(): Promise<VnextGlReport> {
     const stand = draw('standing', {})
     const stored = player.getPose()!
     changed('blood shown', stand, draw('with blood', { blood: 1 }), true)
-    const raised = { elbow: [0.55, 0.75, -0.35] as [number, number, number], forearm: [28, 0, -3] as [number, number, number], twist: 0, fingers: VNEXT_HAND_SHAPES.open.map(f => [...f]) }
-    changed('an arm raised', stand, draw('raised', { left: raised }), true)
+    changed('an arm raised', stand, draw('raised', { left: HAND_UP }), true)
     changed('a turn', stand, draw('turned', { yaw: 18, head: { yaw: 12 } }), true)
     if (!player.renderPose(stored)) failures.push('a stored frame is refused')
     changed('a stored frame again', stand, read('stored'), false)

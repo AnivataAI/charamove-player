@@ -8,8 +8,11 @@ import process from 'node:process'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { deflateSync } from 'node:zlib'
+import { madeFigure } from '../src/vnext/figure.test-support'
 import { readVnextHandManifest, readVnextManifest } from '../src/vnext/format'
+import { headLayers, layersBehind, readVnextHeadManifest } from '../src/vnext/head'
 import { readHandMesh, readSurfaces } from '../src/vnext/load'
+import { paintedHead } from './vnext-align'
 import { readPng } from './vnext-pack'
 
 const SCRIPT = fileURLToPath(new URL('vnext-pack.ts', import.meta.url))
@@ -80,7 +83,7 @@ function writeScene(dir: string): void {
 }
 
 /** An 8-bit RGBA PNG, its checksums left out. */
-function png(width: number, height: number, value: number): Buffer {
+function png(width: number, height: number, value: number | Uint8Array): Buffer {
   const chunk = (type: string, data: Uint8Array) => {
     const out = Buffer.alloc(data.length + 12)
     out.writeUInt32BE(data.length, 0)
@@ -92,8 +95,11 @@ function png(width: number, height: number, value: number): Buffer {
   header.writeUInt32BE(width, 0)
   header.writeUInt32BE(height, 4)
   header.set([8, 6], 8)
-  const rows = Buffer.alloc((width * 4 + 1) * height, value)
-  for (let y = 0; y < height; y++) rows[y * (width * 4 + 1)] = 0
+  const rows = Buffer.alloc((width * 4 + 1) * height, typeof value === 'number' ? value : 0)
+  for (let y = 0; y < height; y++) {
+    rows[y * (width * 4 + 1)] = 0
+    if (typeof value !== 'number') rows.set(value.subarray(y * width * 4, (y + 1) * width * 4), y * (width * 4 + 1) + 1)
+  }
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4E, 0x47, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', new Uint8Array(0))])
 }
 
@@ -146,6 +152,44 @@ test('a scene of the pipeline becomes a package the player reads', (t) => {
   const again = pack('figure', join(dir, 'scene'), out)
   assert.notEqual(again.status, 0)
   assert.match(again.stderr, /already exists/)
+})
+
+test('a head is put where it lies in the figure’s drawing, and one of another picture is refused', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'vnext-pack-'))
+  t.after(() => rmSync(dir, { recursive: true }))
+  const rig = fileURLToPath(new URL('../src/fixtures/test-figure', import.meta.url))
+  const { anime25dPlayback: playback } = JSON.parse(readFileSync(join(rig, 'manifest.json'), 'utf8'))
+  const head = paintedHead(playback, readPng(join(rig, 'atlas.png')), new Set(layersBehind(playback)))
+  const { manifest } = madeFigure()
+  const { width, height } = manifest.atlas
+  const figure = (name: string, across: number) => {
+    // The head laid into the figure's picture, mirrored for another one's.
+    const rgba = new Uint8Array(width * height * 4)
+    for (let i = 0; i < head.width * head.height; i++) {
+      const column = across > 0 ? i % head.width : Math.floor((head.width - 1 - i % head.width) / 2)
+      const at = ((Math.floor(i / head.width) + 60) * width + column + 400) * 4
+      const alpha = head.texels[i * 4 + 3]!
+      for (let c = 0; c < 3; c++) rgba[at + c] = Math.round(alpha ? head.texels[i * 4 + c]! / alpha * 255 : 0)
+      rgba[at + 3] = Math.round(alpha * 255)
+    }
+    mkdirSync(join(dir, name))
+    writeFileSync(join(dir, name, 'figure.json'), JSON.stringify({ ...manifest, atlas: { ...manifest.atlas, file: 'atlas.png' } }))
+    writeFileSync(join(dir, name, 'atlas.png'), png(width, height, rgba))
+    return join(dir, name)
+  }
+  const out = join(dir, 'out')
+  const run = pack('head', rig, figure('own', 1), out)
+  assert.equal(run.status, 0, run.stderr)
+  const made = readVnextHeadManifest(JSON.parse(readFileSync(join(out, 'head.json'), 'utf8')))
+  assert.deepEqual(made.back, ['back-hair'])
+  // A texel's middle is at a whole number of the drawing, and half way on of the other player's canvas.
+  assert.ok(Math.abs(made.place.scale - 1) < 1e-3, String(made.place.scale))
+  assert.ok(Math.abs(made.place.x + 150 * made.place.scale - (550 - head.x)) < 0.15, String(made.place.x))
+  assert.ok(Math.abs(made.place.y + 135 * made.place.scale - (195 - head.y)) < 0.15, String(made.place.y))
+  assert.equal(headLayers(JSON.parse(readFileSync(join(out, 'playback.json'), 'utf8'))).length, headLayers(playback).length)
+  assert.deepEqual(readFileSync(join(out, 'atlas.png')), readFileSync(join(rig, 'atlas.png')))
+
+  assert.match(pack('head', rig, figure('another', -1), join(dir, 'none')).stderr, /not of the same picture/)
 })
 
 test('the pipeline’s hand is cut off above the wrist and its vertices numbered anew', (t) => {

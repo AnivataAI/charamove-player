@@ -1,13 +1,16 @@
 // A vNext figure on a canvas. Used as FigurePlayer is: the page loads, sizes, sets values and calls tick().
 
+import type { HeadPainter, HeadTurn, VnextFace, VnextHead } from './face'
 import type { VnextFigure, VnextHand } from './load'
 import type { LooseState } from './motion'
 import type { VnextPose, VnextPosePatch } from './pose'
-import type { VnextView } from './renderer'
+import type { HeadSheet, VnextView } from './renderer'
 import { FigureError } from '../package/errors'
 import { checkHandFits } from './load'
 import { FigureMotion } from './motion'
+import { headPlace, headTurnOn } from './neck'
 import { checkPose, easeVnextPose, patchPose, standingPose } from './pose'
+import { HeadRelief } from './relief'
 import { VnextRenderer } from './renderer'
 import { STEP } from './strand'
 
@@ -17,6 +20,10 @@ const BREATH = 3.4
 const EASE_HALF = 0.09
 /** The longest gap between frames that is caught up on. */
 const LONGEST_GAP = 0.25
+/** A painted head's pictures come in sizes this many to a doubling, so that a view closing in does not make them anew each frame. */
+const HEAD_SIZES = 4
+/** Samples a pixel each way that a painted head is drawn at, at most. */
+const HEAD_SAMPLES = 2
 
 /** The time gone by as the player takes it: none for what is no number or runs backwards, and never a long gap. */
 function secondsOf(delta: number): number {
@@ -29,6 +36,8 @@ export interface VnextFrame {
   pose: VnextPose
   /** Where what hangs loose had got to. */
   loose: LooseState
+  /** The painted head as it stood, for one like it; absent without one. */
+  head?: unknown
 }
 
 export interface VnextPlayerOptions {
@@ -57,6 +66,9 @@ export class VnextPlayer {
   private view: VnextView | null = null
   private pixelRatio = 1
   private disposed = false
+  private head: { painter: HeadPainter, relief: HeadRelief | null, size: number } | null = null
+  /** Counts the heads asked for, so that only the last one is put on. */
+  private headsAsked = 0
 
   /** Throws a FigureError without WebGL2, a VnextPackageError for a figure made for another hand. */
   constructor(private readonly canvas: HTMLCanvasElement | OffscreenCanvas, figure: VnextFigure, private readonly hand: VnextHand, options: VnextPlayerOptions = {}) {
@@ -94,6 +106,38 @@ export class VnextPlayer {
     return structuredClone(this.target)
   }
 
+  /**
+   * Puts a painted head (head.ts) on the figure in place of its own head and hair, or with null takes it off again. The
+   * pose turns it; setFace() moves its face. Resolves once it is on; the head asked for last wins.
+   */
+  async setHead(head: VnextHead | null): Promise<void> {
+    const asked = ++this.headsAsked
+    const painter = head && await head.open(() => this.paint())
+    if (this.disposed || asked !== this.headsAsked) return painter?.dispose()
+    this.dropHead()
+    if (painter) this.head = { painter, relief: null, size: 0 }
+    this.motion.raiseNeck(!!painter)
+    if (!this.drawn) return
+    this.motion.restore(this.drawn.pose, this.drawn.loose)
+    painter?.update(this.headTurn(this.drawn.pose), 0, { cut: true })
+    this.paint()
+  }
+
+  /** Asks for some of the painted head's values; they ease there, or are there at once with `immediate`. Nothing without one. */
+  setFace(face: Partial<VnextFace>, options: { immediate?: boolean } = {}): void {
+    this.head?.painter.setFace(face, options.immediate === true)
+  }
+
+  private dropHead(): void {
+    this.head?.painter.dispose()
+    this.head = null
+    this.renderer?.dropHead()
+  }
+
+  private headTurn(pose: Readonly<VnextPose>): HeadTurn {
+    return headTurnOn(this.motion.trunk, pose, this.head!.painter.pivot[1])
+  }
+
   /** Whether the figure breathes by itself (as at first); off, `breath` is what set() asks. */
   setBreathing(on: boolean): void {
     this.breathing = on
@@ -116,12 +160,17 @@ export class VnextPlayer {
     this.paint()
   }
 
-  /** Another figure in this one's place, in the same pose and drawn at once; this one stays if the other cannot be drawn. */
+  /**
+   * Another figure in this one's place, in the same pose and drawn at once; this one stays if the other cannot be drawn.
+   * A painted head is one figure's: it goes, and the new figure is given its own by setHead().
+   */
   replaceFigure(figure: VnextFigure): void {
     if (this.disposed) return
     checkHandFits(figure.surfaces, this.hand)
     const motion = new FigureMotion(figure.manifest, figure.surfaces, this.hand)
     const renderer = this.gl.isContextLost() ? null : new VnextRenderer(this.gl, figure, this.hand, motion)
+    this.headsAsked++
+    this.dropHead()
     this.renderer?.dispose()
     this.figure = figure
     this.motion = motion
@@ -143,9 +192,10 @@ export class VnextPlayer {
 
   /**
    * Draws the figure in `pose` exactly, `deltaSeconds` after the last frame: for a film whose every frame the host
-   * writes. What hangs loose goes on from where it was; with `cut` it hangs still, as after a change of shot.
+   * writes. What hangs loose goes on from where it was; with `cut` it hangs still, as after a change of shot. `face`
+   * is drawn exactly too, on a painted head; without it the face eases to what setFace() asked.
    */
-  drawPose(pose: Readonly<VnextPose>, deltaSeconds: number, options: { cut?: boolean } = {}): void {
+  drawPose(pose: Readonly<VnextPose>, deltaSeconds: number, options: { cut?: boolean, face?: Partial<VnextFace> } = {}): void {
     if (this.disposed) return
     checkPose(pose)
     if (options.cut) {
@@ -153,38 +203,63 @@ export class VnextPlayer {
       this.left = 0
     }
     this.current = structuredClone(pose)
-    this.go(this.current, secondsOf(deltaSeconds))
+    this.go(this.current, secondsOf(deltaSeconds), options)
   }
 
-  private go(pose: VnextPose, seconds: number): void {
+  private go(pose: VnextPose, seconds: number, options: { cut?: boolean, face?: Partial<VnextFace> } = {}): void {
     // A hair over, so that a frame of six steps does not come out as five and the rest.
     this.left += seconds
     const steps = Math.floor(this.left / STEP + 1e-6)
     this.left = Math.max(0, this.left - steps * STEP)
     this.motion.update(pose, steps)
+    this.head?.painter.update(this.headTurn(pose), seconds, options)
     this.drawn = { version: 1, pose: structuredClone(pose), loose: this.motion.looseState() }
     this.paint()
   }
 
   /** The frame drawn last, as data; null until one is drawn. */
   getPose(): VnextFrame | null {
-    return structuredClone(this.drawn)
+    if (!this.drawn) return null
+    const head = this.head?.painter.state()
+    return structuredClone(head ? { ...this.drawn, head } : this.drawn)
   }
 
-  /** Draws a stored frame again; false for one of a figure with other loose parts, or broken. The next tick goes on from there. */
+  /**
+   * Draws a stored frame again; false for one of a figure with other loose parts, or of another painted head, or broken.
+   * The next tick goes on from there. One stored without a painted head is drawn with the head turned as it says.
+   */
   renderPose(frame: Readonly<VnextFrame>): boolean {
     if (this.disposed || frame.version !== 1 || !this.motion.fits(frame.loose)) return false
     checkPose(frame.pose)
+    if (this.head && frame.head !== undefined && !this.head.painter.restore(frame.head)) return false
     this.current = structuredClone(frame.pose)
     this.motion.restore(this.current, frame.loose)
-    this.drawn = structuredClone(frame) as VnextFrame
+    if (this.head && frame.head === undefined) this.head.painter.update(this.headTurn(this.current), 0, { cut: true })
+    this.drawn = structuredClone({ version: 1, pose: frame.pose, loose: frame.loose })
     this.paint()
     return true
   }
 
   private paint(): void {
     if (!this.renderer || !this.drawn) return
-    this.renderer.draw(this.motion, this.viewNow(), this.drawn.pose.blood, this.samples)
+    const view = this.viewNow()
+    this.renderer.draw(this.motion, view, this.drawn.pose.blood, this.samples, this.headSheet(view))
+  }
+
+  /** The painted head where the figure as posed holds it. */
+  private headSheet(view: Readonly<VnextView>): HeadSheet | null {
+    const { head, figure: { manifest, surfaces }, motion: { trunk } } = this
+    if (!head || view.scale <= 0) return null
+    const { painter } = head
+    const size = 2 ** (Math.ceil(Math.log2(view.scale * Math.min(HEAD_SAMPLES, this.samples)) * HEAD_SIZES) / HEAD_SIZES)
+    if (size !== head.size) {
+      head.size = size
+      painter.resize(size)
+      head.relief = null
+    }
+    const relief = head.relief ??= new HeadRelief(manifest, surfaces, painter.region())
+    relief.carry(trunk)
+    return { painter, relief, place: headPlace(trunk, manifest.drawing, painter, relief.region) }
   }
 
   private viewNow(): VnextView {
@@ -198,6 +273,7 @@ export class VnextPlayer {
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
+    this.dropHead()
     this.canvas.removeEventListener('webglcontextlost', this.lost)
     this.canvas.removeEventListener('webglcontextrestored', this.restored)
     this.renderer?.dispose()

@@ -1,7 +1,9 @@
 // The vNext player: a figure of layered surfaces on a shared skeleton with a modelled hand (docs/vnext-format.md).
-// It stands beside the player of src/index.ts and shares nothing with it but its errors. In development: names and
+// It stands beside the player of src/index.ts and shares with it its errors and, for a figure given one, its painted head
+// (head.ts, which a page imports for itself: only then does it carry that player too). In development: names and
 // shapes here change without notice.
 
+export type { HeadPainter, VnextFace, VnextHead } from './face'
 export type { VnextArm, VnextHandManifest, VnextManifest, VnextPart } from './format'
 export { readVnextHandManifest, readVnextManifest, VNEXT_FORMAT, VNEXT_HAND_FORMAT, VNEXT_VERSION, VnextPackageError } from './format'
 export type { VnextFigure, VnextHand } from './load'
