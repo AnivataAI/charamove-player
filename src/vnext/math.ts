@@ -101,9 +101,10 @@ export function turnBetween(from: Frame, to: Frame): { axis: Vec3, angle: number
   return { axis: l > 1e-6 ? [w[0] / l, w[1] / l, w[2] / l] : [0, 0, 1], angle: angle < 1e-5 ? 0 : angle }
 }
 
-/** `y` on the line through (`xs`, `ys`) at `x`, carried on past both ends. */
+/** `y` on the line through (`xs`, `ys`) at `x`, carried on past both ends; `xs` rise, and where two are the same the first holds. */
 export function onLine(xs: readonly number[], ys: readonly number[], x: number): number {
   let i = 1
   while (i < xs.length - 1 && x > xs[i]!) i++
-  return ys[i - 1]! + (ys[i]! - ys[i - 1]!) * (x - xs[i - 1]!) / (xs[i]! - xs[i - 1]!)
+  const span = xs[i]! - xs[i - 1]!
+  return span > 0 ? ys[i - 1]! + (ys[i]! - ys[i - 1]!) * (x - xs[i - 1]!) / span : ys[i - 1]!
 }

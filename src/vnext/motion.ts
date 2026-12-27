@@ -192,11 +192,11 @@ export class FigureMotion {
     }
   }
 
-  /** Whether `loose` is of a figure with the same strands and charms. */
+  /** Whether `loose` is of a figure with the same strands and charms, and all of it numbers. */
   fits(loose: LooseState): boolean {
     const strands = this.moving.flatMap(m => m.strand ? [m.strand] : [])
-    return loose.strands.length === strands.length && loose.strands.every((points, i) => points.length === strands[i]!.count * 3)
-      && loose.charms.length === this.moving.filter(m => m.charm).length
+    return loose.strands.length === strands.length && loose.strands.every((points, i) => points.length === strands[i]!.count * 3 && points.every(Number.isFinite))
+      && loose.charms.length === this.moving.filter(m => m.charm).length && loose.charms.every(charm => charm.length === 2 && charm.every(Number.isFinite))
   }
 
   private shade(): void {

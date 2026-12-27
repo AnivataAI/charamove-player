@@ -1,5 +1,5 @@
 // Draws a made-up vNext figure on a real WebGL2 (Chromium, Firefox or WebKit) and fails when a program does not build,
-// the context reports an error, a frame comes out empty or not premultiplied, a raised arm, a turn or blood changes
+// the context reports an error, objects are left on the card, a frame comes out empty or not premultiplied, a raised arm, a turn or blood changes
 // nothing, or a stored frame, or the one before the context was lost, is not drawn again as it was.
 //
 //   tsx scripts/vnext-check-gl.ts [--software] [--engine chromium|firefox|webkit]

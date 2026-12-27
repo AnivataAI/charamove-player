@@ -13,7 +13,8 @@ const LEVELS = [0, 364, 420, 550, 780, 1008, 1536]
 /** Heights the trunk's motion is worked out at, so many drawing pixels apart; between two it is read on the line. */
 const TABLE_FROM = -200
 const TABLE_STEP = 4
-const TABLE_ROWS = 526
+/** How far below the drawing the table goes on. */
+const TABLE_BELOW = 400
 /** Twelve numbers of the turn, then two of the breath: how much of it reaches here, and how far that lifts. */
 const TABLE_WIDTH = 14
 
@@ -25,7 +26,8 @@ export class TrunkMotion {
   private readonly heights: number[]
   private readonly hip: number
   private readonly chin: number
-  private readonly table = new Float64Array(TABLE_ROWS * TABLE_WIDTH)
+  private readonly rows: number
+  private readonly table: Float64Array
   /** The table read at one height: whole rows of a mesh lie at the same. */
   private readonly here = new Float64Array(TABLE_WIDTH)
   private hereAt = Number.NaN
@@ -38,6 +40,8 @@ export class TrunkMotion {
     this.middle = manifest.drawing.center[0]
     this.hip = -(waist + 7)
     this.chin = chin
+    this.rows = Math.ceil((manifest.drawing.height + TABLE_BELOW - TABLE_FROM) / TABLE_STEP) + 1
+    this.table = new Float64Array(this.rows * TABLE_WIDTH)
   }
 
   /** A height of this drawing as a height of the figure the numbers were set on. */
@@ -76,7 +80,7 @@ export class TrunkMotion {
   setPose(pose: Readonly<VnextPose>): void {
     this.pose = pose
     this.hereAt = Number.NaN
-    for (let row = 0, o = 0; row < TABLE_ROWS; row++, o += TABLE_WIDTH) {
+    for (let row = 0, o = 0; row < this.rows; row++, o += TABLE_WIDTH) {
       const { turn, breath, lift } = this.at(this.level(TABLE_FROM + row * TABLE_STEP))
       this.table.set(turn, o)
       this.table[o + 12] = breath
@@ -93,7 +97,7 @@ export class TrunkMotion {
   private read(drawingY: number): void {
     this.hereAt = drawingY
     const { table, here } = this
-    const y = Math.min(TABLE_ROWS - 1 - 1e-6, Math.max(0, (drawingY - TABLE_FROM) / TABLE_STEP))
+    const y = Math.min(this.rows - 1 - 1e-6, Math.max(0, (drawingY - TABLE_FROM) / TABLE_STEP))
     const row = Math.floor(y)
     const a = row * TABLE_WIDTH
     for (let i = 0; i < TABLE_WIDTH; i++) here[i] = table[a + i]! + (table[a + TABLE_WIDTH + i]! - table[a + i]!) * (y - row)

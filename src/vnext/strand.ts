@@ -77,6 +77,8 @@ export class StrandMotion {
     }
     for (let s = 1; s <= steps; s++) this.step(s / steps, wind)
     if (steps > 0) this.before.set(this.goal)
+    // A frame too short for a step still takes along what is held.
+    else this.points.set(this.goal.subarray(0, this.feel.pinned * 3))
   }
 
   private hold(anchor: Anchor): void {

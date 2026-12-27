@@ -13,6 +13,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
+import { fileURLToPath } from 'node:url'
 import { deflateSync, inflateSync } from 'node:zlib'
 import { readVnextHandManifest, readVnextManifest, VNEXT_FORMAT, VNEXT_HAND_FORMAT, VNEXT_VERSION } from '../src/vnext/format'
 import { GeometryWriter } from '../src/vnext/geometry'
@@ -75,7 +76,7 @@ const MATERIALS: Record<number, VnextMaterial> = { 1: 'skin', 2: 'cloth', 3: 'ba
 interface Pixels { width: number, height: number, rgba: Uint8Array }
 
 /** An 8-bit PNG with alpha, or without, as straight RGBA. */
-function readPng(path: string): Pixels {
+export function readPng(path: string): Pixels {
   const file = readFileSync(path)
   const width = file.readUInt32BE(16)
   const height = file.readUInt32BE(20)
@@ -486,4 +487,4 @@ function main(): void {
   console.log(`${'total'.padEnd(14)} ${(total / 1024).toFixed(0).padStart(6)} KB`)
 }
 
-main()
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main()

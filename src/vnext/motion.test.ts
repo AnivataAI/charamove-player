@@ -6,6 +6,8 @@ import { BROAD, madeFigure, madeHand, SLIGHT } from './figure.test-support'
 import { readHandMesh, readSurfaces } from './load'
 import { FigureMotion } from './motion'
 import { patchPose, standingPose, VNEXT_HAND_SHAPES } from './pose'
+import { StrandMotion } from './strand'
+import { TrunkMotion } from './trunk'
 
 const BUILDS = { slight: SLIGHT, broad: BROAD }
 const RAISED = { elbow: [0.55, 0.75, -0.35] as [number, number, number], forearm: [28, 0, -3] as [number, number, number], twist: 0, fingers: VNEXT_HAND_SHAPES.open.map(f => [...f]) }
@@ -117,6 +119,98 @@ test('what hangs loose lags, is blown by the wind and comes to rest', () => {
   assert.ok(furthest(points('end'), first) > 5)
 })
 
+test('a frame too short for a step takes along what is held', () => {
+  const { motion, points } = made(SLIGHT)
+  motion.update(standingPose(), 0)
+  const root = points('lock').slice(0, 27 * 3)
+  motion.update(patchPose(standingPose(), { side: 8, head: { roll: 12 } }), 0)
+  const short = points('lock').slice(0, 27 * 3)
+  assert.ok(furthest(short, root) > 20)
+  motion.settle()
+  motion.update(patchPose(standingPose(), { side: 8, head: { roll: 12 } }), 0)
+  // The last of the held rows is turned by the first that is not.
+  assert.ok(furthest(short.subarray(0, 8 * 9), points('lock').subarray(0, 8 * 9)) < 0.5)
+})
+
+test('a charm swings when its pin is moved, and comes to rest', () => {
+  const { motion } = made(SLIGHT)
+  motion.update(standingPose(), 0)
+  const swung = (yaw: number, frames: number) => {
+    let most = 0
+    for (let i = 0; i < frames; i++) {
+      motion.update(patchPose(standingPose(), { yaw }), 6)
+      most = Math.max(most, Math.abs(motion.looseState().charms[0]![0]))
+    }
+    return most
+  }
+  assert.ok(swung(25, 20) > 0.01)
+  swung(25, 300)
+  assert.ok(swung(25, 20) < 0.001)
+})
+
+test('a wide sleeve hangs from an arm held out, a narrow one does not', () => {
+  const out = { elbow: [1, 0.05, 0] as [number, number, number], forearm: [90, 0, 0] as [number, number, number] }
+  const below = (build: Build) => {
+    const { motion, points } = made(build)
+    motion.update(patchPose(standingPose(), { left: out }), 0)
+    // The upper half of the sleeve is shared with the trunk: its lower half, against the arm's skin at the same heights.
+    const lowest = (name: string) => {
+      const { positions } = motion.surfaces.find(s => s.surface.part.name === name)!.surface
+      const heights = Array.from(points(name)).filter((_, i) => i % 3 === 1 && positions[i]! > -640 && positions[i]! < -500)
+      return heights.reduce((a, b) => a + b) / heights.length
+    }
+    return (lowest('arm0') - lowest('sleeve0')) / build.armScale
+  }
+  assert.ok(below(SLIGHT) < 6, `narrow: ${below(SLIGHT)}`)
+  assert.ok(below(BROAD) > 20, `wide: ${below(BROAD)}`)
+})
+
+test('a loose end pushed into the trunk comes out in front of it', () => {
+  const { manifest } = made(SLIGHT)
+  const trunk = new TrunkMotion(manifest)
+  trunk.setPose(standingPose())
+  const strand = new StrandMotion(manifest, manifest.parts.find(p => p.name === 'end')!, trunk)
+  for (let i = 0; i < 60; i++) strand.advance((out, o) => out[o + 2]! -= 60, 6, 0)
+  for (let i = 4; i < strand.count; i++) {
+    const [x, y, z] = strand.points.subarray(i * 3, i * 3 + 3)
+    assert.ok(z! > trunk.surface(x!, -y!) - 1, `${i}: ${z} behind ${trunk.surface(x!, -y!)}`)
+  }
+})
+
+test('fingers close into a fist, and a breath lifts the chest and not the feet', () => {
+  const { motion, points } = made(SLIGHT)
+  const reach = (shape: keyof typeof VNEXT_HAND_SHAPES) => {
+    motion.update(patchPose(standingPose(), { left: { ...RAISED, fingers: VNEXT_HAND_SHAPES[shape].map(f => [...f]) } }), 0)
+    const hand = points('hand0')
+    let [low, high] = [Infinity, -Infinity]
+    for (let o = 1; o < hand.length; o += 3) [low, high] = [Math.min(low, hand[o]!), Math.max(high, hand[o]!)]
+    return high - low
+  }
+  assert.ok(reach('fist') < reach('open') * 0.8, `${reach('fist')} of ${reach('open')}`)
+  motion.update(standingPose(), 0)
+  const [coat, cloth] = [points('coat').slice(), points('cloth').slice()]
+  motion.update(patchPose(standingPose(), { breath: 1 }), 0)
+  assert.ok(furthest(points('coat'), coat) > 2)
+  const feet = cloth.length - 39
+  assert.ok(furthest(points('cloth').subarray(feet), cloth.subarray(feet)) < 0.05)
+})
+
+test('a tall drawing is carried by the trunk down to its foot', () => {
+  const tall = made({ ...BROAD, height: 3000 })
+  const { points, motion } = tall
+  const pose = patchPose(standingPose(), { yaw: 20 })
+  motion.update(standingPose(), 0)
+  const before = points('cloth').slice()
+  motion.update(pose, 0)
+  const trunk = new TrunkMotion(tall.manifest)
+  trunk.setPose(pose)
+  for (let o = 0; o < before.length; o += 3) {
+    const at = before.slice(o, o + 3)
+    trunk.carrierAt(trunk.level(-at[1]!))(at, 0)
+    assert.ok(Math.hypot(at[0]! - points('cloth')[o]!, at[2]! - points('cloth')[o + 2]!) < 0.05, `at ${-before[o + 1]!}`)
+  }
+})
+
 test('a frame of six steps is six frames of one, on a pose that holds', () => {
   const [one, six] = [made(SLIGHT), made(SLIGHT)]
   const pose: VnextPose = { ...standingPose(), wind: 0.7 }
@@ -140,4 +234,5 @@ test('a stored frame is drawn again as it was, after any other', () => {
   motion.restore(pose, loose)
   motion.surfaces.forEach((s, i) => assert.ok(furthest(s.points, frame[i]!) < 1e-3, s.surface.part.name))
   assert.equal(motion.fits({ strands: loose.strands.slice(1), charms: loose.charms }), false)
+  assert.equal(motion.fits({ strands: loose.strands.map(s => s.map((v, i) => i === 7 ? Number.NaN : v)), charms: loose.charms }), false)
 })

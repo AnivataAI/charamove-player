@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { blendVnextPoses, checkPose, patchPose, standingPose, VNEXT_HAND_SHAPES } from './pose'
+import { blendVnextPoses, checkPose, easeVnextPose, patchPose, standingPose, VNEXT_HAND_SHAPES } from './pose'
 
 test('a patch changes what it names and leaves the pose it was given', () => {
   const pose = standingPose()
@@ -19,6 +19,18 @@ test('a blend ends on its two poses and is half way between them', () => {
   assert.deepEqual(blendVnextPoses(a, b, 1), b)
   const half = blendVnextPoses(a, b, 0.5)
   assert.deepEqual([half.yaw, half.wind, half.right.forearm[0]], [10, 0.5, 104])
+})
+
+test('an eased pose arrives', () => {
+  const to = patchPose(standingPose(), { yaw: 20, left: { twist: 0, elbow: [0.55, 0.75, -0.35] } })
+  let at = standingPose()
+  let frames = 0
+  for (; at.left.twist !== 0 || at.yaw !== 20; frames++) {
+    assert.ok(frames < 200)
+    at = easeVnextPose(at, to, 0.12)
+  }
+  assert.ok(frames > 20)
+  assert.deepEqual(at, to)
 })
 
 test('a pose that cannot be drawn is refused by name', () => {

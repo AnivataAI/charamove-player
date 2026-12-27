@@ -12,6 +12,9 @@ export interface VnextView { x: number, y: number, scale: number }
 /** Half a ring's front is what the drawing shows; from here on round, in radians from facing the viewer, it is painted anew. */
 const RING_FRONT = Math.PI / 3
 
+/** Half a line's width at most, in samples: every sample looks this far about it, so a view very close up has finer lines. */
+const WIDEST_PEN = 10
+
 interface Program { program: WebGLProgram, at: Record<string, WebGLUniformLocation | null> }
 interface Drawn {
   posed: PosedSurface
@@ -42,19 +45,22 @@ export class VnextRenderer {
   /** Throws a FigureError when the card refuses any of it; nothing is left behind then. */
   constructor(private readonly gl: WebGL2RenderingContext, private readonly figure: VnextFigure, private readonly sharedHand: VnextHand, motion: FigureMotion) {
     this.most = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE) as number, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number)
-    this.surface = this.program(SURFACE_VERTEX, surfaceFragment)
-    this.hand = this.program(SURFACE_VERTEX, handFragment)
-    this.lines = this.program(WHOLE_VERTEX, linesFragment)
-    this.finish = this.program(WHOLE_VERTEX, finishFragment)
-    this.whole = gl.createVertexArray()!
-    this.atlas = this.texture(figure.atlas)
-    this.blood = figure.blood && this.texture(figure.blood)
-    this.handFront = this.texture(sharedHand.front)
-    this.handBack = this.texture(sharedHand.back)
-    motion.surfaces.forEach((posed, i) => this.drawn.push(this.load(posed, i)))
-    if (gl.getError() !== gl.NO_ERROR && !gl.isContextLost()) {
+    try {
+      this.surface = this.program(SURFACE_VERTEX, surfaceFragment)
+      this.hand = this.program(SURFACE_VERTEX, handFragment)
+      this.lines = this.program(WHOLE_VERTEX, linesFragment)
+      this.finish = this.program(WHOLE_VERTEX, finishFragment)
+      this.whole = gl.createVertexArray()!
+      this.atlas = this.texture(figure.atlas)
+      this.blood = figure.blood && this.texture(figure.blood)
+      this.handFront = this.texture(sharedHand.front)
+      this.handBack = this.texture(sharedHand.back)
+      motion.surfaces.forEach((posed, i) => this.drawn.push(this.load(posed, i)))
+      if (gl.getError() !== gl.NO_ERROR && !gl.isContextLost()) throw new FigureError('anime25dPlaybackFailed')
+    }
+    catch (error) {
       this.dispose()
-      throw new FigureError('anime25dPlaybackFailed')
+      throw error
     }
   }
 
@@ -72,7 +78,6 @@ export class VnextRenderer {
     if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) {
       const why = [...gl.getAttachedShaders(program) ?? []].map(s => gl.getShaderInfoLog(s)).join('\n') || gl.getProgramInfoLog(program)
       gl.deleteProgram(program)
-      this.dispose()
       throw new FigureError('anime25dPlaybackFailed', { reason: why ?? '' })
     }
     const at: Program['at'] = {}
@@ -90,7 +95,7 @@ export class VnextRenderer {
     const texture = gl.createTexture()
     this.textures.push(texture)
     gl.bindTexture(gl.TEXTURE_2D, texture)
-    // Its colours as they are, under clear texels too.
+    // Its colours as the bitmap has them (load.ts); these settings tell only for other sources than bitmaps.
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE)
@@ -233,7 +238,7 @@ export class VnextRenderer {
     this.bind(1, target.color, this.finish.at.u_colors!)
     this.bind(2, target.lines, this.finish.at.u_lines!)
     gl.uniform1i(this.finish.at.u_samples!, samples)
-    gl.uniform1i(this.finish.at.u_pen!, Math.max(1, Math.round(0.62 * scale)))
+    gl.uniform1i(this.finish.at.u_pen!, Math.min(WIDEST_PEN, Math.max(1, Math.round(0.62 * scale))))
     const reach = Math.round(3.2 * scale)
     gl.uniform4i(this.finish.at.u_shade!, Math.round(-0.5 * reach), Math.round(-reach), Math.round(-reach), Math.round(-1.6 * reach))
     gl.drawArrays(gl.TRIANGLES, 0, 3)
@@ -284,7 +289,7 @@ export class VnextRenderer {
     picture('u_back', part.back)
     const rings = part.ring !== undefined && part.role !== 'arm'
     gl.uniform3i(at.u_has!, Number(!!part.plain), Number(!!part.back), Number(rings))
-    gl.uniform4f(at.u_lifted!, 1 - near[0], 1 - near[1], part.split ?? -1, part.side === undefined ? 0 : 1 - near[part.side])
+    gl.uniform4f(at.u_lifted!, 1 - near[0], 1 - near[1], part.split ?? -1, part.side === undefined || part.role === 'strand' ? 0 : 1 - near[part.side])
     const skin = part.material === 'skin'
     gl.uniform3f(at.u_cut!, (skin ? 100 : 120) / 255, skin || part.plain ? 0 : 205 / 255, skin ? 0.15 : 0.42)
     gl.uniform1i(at.u_frontOnly!, Number(!!part.frontOnly))

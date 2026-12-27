@@ -33,7 +33,9 @@ export interface VnextSurface {
 export interface VnextFigure {
   readonly manifest: VnextManifest
   readonly surfaces: readonly VnextSurface[]
+  /** Its colours as stored, straight (atlasBitmap). */
   readonly atlas: ImageBitmap
+  /** Its colours multiplied by its alpha (bloodBitmap). */
   readonly blood: ImageBitmap | null
 }
 
@@ -82,9 +84,13 @@ async function fetched(url: URL, signal?: AbortSignal): Promise<Response> {
   return response
 }
 
-/** The picture with its colours as stored: not multiplied by its alpha (clear texels keep theirs), nor converted. */
-async function pictureOf(url: URL, signal?: AbortSignal): Promise<ImageBitmap> {
-  return createImageBitmap(await (await fetched(url, signal)).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
+/** A picture with its colours as stored: not multiplied by its alpha (clear texels keep theirs), nor converted. */
+export function atlasBitmap(source: ImageBitmapSource): Promise<ImageBitmap> {
+  return createImageBitmap(source, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
+}
+/** The blood's: multiplied by its alpha, so that a clear texel adds nothing whatever colour it was stored with. */
+export function bloodBitmap(source: ImageBitmapSource): Promise<ImageBitmap> {
+  return createImageBitmap(source, { premultiplyAlpha: 'premultiply', colorSpaceConversion: 'none' })
 }
 
 function closing(pictures: (ImageBitmap | null)[]): void {
@@ -92,8 +98,8 @@ function closing(pictures: (ImageBitmap | null)[]): void {
 }
 
 /** Either picture or both, or neither: what did load is closed again if another does not. */
-async function pictures(urls: (URL | null)[], signal?: AbortSignal): Promise<(ImageBitmap | null)[]> {
-  const settled = await Promise.allSettled(urls.map(url => url ? pictureOf(url, signal) : null))
+async function pictures(wanted: ([url: URL, made: typeof atlasBitmap] | null)[], signal?: AbortSignal): Promise<(ImageBitmap | null)[]> {
+  const settled = await Promise.allSettled(wanted.map(async each => each && each[1](await (await fetched(each[0], signal)).blob())))
   const failed = settled.find(result => result.status === 'rejected')
   const loaded = settled.map(result => result.status === 'fulfilled' ? result.value : null)
   if (!failed) return loaded
@@ -108,7 +114,7 @@ export async function loadVnextFigure(url: string | URL, options: { signal?: Abo
   const beside = (file: string) => new URL(file, at)
   const geometry = await (await fetched(beside(manifest.geometry.file), options.signal)).arrayBuffer()
   const surfaces = readSurfaces(manifest, geometry)
-  const [atlas, blood] = await pictures([beside(manifest.atlas.file), manifest.blood ? beside(manifest.blood.file) : null], options.signal)
+  const [atlas, blood] = await pictures([[beside(manifest.atlas.file), atlasBitmap], manifest.blood ? [beside(manifest.blood.file), bloodBitmap] : null], options.signal)
   for (const [field, stated, picture] of [['atlas', manifest.atlas, atlas], ['blood', manifest.blood, blood]] as const) {
     if (stated && picture && (picture.width !== stated.width || picture.height !== stated.height)) {
       closing([atlas!, blood!])
@@ -124,7 +130,7 @@ export async function loadVnextHand(url: string | URL, options: { signal?: Abort
   const value = await (await fetched(at, options.signal)).json()
   const manifest = readVnextHandManifest(value)
   const mesh = readHandMesh(value, await (await fetched(new URL(manifest.geometry.file, at), options.signal)).arrayBuffer())
-  const [front, back] = await pictures([new URL(manifest.front, at), new URL(manifest.back, at)], options.signal)
+  const [front, back] = await pictures([[new URL(manifest.front, at), atlasBitmap], [new URL(manifest.back, at), atlasBitmap]], options.signal)
   return { ...mesh, front: front!, back: back! }
 }
 

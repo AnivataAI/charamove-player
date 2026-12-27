@@ -4,7 +4,7 @@
 import type { VnextFigure, VnextHand, VnextPosePatch } from '../src/vnext/index'
 import { BROAD, madeFigure, madeHand, madePicture, SLIGHT } from '../src/vnext/figure.test-support'
 import { patchPose, standingPose, VNEXT_HAND_SHAPES, VnextPlayer } from '../src/vnext/index'
-import { readHandMesh, readSurfaces } from '../src/vnext/load'
+import { atlasBitmap, bloodBitmap, readHandMesh, readSurfaces } from '../src/vnext/load'
 
 const WIDTH = 420
 const HEIGHT = 480
@@ -17,20 +17,97 @@ export interface VnextGlReport {
   counts: Record<string, number>
 }
 
-async function figureOf(build: typeof SLIGHT): Promise<VnextFigure> {
+/** With `clear`, the blood's picture has its colours but is clear all over. */
+async function figureOf(build: typeof SLIGHT, clear = false): Promise<VnextFigure> {
   const { manifest, geometry } = madeFigure(build)
-  const picture = (bloody: boolean) => createImageBitmap(new ImageData(madePicture(manifest, bloody), manifest.atlas.width, manifest.atlas.height), { premultiplyAlpha: 'none' })
-  return { manifest, surfaces: readSurfaces(manifest, geometry.buffer), atlas: await picture(false), blood: await picture(true) }
+  const picture = (bloody: boolean) => new ImageData(madePicture(manifest, bloody), manifest.atlas.width, manifest.atlas.height)
+  const blood = picture(true)
+  if (clear) {
+    for (let i = 3; i < blood.data.length; i += 4) blood.data[i] = 0
+  }
+  return { manifest, surfaces: readSurfaces(manifest, geometry.buffer), atlas: await atlasBitmap(picture(false)), blood: await bloodBitmap(blood) }
 }
 async function handOf(): Promise<VnextHand> {
   const { manifest, geometry } = madeHand()
-  const picture = () => createImageBitmap(new ImageData(new Uint8ClampedArray(16 * 16 * 4).fill(200), 16, 16), { premultiplyAlpha: 'none' })
+  const picture = () => atlasBitmap(new ImageData(new Uint8ClampedArray(16 * 16 * 4).fill(200), 16, 16))
   return { ...readHandMesh(manifest, geometry.buffer), front: await picture(), back: await picture() }
 }
 
-export async function run(): Promise<VnextGlReport> {
-  const [slight, broad, hand] = await Promise.all([figureOf(SLIGHT), figureOf(BROAD), handOf()])
+const KINDS = ['Program', 'Texture', 'Buffer', 'VertexArray', 'Framebuffer', 'Renderbuffer', 'Shader'] as const
+
+/** Counts what a context makes less what it lets go; read it as [kind, count] of what is left. */
+function counting(gl: WebGL2RenderingContext): () => string[] {
+  const left = new Map<string, Set<unknown>>()
+  for (const kind of KINDS) {
+    const live = new Set<unknown>()
+    left.set(kind, live)
+    const [make, drop] = [`create${kind}`, `delete${kind}`] as const
+    const own = gl as unknown as Record<string, (...args: unknown[]) => unknown>
+    const [made, dropped] = [own[make]!.bind(gl), own[drop]!.bind(gl)]
+    own[make] = (...args) => {
+      const one = made(...args)
+      live.add(one)
+      return one
+    }
+    own[drop] = (one) => {
+      live.delete(one)
+      return dropped(one)
+    }
+  }
+  return () => [...left].flatMap(([kind, live]) => live.size > 0 ? [`${live.size} ${kind}`] : [])
+}
+
+/** What a player does on wrong turns: nothing is left on the card, and nothing sticks. */
+function wrongTurns(slight: VnextFigure, broad: VnextFigure, hand: VnextHand): string[] {
   const failures: string[] = []
+  const canvas = document.createElement('canvas')
+  const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false })!
+  const left = counting(gl)
+  const tooLarge = { ...broad, atlas: { width: 1e6, height: 8 } as ImageBitmap }
+  const refused = (what: string, act: () => void) => {
+    try {
+      act()
+      failures.push(`${what} is not refused`)
+    }
+    catch {}
+  }
+  refused('a figure too large for the card', () => new VnextPlayer(canvas, tooLarge, hand))
+  if (left().length > 0) failures.push(`a player that could not be made leaves ${left().join(', ')}`)
+
+  const player = new VnextPlayer(canvas, slight, hand, { samples: 1 })
+  player.resize(WIDTH, HEIGHT, 1)
+  player.drawPose(standingPose(), 0)
+  const before = left().join(', ')
+  refused('another figure too large for the card', () => player.replaceFigure(tooLarge))
+  if (left().join(', ') !== before) failures.push(`a figure refused leaves ${left().join(', ')}, not ${before}`)
+
+  // A time that is no number holds nothing up.
+  const end = () => player.getPose()!.loose.strands[0]!.join()
+  player.drawPose(standingPose(), Number.NaN)
+  const still = end()
+  for (let i = 0; i < 12; i++) player.drawPose({ ...standingPose(), wind: 1 }, 1 / 24)
+  if (end() === still) failures.push('what hangs loose stands still after a time that is no number')
+  const broken = player.getPose()!
+  broken.loose.strands[0]![5] = Number.NaN
+  if (player.renderPose(broken)) failures.push('a stored frame with no number in it is drawn')
+
+  // Another figure, and a new size before the next frame.
+  player.replaceFigure(broad)
+  player.resize(WIDTH / 2, HEIGHT / 2, 1)
+  const middle = new Uint8Array(4)
+  gl.readPixels(WIDTH / 4, HEIGHT / 4, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, middle)
+  if (middle[3] !== 255) failures.push('another figure is not there after a new size')
+
+  player.dispose()
+  player.replaceFigure(slight)
+  player.dispose()
+  if (left().length > 0) failures.push(`a player let go leaves ${left().join(', ')}`)
+  return failures
+}
+
+export async function run(): Promise<VnextGlReport> {
+  const [slight, broad, clear, hand] = await Promise.all([figureOf(SLIGHT), figureOf(BROAD), figureOf(SLIGHT, true), handOf()])
+  const failures = wrongTurns(slight, broad, hand)
   const counts: Record<string, number> = {}
   let renderer = ''
   const canvas = document.createElement('canvas')
@@ -98,6 +175,8 @@ export async function run(): Promise<VnextGlReport> {
         await back
         changed('after the context came back', stand, read('restored'), false)
       }
+      player.replaceFigure(clear)
+      changed('blood that is clear', stand, draw('with clear blood', { blood: 1 }), false)
       player.replaceFigure(broad)
       changed('another figure', stand, draw('the broad figure', {}), true)
     }

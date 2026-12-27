@@ -167,17 +167,38 @@ export class VnextPackageError extends Error {
   }
 }
 
+/** No number of a package is larger, either way: what is would come out of the arithmetic as no number at all. */
+const LARGEST = 1e6
+/** Vertices of a surface at most: an index has 16 bits. */
+const MOST_VERTICES = 65536
+/** Rings of a surface round an arm at most: a sleeve's are smoothed over one another. */
+const MOST_RINGS = 1024
+/** The shared arm's heights that something on an arm may lie between. */
+const ARM_LOW = -2048
+const ARM_HIGH = 1024
+
 type Json = Record<string, unknown>
 function object(value: unknown, field: string): Json {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new VnextPackageError(field, 'This figure package is malformed')
   return value as Json
 }
 function numbers(value: unknown, length: number, field: string): void {
-  if (!Array.isArray(value) || value.length !== length || !value.every(Number.isFinite)) throw new VnextPackageError(field, `This figure package needs ${length} numbers`)
+  if (!Array.isArray(value) || value.length !== length || !value.every(n => Number.isFinite(n) && Math.abs(n as number) <= LARGEST)) throw new VnextPackageError(field, `This figure package needs ${length} numbers`)
 }
 function rows(value: unknown, width: number, atLeast: number, field: string): void {
   if (!Array.isArray(value) || value.length < atLeast) throw new VnextPackageError(field, `This figure package needs at least ${atLeast} rows`)
   value.forEach((row, i) => numbers(row, width, `${field}[${i}]`))
+}
+function above(value: unknown, least: number, field: string): void {
+  if (!((value as number) > least)) throw new VnextPackageError(field, `This figure package needs a number above ${least}`)
+}
+/** Rows whose first number rises from each to the next. */
+function rising(value: [number, ...number[]][], field: string): void {
+  value.forEach((row, i) => i > 0 && above(row[0], value[i - 1]![0], `${field}[${i}]`))
+}
+/** A file beside the manifest: a plain name, so that a package reaches nothing outside its folder. */
+function fileName(value: unknown, field: string): void {
+  if (typeof value !== 'string' || !/^\w[\w.-]*$/.test(value)) throw new VnextPackageError(field, 'This figure package names a file that is not beside it')
 }
 function head(value: unknown, format: string): Json {
   const manifest = object(value, 'manifest')
@@ -193,10 +214,16 @@ function accessor(value: unknown, type: VnextAccessor['type'], size: number, byt
   if (!whole(a.at) || !whole(a.count) || a.size !== size || (a.at as number) % 2 !== 0) throw new VnextPackageError(field, 'This figure package is malformed')
   if ((a.at as number) + (a.count as number) * size * 2 > bytes) throw new VnextPackageError(field, 'This figure package points past the end of its geometry')
   if (type === 'u16') {
+    if ((a.count as number) > MOST_VERTICES) throw new VnextPackageError(field, `This figure package has a surface of more than ${MOST_VERTICES} vertices`)
     numbers(a.min, size, `${field}.min`)
     numbers(a.max, size, `${field}.max`)
   }
   return a.count as number
+}
+
+/** What lies on an arm is about as long as one; what lies on the trunk is well short of the viewer. */
+function within({ min, max }: VnextAccessor, onArm: boolean, deepest: number, field: string): void {
+  if (onArm ? min![1]! < ARM_LOW || max![1]! > ARM_HIGH : Math.max(Math.abs(min![2]!), Math.abs(max![2]!)) > deepest) throw new VnextPackageError(field, 'This figure package has a surface that reaches too far')
 }
 
 function picture(value: unknown, atlas: Json, field: string): void {
@@ -212,6 +239,10 @@ export function readVnextManifest(value: unknown): VnextManifest {
   const drawing = object(m.drawing, 'drawing')
   numbers([drawing.height, drawing.offsetX, drawing.distance], 3, 'drawing')
   numbers(drawing.center, 2, 'drawing.center')
+  above(drawing.height, 0, 'drawing.height')
+  if ((drawing.height as number) > 16384) throw new VnextPackageError('drawing.height', 'This figure package has a drawing more than 16384 high')
+  // Nearer than this, an arm held out would reach the viewer.
+  if ((drawing.distance as number) < (drawing.height as number)) throw new VnextPackageError('drawing.distance', 'This figure package has its viewer nearer than the drawing is high')
   const l = object(m.landmarks, 'landmarks')
   const heights = [l.chin, l.collar, l.shoulder, l.armpit, l.waist, drawing.height] as number[]
   numbers(heights, 6, 'landmarks')
@@ -219,6 +250,8 @@ export function readVnextManifest(value: unknown): VnextManifest {
   const outline = object(m.outline, 'outline')
   rows(outline.trunk, 4, 2, 'outline.trunk')
   rows(outline.lower, 4, 2, 'outline.lower')
+  rising(outline.trunk as [number, ...number[]][], 'outline.trunk')
+  rising(outline.lower as [number, ...number[]][], 'outline.lower')
   if (!Array.isArray(m.arms) || m.arms.length !== 2) throw new VnextPackageError('arms', 'This figure package needs two arms')
   m.arms.forEach((value, i) => {
     const field = `arms[${i}]`
@@ -228,6 +261,12 @@ export function readVnextManifest(value: unknown): VnextManifest {
     numbers(arm.wrist, 2, `${field}.wrist`)
     numbers(arm.lean, 2, `${field}.lean`)
     numbers([arm.scale, arm.width, arm.hang], 3, field)
+    above(arm.scale, 0, `${field}.scale`)
+    above(arm.width, 0, `${field}.width`)
+    const [, shoulderY] = arm.shoulder as number[]
+    const [, elbowY] = arm.elbow as number[]
+    above(elbowY, -shoulderY!, `${field}.elbow`)
+    above((arm.wrist as number[])[1], elbowY!, `${field}.wrist`)
     rows(arm.opening, 2, 2, `${field}.opening`)
     const hand = object(arm.hand, `${field}.hand`)
     numbers([hand.length, hand.wrist, hand.breadth], 3, `${field}.hand`)
@@ -235,11 +274,13 @@ export function readVnextManifest(value: unknown): VnextManifest {
     numbers(hand.wristTone, 3, `${field}.hand.wristTone`)
   })
   const geometry = object(m.geometry, 'geometry')
-  if (typeof geometry.file !== 'string' || !Number.isInteger(geometry.bytes)) throw new VnextPackageError('geometry', 'This figure package is malformed')
+  fileName(geometry.file, 'geometry.file')
+  if (!Number.isInteger(geometry.bytes)) throw new VnextPackageError('geometry.bytes', 'This figure package is malformed')
   const atlas = object(m.atlas, 'atlas')
   for (const [field, image] of [['atlas', atlas], ...(m.blood === undefined ? [] : [['blood', object(m.blood, 'blood')]])] as [string, Json][]) {
-    if (typeof image.file !== 'string') throw new VnextPackageError(field, 'This figure package is malformed')
-    numbers([image.width, image.height], 2, field)
+    fileName(image.file, `${field}.file`)
+    if (![image.width, image.height].every(n => Number.isInteger(n) && (n as number) > 0)) throw new VnextPackageError(field, 'This figure package is malformed')
+    if (image.width !== atlas.width || image.height !== atlas.height) throw new VnextPackageError(field, 'This figure package has its blood laid out otherwise than its atlas')
   }
   if (!Array.isArray(m.parts)) throw new VnextPackageError('parts', 'This figure package has no parts')
   if (m.parts.length > 255) throw new VnextPackageError('parts', 'This figure package has more than 255 parts')
@@ -247,22 +288,25 @@ export function readVnextManifest(value: unknown): VnextManifest {
   m.parts.forEach((value, i) => {
     const field = `parts[${i}]`
     const p = object(value, field)
-    if (typeof p.name !== 'string' || !ROLES.has(p.role as string) || !MATERIALS.has(p.material as string) || !Number.isFinite(p.bias)) throw new VnextPackageError(field, 'This figure package has a part this player does not know')
+    if (typeof p.name !== 'string' || !ROLES.has(p.role as string) || !MATERIALS.has(p.material as string)) throw new VnextPackageError(field, 'This figure package has a part this player does not know')
+    numbers([p.bias], 1, `${field}.bias`)
     const role = p.role as VnextRole
     const strand = role === 'strand' ? object(p.strand, `${field}.strand`) : undefined
     if ((isOnArm(role) || strand?.from === 'arm') && p.side !== 0 && p.side !== 1) throw new VnextPackageError(`${field}.side`, 'This figure package has an arm’s part without its side')
     if (role === 'hand') return
+    if (role === 'palm' ? p.positions !== undefined : p.handVertices !== undefined) throw new VnextPackageError(field, 'This figure package has a part placed two ways')
     const count = role === 'palm' ? accessor(p.handVertices, 'index16', 1, bytes, `${field}.handVertices`) : accessor(p.positions, 'u16', 3, bytes, `${field}.positions`)
     if (accessor(p.drawn, 'u16', 3, bytes, `${field}.drawn`) !== count) throw new VnextPackageError(`${field}.drawn`, 'This figure package has a vertex without its place in the drawing')
     accessor(p.triangles, 'index16', 3, bytes, `${field}.triangles`)
+    if (role !== 'palm') within(p.positions as VnextAccessor, isOnArm(role), (drawing.distance as number) / 2, `${field}.positions`)
     picture(p.picture, atlas, `${field}.picture`)
     if (p.plain !== undefined) picture(p.plain, atlas, `${field}.plain`)
     if (p.back !== undefined) picture(p.back, atlas, `${field}.back`)
-    if (p.ring !== undefined && !(Number.isInteger(p.ring) && (p.ring as number) >= 3 && count % (p.ring as number) === 0)) throw new VnextPackageError(`${field}.ring`, 'This figure package has a broken ring')
+    if (p.ring !== undefined && !(Number.isInteger(p.ring) && (p.ring as number) >= 3 && count % (p.ring as number) === 0 && count / (p.ring as number) <= MOST_RINGS)) throw new VnextPackageError(`${field}.ring`, 'This figure package has a broken ring')
     if ((role === 'sleeve' || role === 'arm') && p.ring === undefined) throw new VnextPackageError(`${field}.ring`, 'This figure package has an arm or a sleeve not made of rings')
     if (role === 'charm') numbers(p.pin, 3, `${field}.pin`)
     if (strand) {
-      if (!['trunk', 'head', 'arm'].includes(strand.from as string) || (strand.rows as number) * (strand.columns as number) !== count) throw new VnextPackageError(`${field}.strand`, 'This figure package has a broken strand')
+      if (!['trunk', 'head', 'arm'].includes(strand.from as string) || ![strand.rows, strand.columns].every(n => Number.isInteger(n) && (n as number) > 0) || (strand.rows as number) * (strand.columns as number) !== count) throw new VnextPackageError(`${field}.strand`, 'This figure package has a broken strand')
       rows(strand.line, 3, 4, `${field}.strand.line`)
       if ((strand.line as unknown[]).length !== strand.rows) throw new VnextPackageError(`${field}.strand.line`, 'This figure package has a broken strand')
     }
@@ -282,10 +326,14 @@ export function readVnextHandManifest(value: unknown): VnextHandManifest {
   })
   numbers(m.tone, 3, 'tone')
   const geometry = object(m.geometry, 'geometry')
-  if (typeof geometry.file !== 'string' || !Number.isInteger(geometry.bytes) || typeof m.front !== 'string' || typeof m.back !== 'string') throw new VnextPackageError('geometry', 'This hand is malformed')
+  fileName(geometry.file, 'geometry.file')
+  fileName(m.front, 'front')
+  fileName(m.back, 'back')
+  if (!Number.isInteger(geometry.bytes)) throw new VnextPackageError('geometry.bytes', 'This hand is malformed')
   const bytes = geometry.bytes as number
   const count = accessor(m.positions, 'u16', 3, bytes, 'positions')
   if (accessor(m.weights, 'u16', 20, bytes, 'weights') !== count || accessor(m.painted, 'u16', 3, bytes, 'painted') !== count) throw new VnextPackageError('weights', 'This hand is malformed')
   accessor(m.triangles, 'index16', 3, bytes, 'triangles')
+  within(m.positions as VnextAccessor, true, 0, 'positions')
   return value as VnextHandManifest
 }

@@ -76,11 +76,23 @@ export function blendVnextPoses(a: Readonly<VnextPose>, b: Readonly<VnextPose>, 
   return blend(a, b, share) as unknown as VnextPose
 }
 
+/** Closer to what was asked for than this, a value is there. */
+const THERE = 1e-4
+
+/** As blendVnextPoses, but a value all but at `b`'s is `b`'s: an eased pose arrives, and an arm that has is not worked out again. */
+export function easeVnextPose(a: Readonly<VnextPose>, b: Readonly<VnextPose>, share: number): VnextPose {
+  return blend(a, b, share, THERE) as unknown as VnextPose
+}
+
 type Tree = number | readonly Tree[] | { readonly [key: string]: Tree }
-function blend(a: unknown, b: unknown, share: number): Tree {
-  if (typeof a === 'number') return mix(a, (b ?? a) as number, share)
-  if (Array.isArray(a)) return a.map((v, i) => blend(v, (b as unknown[])[i], share))
-  return Object.fromEntries(Object.entries(a as object).map(([key, v]) => [key, blend(v, (b as Record<string, unknown>)[key], share)]))
+function blend(a: unknown, b: unknown, share: number, there = 0): Tree {
+  if (typeof a === 'number') {
+    const to = (b ?? a) as number
+    const at = mix(a, to, share)
+    return Math.abs(to - at) < there ? to : at
+  }
+  if (Array.isArray(a)) return a.map((v, i) => blend(v, (b as unknown[])[i], share, there))
+  return Object.fromEntries(Object.entries(a as object).map(([key, v]) => [key, blend(v, (b as Record<string, unknown>)[key], share, there)]))
 }
 
 /** Throws a VnextPackageError naming the first value that is no number, or the finger that is short of one. */

@@ -64,6 +64,40 @@ test('a broken package is refused, naming what is wrong', () => {
   assert.equal(refusedFor(m => delete part(m, 'charm').pin), `${at('charm')}.pin`)
   assert.equal(refusedFor(m => part(m, 'lock').strand!.rows++), `${at('lock')}.strand`)
   assert.equal(refusedFor(m => m.parts = m.parts.filter(p => p.name !== 'arm1')), 'parts')
+  assert.equal(refusedFor(m => part(m, 'coat').handVertices = part(m, 'coat').triangles), at('coat'))
+  assert.equal(refusedFor(m => Object.assign(part(m, 'lock').strand!, { rows: 40, columns: 1.5 })), `${at('lock')}.strand`)
+  assert.equal(refusedFor(m => m.blood!.width--), 'blood')
+})
+
+test('a package that would hang the player, or come out as no number, is refused', () => {
+  assert.equal(refusedFor(m => part(m, 'band').positions!.max![1] = 1e6), `${at('band')}.positions`)
+  assert.equal(refusedFor(m => part(m, 'coat').positions!.max![0] = 1e300), `${at('coat')}.positions.max`)
+  assert.equal(refusedFor(m => part(m, 'coat').positions!.max![2] = m.drawing.distance), `${at('coat')}.positions`)
+  assert.equal(refusedFor(m => m.drawing.height = 1e5), 'drawing.height')
+  assert.equal(refusedFor(m => m.drawing.distance = 0), 'drawing.distance')
+  assert.equal(refusedFor(m => m.arms[0].scale = 0), 'arms[0].scale')
+  assert.equal(refusedFor(m => m.arms[1].elbow[1] = -m.arms[1].shoulder[1]), 'arms[1].elbow')
+  assert.equal(refusedFor(m => m.arms[0].wrist[1] = m.arms[0].elbow[1]), 'arms[0].wrist')
+  assert.equal(refusedFor(m => m.outline.lower[1]![0] = m.outline.lower[0]![0]), 'outline.lower[1]')
+  // 65 535 vertices in rings of three.
+  assert.equal(refusedFor((m) => {
+    m.geometry.bytes = 1e6
+    Object.assign(part(m, 'sleeve0'), { ring: 3 })
+    part(m, 'sleeve0').positions!.count = part(m, 'sleeve0').drawn!.count = 65535
+  }), `${at('sleeve0')}.ring`)
+  assert.equal(refusedFor((m) => {
+    m.geometry.bytes = 1e6
+    part(m, 'coat').positions!.count = 65537
+  }), `${at('coat')}.positions`)
+})
+
+test('a package names only files beside it', () => {
+  for (const file of ['https://elsewhere.test/x.bin', '//elsewhere.test/x', '../other/x.png', '/x.png', 'a/b.png', '..', '', 'x.png?y', 'data:,x']) {
+    assert.equal(refusedFor(m => m.geometry.file = file), 'geometry.file', file)
+    assert.equal(refusedFor(m => m.atlas.file = file), 'atlas.file', file)
+    assert.equal(refusedFor(m => m.blood!.file = file), 'blood.file', file)
+    assert.throws(() => readVnextHandManifest({ ...madeHand().manifest, back: file }), { field: 'back' })
+  }
 })
 
 test('a geometry file cut short, and an index past the last vertex, are refused', () => {

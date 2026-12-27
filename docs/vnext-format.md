@@ -18,10 +18,14 @@ A figure is a folder:
 | `figure.json` | the manifest (§3) |
 | `geometry.bin` | every vertex and index (§2) |
 | `atlas.png` or `.webp` | every picture, straight (not premultiplied) alpha, with the colours under clear texels kept |
-| `blood.png` or `.webp` | optional: what changes with blood on, laid out as the atlas, clear where nothing does |
+| `blood.png` or `.webp` | optional: what changes with blood on, straight alpha, of the atlas's size and laid out as it is, clear where nothing changes; the colour under a clear texel does not matter |
 
 The hand is a folder of its own, one for all figures: `hand.json` (§4), `geometry.bin`, and its two pictures. The
-manifest names the other files; they lie beside it.
+manifest names the other files. They lie beside it: a name is letters, digits, `_`, `-` and `.`, and does not start with
+`-` or `.`; anything else, a path or an address, is refused.
+
+`readVnextManifest` and `readVnextHandManifest` check a manifest before anything is loaded and throw a
+`VnextPackageError` that names the field. No number may be beyond a million either way.
 
 ## 2. Geometry
 
@@ -35,7 +39,7 @@ manifest names the other files; they lie beside it.
 | `type` | `u16`: spread evenly over a range, the value being `min + n / 65535 × (max − min)`. `index16`: a vertex's number, as it is |
 | `min`, `max` | for `u16`: the range, one number for each of an entry's `size` |
 
-A surface has at most 65 536 vertices.
+A surface has at most 65 536 vertices, and the hand too. More is refused.
 
 ### Spaces
 
@@ -53,16 +57,16 @@ A surface has at most 65 536 vertices.
 |---|---|
 | `format` | `"charamove-vnext"` |
 | `version` | `1` |
-| `drawing.height` | the drawing's height |
+| `drawing.height` | the drawing's height, at most 16 384 |
 | `drawing.offsetX` | added to a drawing x to give a figure x |
 | `drawing.center` | the point the viewer looks at: figure x, drawing y |
-| `drawing.distance` | how far away the viewer is |
+| `drawing.distance` | how far away the viewer is: at least the drawing's height. Nothing on the trunk or head may be deeper than half of it |
 | `landmarks` | drawing y of the `chin`, `collar`, `shoulder`, `armpit` and `waist`, each below the one before |
-| `outline.trunk`, `outline.lower` | rows `[y, left, right, depth]` downwards, in the drawing: how wide and how deep the trunk is, and what is worn below the waist. Loose ends rest against it |
+| `outline.trunk`, `outline.lower` | at least two rows `[y, left, right, depth]` each, in the drawing, every y below the one before: how wide and how deep the trunk is, and what is worn below the waist. Loose ends rest against it |
 | `arms` | two (§3.1), the picture's left first |
 | `geometry` | `file`, and its length in `bytes` |
 | `atlas` | `file`, `width`, `height` |
-| `blood` | the same, or absent |
+| `blood` | the same, with the atlas's width and height; or absent |
 | `parts` | the surfaces (§3.2), at most 255; the order does not matter |
 
 ### 3.1 An arm
@@ -72,9 +76,9 @@ The second arm's drawing coordinates are mirrored onto the first's side.
 | Field | Meaning |
 |---|---|
 | `shoulder` | the shoulder in figure space |
-| `elbow`, `wrist` | in the drawing |
-| `scale` | figure units to a unit of the shared arm |
-| `width` | the upper arm's width |
+| `elbow`, `wrist` | in the drawing, the elbow below the shoulder and the wrist below the elbow |
+| `scale` | figure units to a unit of the shared arm, above 0 |
+| `width` | the upper arm's width, above 0 |
 | `opening` | at least two points `[x, y]` in the drawing, from the shoulder's top to the armpit: the line where the arm leaves the trunk. A surface on the arm stays still on it and goes wholly with the arm about an arm's width away |
 | `hang` | how far round the hanging hand is turned, degrees |
 | `lean` | how the hanging wrist is bent, degrees: forward, sideways |
@@ -90,18 +94,18 @@ The second arm's drawing coordinates are mirrored onto the first's side.
 | `material` | all | `skin`, `cloth`, `band`, `garment`, `ornament`, `head`, `hand` or `lock`: which edges get a line, which cast a little shade on what is behind, how strongly light tells |
 | `side` | on an arm, and a strand held by one | 0 the picture's left, 1 its right |
 | `bias` | all | how far in front of where it lies it is drawn, so that layers that touch keep their order |
-| `positions` | all but `hand`, `palm` | accessor, 3 to a vertex: figure space on the trunk and head, the shared arm's space on an arm; on a strand, across from its middle, 0, and depth |
+| `positions` | all but `hand`, `palm` | accessor, 3 to a vertex: figure space on the trunk and head, the shared arm's space on an arm, between y −2048 and 1024; on a strand, across from its middle, 0, and depth |
 | `handVertices` | `palm` | accessor, 1 to a vertex: which of the shared hand's vertices it is |
 | `drawn` | all but `hand` | accessor, 3 to a vertex: drawing x and y, and 0 on the front to 1 on the back |
 | `triangles` | all but `hand` | accessor, 3 to a triangle |
 | `picture` | all but `hand` | what is painted on it: `x`, `y`, `w`, `h`, where it lies in the drawing, and `u`, `v`, where its corner is in the atlas; one texel is one drawing pixel |
 | `plain` | optional | the same without the lines that belong to a hanging arm; shown as the arm lifts |
 | `back` | optional | what is seen from behind |
-| `ring` | `arm`, `sleeve`; optional on others | vertices to a ring, for a surface built of rings round an arm. As the arm lifts, a worn ring's far side is painted from its near side; the arm's own skin has its `back` for that |
+| `ring` | `arm`, `sleeve`; optional on others | vertices to a ring, at least 3, for a surface built of rings round an arm, at most 1024 of them, one after another from the shoulder down. A ring's vertices all have one y and are evenly spaced round the arm, the first at its +x side, a quarter on the one nearest the viewer (−z), then −x, then the far side. As the arm lifts, a worn ring's far side is painted from its near side; the arm's own skin has its `back` for that |
 | `frontOnly` | optional | only its front is drawn |
 | `split` | optional | drawing x that parts the picture between the arms: each half shows `plain` as its own arm lifts |
 | `pin` | `charm` | the point it swings from, figure space |
-| `strand` | `strand` | `rows`, `columns`; `line`: its middle as drawn, `[x, y, depth]` a row, at least 4; `from`: what holds it, `trunk`, `head` or `arm` |
+| `strand` | `strand` | `rows`, `columns`: how its vertices lie, row after row; `line`: its middle as drawn, `[x, y, depth]` a row, at least 4; `from`: what holds it, `trunk`, `head` or `arm` |
 
 Roles: `body` (skin of trunk and neck), `trunk` (worn on it), `head`, `backHair`, `arm` (its skin; every figure has
 one a side), `band` (close round an arm), `sleeve`, `cape` (over the shoulder, following the arm later), `hand` (the
@@ -118,8 +122,9 @@ covered skin plain, or keeps the garment on them.
 |---|---|
 | `format`, `version` | `"charamove-vnext-hand"`, `1` |
 | `joints` | five fingers, index to little and then the thumb: four points each, knuckle to tip, shared arm's space |
+| `geometry` | `file`, and its length in `bytes` |
 | `tone` | the middle colour of the painted skin; a figure's own tone takes its place |
-| `positions` | accessor, 3 to a vertex, shared arm's space |
+| `positions` | accessor, 3 to a vertex, shared arm's space, y as on an arm |
 | `weights` | accessor, 20 to a vertex: how far it goes with each finger, then with each finger's three joints |
 | `painted` | accessor, 3 to a vertex: across and down the pictures (0…1), and how far it faces the viewer (−1…1) |
 | `triangles` | accessor, 3 to a triangle |
@@ -141,8 +146,9 @@ player.tick(deltaSeconds)
 ```
 
 `set` eases to what it is given. For a film, where the host writes every frame, `drawPose(pose, deltaSeconds, { cut })`
-draws exactly that pose; what hangs loose goes on in steps of 1/144 s, so it comes out the same at any frame rate that
-divides 144. `getPose()` gives a frame as data and `renderPose()` draws it again. The canvas is clear where the figure
+draws exactly that pose. What hangs loose goes on in steps of 1/144 s whatever the frame rate, held where the body is
+in each frame; on a moving body it therefore comes out a little different at another rate, by a few pixels at most.
+`getPose()` gives a frame as data and `renderPose()` draws it again. The canvas is clear where the figure
 is not, colours premultiplied. `src/vnext/pose.ts` describes every value of a pose.
 
 There is no package entry for this player yet: it is reached by its source path.
@@ -158,7 +164,7 @@ tsx scripts/vnext-check-gl.ts [--software] [--engine chromium|firefox|webkit]
 ```
 
 `vnext-pack` converts what the offline pipeline makes; `vnext-compare` draws that pipeline's own test frames and tells
-how far apart the pictures are; `vnext-preview` is a page with sliders; `vnext-check-gl` draws a made-up figure on a
+how far apart the pictures are. The player follows that pipeline as frozen on 2026-12-27 (1227p). `vnext-preview` is a page with sliders; `vnext-check-gl` draws a made-up figure on a
 real WebGL2.
 
 ## 7. Size and speed

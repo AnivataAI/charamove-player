@@ -7,7 +7,7 @@ import type { VnextView } from './renderer'
 import { FigureError } from '../package/errors'
 import { checkHandFits } from './load'
 import { FigureMotion } from './motion'
-import { blendVnextPoses, checkPose, patchPose, standingPose } from './pose'
+import { checkPose, easeVnextPose, patchPose, standingPose } from './pose'
 import { VnextRenderer } from './renderer'
 import { STEP } from './strand'
 
@@ -17,6 +17,11 @@ const BREATH = 3.4
 const EASE_HALF = 0.09
 /** The longest gap between frames that is caught up on. */
 const LONGEST_GAP = 0.25
+
+/** The time gone by as the player takes it: none for what is no number or runs backwards, and never a long gap. */
+function secondsOf(delta: number): number {
+  return Number.isFinite(delta) ? Math.min(LONGEST_GAP, Math.max(0, delta)) : 0
+}
 
 /** A frame as data: what renderPose() draws again exactly, on the same figure. */
 export interface VnextFrame {
@@ -111,8 +116,9 @@ export class VnextPlayer {
     this.paint()
   }
 
-  /** Another figure in this one's place, in the same pose; this one stays if the other cannot be drawn. */
+  /** Another figure in this one's place, in the same pose and drawn at once; this one stays if the other cannot be drawn. */
   replaceFigure(figure: VnextFigure): void {
+    if (this.disposed) return
     checkHandFits(figure.surfaces, this.hand)
     const motion = new FigureMotion(figure.manifest, figure.surfaces, this.hand)
     const renderer = this.gl.isContextLost() ? null : new VnextRenderer(this.gl, figure, this.hand, motion)
@@ -120,14 +126,14 @@ export class VnextPlayer {
     this.figure = figure
     this.motion = motion
     this.renderer = renderer
-    this.drawn = null
+    if (this.drawn) this.go(this.current, 0)
   }
 
   /** Moves the figure on by `deltaSeconds` and draws it. */
   tick(deltaSeconds: number): void {
     if (this.disposed) return
-    const seconds = Math.min(LONGEST_GAP, Math.max(0, Number.isFinite(deltaSeconds) ? deltaSeconds : 0))
-    this.current = blendVnextPoses(this.current, this.target, 1 - 2 ** (-seconds / EASE_HALF))
+    const seconds = secondsOf(deltaSeconds)
+    this.current = easeVnextPose(this.current, this.target, 1 - 2 ** (-seconds / EASE_HALF))
     if (this.breathing) {
       this.breathTime = (this.breathTime + seconds) % BREATH
       this.current.breath = 0.5 - 0.5 * Math.cos(this.breathTime / BREATH * 2 * Math.PI)
@@ -147,7 +153,7 @@ export class VnextPlayer {
       this.left = 0
     }
     this.current = structuredClone(pose)
-    this.go(this.current, Math.min(LONGEST_GAP, Math.max(0, deltaSeconds)))
+    this.go(this.current, secondsOf(deltaSeconds))
   }
 
   private go(pose: VnextPose, seconds: number): void {
@@ -165,7 +171,7 @@ export class VnextPlayer {
     return structuredClone(this.drawn)
   }
 
-  /** Draws a stored frame again; false for one of a figure with other loose parts. The next tick goes on from there. */
+  /** Draws a stored frame again; false for one of a figure with other loose parts, or broken. The next tick goes on from there. */
   renderPose(frame: Readonly<VnextFrame>): boolean {
     if (this.disposed || frame.version !== 1 || !this.motion.fits(frame.loose)) return false
     checkPose(frame.pose)

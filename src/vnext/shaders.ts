@@ -61,7 +61,7 @@ vec3 bloodied(Picture p, vec2 drawn, vec3 color) {
   if (u_bloodShare <= 0.0) return color;
   vec2 at = clamp(drawn - p.place.xy, vec2(0.0), p.place.zw - 1.001) + p.at + 0.5;
   vec4 blood = textureLod(u_blood, at / vec2(textureSize(u_blood, 0)), 0.0);
-  // Clear texels are black, so what is read between texels is already multiplied by its alpha.
+  // This picture's colours are already multiplied by its alpha (load.ts).
   return color * (1.0 - blood.a * u_bloodShare) + blood.rgb * u_bloodShare;
 }
 `
@@ -135,7 +135,10 @@ layout(location = 1) out uint o_tag;
 void main() {
   vec3 painted = mix(textureLod(u_behind, v_drawn.xy, 0.0).rgb, textureLod(u_front, v_drawn.xy, 0.0).rgb, smoothstep(-0.12, 0.12, v_drawn.z));
   vec3 tone = mix(u_wristTone, u_tone, smoothstep(-70.0, 60.0, v_repaint.x));
-  vec3 color = tone * pow(painted / u_handTone, vec3(1.25)) * (0.84 + 0.16 * smoothstep(0.05, 0.3, v_light.x));
+  // How light the painting is here for its own skin; shade on skin goes red, not grey.
+  const vec3 LIGHTNESS = vec3(0.3, 0.59, 0.11);
+  float light = dot(painted, LIGHTNESS) / dot(u_handTone, LIGHTNESS) * (0.84 + 0.16 * smoothstep(0.05, 0.3, v_light.x));
+  vec3 color = tone * pow(vec3(light), vec3(0.62, 1.12, 1.18));
   vec3 room = (1.0 - tone) * 0.25 + 0.01 / 255.0;
   color = mix(tone + room * (1.0 - exp(min(vec3(0.0), tone - color) / room)), color, vec3(lessThanEqual(color, tone)));
   o_color = vec4(color, 1.0);

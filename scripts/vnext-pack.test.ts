@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { deflateSync } from 'node:zlib'
 import { readVnextHandManifest, readVnextManifest } from '../src/vnext/format'
 import { readHandMesh, readSurfaces } from '../src/vnext/load'
+import { readPng } from './vnext-pack'
 
 const SCRIPT = fileURLToPath(new URL('vnext-pack.ts', import.meta.url))
 function pack(...args: string[]) {
@@ -38,14 +39,14 @@ class Bin {
 /** A trunk's skin, two arms of one ring and a bit, the hand and a palm on it, with a picture that is bloody at one texel. */
 function writeScene(dir: string): void {
   const bin = new Bin()
-  // 6 by 4 texels, the outer ones clear.
-  const rgba = Uint8Array.from({ length: 96 }, (_, i) => {
-    const [x, y] = [(i >> 2) % 6, Math.floor((i >> 2) / 6)]
-    return i % 4 === 3 ? (x > 0 && x < 5 && y > 0 && y < 3 ? 255 : 0) : 10 * x + y
+  // 12 by 10 texels, clear but for 7 by 5 of them from (3, 2).
+  const rgba = Uint8Array.from({ length: 480 }, (_, i) => {
+    const [x, y] = [(i >> 2) % 12, Math.floor((i >> 2) / 12)]
+    return i % 4 === 3 ? (x >= 3 && x < 10 && y >= 2 && y < 7 ? 255 : 0) : 10 * x + y
   })
-  const bloody = Uint8Array.from({ length: 72 }, (_, i) => rgba[Math.floor(i / 3) * 4 + i % 3]!)
-  bloody[(6 + 1) * 3] = 200
-  const tex = { x: 500, y: 300, w: 6, h: 4, a: bin.add(rgba), b: bin.add(bloody) }
+  const bloody = Uint8Array.from({ length: 360 }, (_, i) => rgba[Math.floor(i / 3) * 4 + i % 3]!)
+  bloody[(4 * 12 + 4) * 3] = 200
+  const tex = { x: 500, y: 300, w: 12, h: 10, a: bin.add(rgba), b: bin.add(bloody) }
   const mesh = (count: number, stride: number, at: (v: number, c: number) => number) => ({
     nv: count,
     nt: 1,
@@ -118,9 +119,21 @@ test('a scene of the pipeline becomes a package the player reads', (t) => {
   assert.deepEqual([manifest.arms[0].hand.tone, manifest.arms[1].hand.tone], [[200, 150, 120], [1, 2, 3]])
   assert.deepEqual(manifest.outline.trunk[0], [200, 400, 700, 50])
   // The picture is kept to what is not clear and a texel round it; the blood only as far as it goes.
-  const { x, y, w, h } = manifest.parts[0]!.picture!
-  assert.deepEqual([x, y, w, h], [500, 300, 6, 4])
-  assert.deepEqual([manifest.blood!.width, manifest.blood!.height], [manifest.atlas.width, manifest.atlas.height])
+  const { x, y, w, h, u, v } = manifest.parts[0]!.picture!
+  assert.deepEqual([x, y, w, h], [502, 301, 9, 7])
+  const [atlas, blood] = [readPng(join(out, 'atlas.png')), readPng(join(out, 'blood.png'))]
+  for (const picture of [atlas, blood]) assert.deepEqual([picture.width, picture.height], [manifest.atlas.width, manifest.atlas.height])
+  for (let row = 0; row < h; row++) {
+    for (let column = 0; column < w; column++) {
+      const [tx, ty] = [column + 2, row + 1]
+      const o = ((v + row) * atlas.width + u + column) * 4
+      const solid = tx >= 3 && tx < 10 && ty >= 2 && ty < 7
+      assert.deepEqual([...atlas.rgba.subarray(o, o + 4)], [10 * tx + ty, 10 * tx + ty, 10 * tx + ty, solid ? 255 : 0], `${tx}, ${ty}`)
+      const near = Math.abs(tx - 4) <= 1 && Math.abs(ty - 4) <= 1
+      const red = tx === 4 && ty === 4 ? 200 : 10 * tx + ty
+      assert.deepEqual([...blood.rgba.subarray(o, o + 4)], near ? [red, 10 * tx + ty, 10 * tx + ty, 255] : [0, 0, 0, 0], `blood at ${tx}, ${ty}`)
+    }
+  }
 
   const surfaces = readSurfaces(manifest, read(join(out, 'geometry.bin')))
   const near = (a: ArrayLike<number>, b: number[]) => b.forEach((v, i) => assert.ok(Math.abs(a[i]! - v) < 0.01, `${i}: ${a[i]} for ${v}`))
