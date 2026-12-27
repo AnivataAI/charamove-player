@@ -1,0 +1,176 @@
+# The vNext figure package, version 1
+
+A second kind of figure, in development beside the one in [format.md](format.md): the figure as thin layered surfaces
+(skin, garments, sleeves, bands, hair) on one shared skeleton, with one modelled hand that every figure shares. The
+two kinds have nothing in common: neither player reads the other's packages, and the packages of format.md are not
+affected by anything here.
+
+`src/vnext/format.ts` is the reference for the fields, `src/vnext/` the player, `scripts/vnext-pack.ts` the tool that
+writes packages. Names and shapes may change until the kind is released; a change that an older player would misread
+raises `version`.
+
+## 1. Files
+
+A figure is a folder:
+
+| File | Holds |
+|---|---|
+| `figure.json` | the manifest (§3) |
+| `geometry.bin` | every vertex and index (§2) |
+| `atlas.png` or `.webp` | every picture, straight (not premultiplied) alpha, with the colours under clear texels kept |
+| `blood.png` or `.webp` | optional: what changes with blood on, laid out as the atlas, clear where nothing does |
+
+The hand is a folder of its own, one for all figures: `hand.json` (§4), `geometry.bin`, and its two pictures. The
+manifest names the other files; they lie beside it.
+
+## 2. Geometry
+
+`geometry.bin` is runs of unsigned 16-bit numbers, least significant byte first. An **accessor** says where a run is:
+
+| Field | Meaning |
+|---|---|
+| `at` | where it starts, in bytes; even |
+| `count` | how many entries |
+| `size` | numbers to an entry |
+| `type` | `u16`: spread evenly over a range, the value being `min + n / 65535 × (max − min)`. `index16`: a vertex's number, as it is |
+| `min`, `max` | for `u16`: the range, one number for each of an entry's `size` |
+
+A surface has at most 65 536 vertices.
+
+### Spaces
+
+- **Drawing**: pixels of the drawing the figure was made from, y down.
+- **Figure**: the same unit, x to the right, y **up** and 0 at the drawing's top (so a figure's y is negative), z toward
+  the viewer. Something at depth z shows larger by `distance / (distance − z)` about `center`; its figure x is its
+  drawing x plus `offsetX`.
+- **Shared arm**: one arm for every figure, the wrist at the origin, the elbow at (5, −429, 0) and the shoulder 500
+  further up; the hand reaches to about 220. z is away from the viewer. `arms[i].scale` and `shoulder` set it on the
+  figure. The arm on the picture's right is the same, mirrored.
+
+## 3. `figure.json`
+
+| Field | Meaning |
+|---|---|
+| `format` | `"charamove-vnext"` |
+| `version` | `1` |
+| `drawing.height` | the drawing's height |
+| `drawing.offsetX` | added to a drawing x to give a figure x |
+| `drawing.center` | the point the viewer looks at: figure x, drawing y |
+| `drawing.distance` | how far away the viewer is |
+| `landmarks` | drawing y of the `chin`, `collar`, `shoulder`, `armpit` and `waist`, each below the one before |
+| `outline.trunk`, `outline.lower` | rows `[y, left, right, depth]` downwards, in the drawing: how wide and how deep the trunk is, and what is worn below the waist. Loose ends rest against it |
+| `arms` | two (§3.1), the picture's left first |
+| `geometry` | `file`, and its length in `bytes` |
+| `atlas` | `file`, `width`, `height` |
+| `blood` | the same, or absent |
+| `parts` | the surfaces (§3.2), at most 255; the order does not matter |
+
+### 3.1 An arm
+
+The second arm's drawing coordinates are mirrored onto the first's side.
+
+| Field | Meaning |
+|---|---|
+| `shoulder` | the shoulder in figure space |
+| `elbow`, `wrist` | in the drawing |
+| `scale` | figure units to a unit of the shared arm |
+| `width` | the upper arm's width |
+| `opening` | at least two points `[x, y]` in the drawing, from the shoulder's top to the armpit: the line where the arm leaves the trunk. A surface on the arm stays still on it and goes wholly with the arm about an arm's width away |
+| `hang` | how far round the hanging hand is turned, degrees |
+| `lean` | how the hanging wrist is bent, degrees: forward, sideways |
+| `hand.length`, `hand.breadth`, `hand.wrist` | the shared hand's size on this figure: along, across, and across at the wrist |
+| `hand.tone`, `hand.wristTone` | the skin's colour on the hand and where it meets the forearm, 0…255 |
+
+### 3.2 A part
+
+| Field | On | Meaning |
+|---|---|---|
+| `name` | all | for people and messages only: the player never decides by it |
+| `role` | all | what it goes with, below |
+| `material` | all | `skin`, `cloth`, `band`, `garment`, `ornament`, `head`, `hand` or `lock`: which edges get a line, which cast a little shade on what is behind, how strongly light tells |
+| `side` | on an arm, and a strand held by one | 0 the picture's left, 1 its right |
+| `bias` | all | how far in front of where it lies it is drawn, so that layers that touch keep their order |
+| `positions` | all but `hand`, `palm` | accessor, 3 to a vertex: figure space on the trunk and head, the shared arm's space on an arm; on a strand, across from its middle, 0, and depth |
+| `handVertices` | `palm` | accessor, 1 to a vertex: which of the shared hand's vertices it is |
+| `drawn` | all but `hand` | accessor, 3 to a vertex: drawing x and y, and 0 on the front to 1 on the back |
+| `triangles` | all but `hand` | accessor, 3 to a triangle |
+| `picture` | all but `hand` | what is painted on it: `x`, `y`, `w`, `h`, where it lies in the drawing, and `u`, `v`, where its corner is in the atlas; one texel is one drawing pixel |
+| `plain` | optional | the same without the lines that belong to a hanging arm; shown as the arm lifts |
+| `back` | optional | what is seen from behind |
+| `ring` | `arm`, `sleeve`; optional on others | vertices to a ring, for a surface built of rings round an arm. As the arm lifts, a worn ring's far side is painted from its near side; the arm's own skin has its `back` for that |
+| `frontOnly` | optional | only its front is drawn |
+| `split` | optional | drawing x that parts the picture between the arms: each half shows `plain` as its own arm lifts |
+| `pin` | `charm` | the point it swings from, figure space |
+| `strand` | `strand` | `rows`, `columns`; `line`: its middle as drawn, `[x, y, depth]` a row, at least 4; `from`: what holds it, `trunk`, `head` or `arm` |
+
+Roles: `body` (skin of trunk and neck), `trunk` (worn on it), `head`, `backHair`, `arm` (its skin; every figure has
+one a side), `band` (close round an arm), `sleeve`, `cape` (over the shoulder, following the arm later), `hand` (the
+shared one), `palm` (wound round the hand), `strand` (a loose end or a lock of hair, simulated), `charm` (a stiff
+ornament that swings).
+
+**A package shows the figure dressed.** The format has no switch that takes a garment or a band off, and the player
+offers none: what lies under a garment is only as finished as the layer over it needs. A maker keeps the pictures of
+covered skin plain, or keeps the garment on them.
+
+## 4. `hand.json`
+
+| Field | Meaning |
+|---|---|
+| `format`, `version` | `"charamove-vnext-hand"`, `1` |
+| `joints` | five fingers, index to little and then the thumb: four points each, knuckle to tip, shared arm's space |
+| `tone` | the middle colour of the painted skin; a figure's own tone takes its place |
+| `positions` | accessor, 3 to a vertex, shared arm's space |
+| `weights` | accessor, 20 to a vertex: how far it goes with each finger, then with each finger's three joints |
+| `painted` | accessor, 3 to a vertex: across and down the pictures (0…1), and how far it faces the viewer (−1…1) |
+| `triangles` | accessor, 3 to a triangle |
+| `front`, `back` | the two pictures' files |
+
+A `palm` numbers the vertices of the hand it was made on, so a figure and a hand are packed from the same source.
+
+## 5. Playing one
+
+```ts
+import { loadVnextFigure, loadVnextHand, VnextPlayer } from './src/vnext/index'
+
+const [figure, hand] = await Promise.all([loadVnextFigure('/f/figure.json'), loadVnextHand('/hand/hand.json')])
+const player = new VnextPlayer(canvas, figure, hand)
+player.resize(cssWidth, cssHeight, devicePixelRatio)
+player.set({ yaw: 10, left: { elbow: [0.55, 0.75, -0.35], forearm: [28, 0, -3], twist: 0 } })
+// each animation frame
+player.tick(deltaSeconds)
+```
+
+`set` eases to what it is given. For a film, where the host writes every frame, `drawPose(pose, deltaSeconds, { cut })`
+draws exactly that pose; what hangs loose goes on in steps of 1/144 s, so it comes out the same at any frame rate that
+divides 144. `getPose()` gives a frame as data and `renderPose()` draws it again. The canvas is clear where the figure
+is not, colours premultiplied. `src/vnext/pose.ts` describes every value of a pose.
+
+There is no package entry for this player yet: it is reached by its source path.
+
+## 6. Tools
+
+```bash
+tsx scripts/vnext-pack.ts figure <scene dir> <out dir> [--webp QUALITY]
+tsx scripts/vnext-pack.ts hand <hand dir> <out dir> [--webp QUALITY]
+tsx scripts/vnext-compare.ts <package dir> <hand dir> <job.json> <frames.rgb> [--out DIR] [--samples N] [--bench]
+tsx scripts/vnext-preview.ts <packages dir> [--port N]
+tsx scripts/vnext-check-gl.ts [--software] [--engine chromium|firefox|webkit]
+```
+
+`vnext-pack` converts what the offline pipeline makes; `vnext-compare` draws that pipeline's own test frames and tells
+how far apart the pictures are; `vnext-preview` is a page with sliders; `vnext-check-gl` draws a made-up figure on a
+real WebGL2.
+
+## 7. Size and speed
+
+Measured on 2026-12-27 on an Apple M4 whose other work kept the load between 25 and 40, so the times are on the slow
+side. 800 × 960 pixels, two samples a pixel each way, every value of the pose changing in every frame.
+
+| Figure | PNG | WebP, quality 90 | Processor, middle | Whole frame, middle | One in twenty over |
+|---|---|---|---|---|---|
+| short jacket | 4.8 MB | 2.8 MB | 12 ms | 18 ms | 26 ms |
+| jacket and skirt | 4.1 MB | 2.8 MB | 13 ms | 18 ms | 26 ms |
+| bandages, long loose ends | 10.5 MB | 6.3 MB | 22 ms | 32 ms | 42 ms |
+
+The hand adds 1.1 MB once. Most of a frame is the vertices, which the processor works out; an arm that holds still is
+not worked out again. Most of a WebP package is geometry, which a server's brotli takes to under a third.
