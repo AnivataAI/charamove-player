@@ -136,7 +136,7 @@ player.setLight(null) // 渐变到关闭
 
 ```ts
 const mask = new OffscreenCanvas(canvas.width, canvas.height)
-const drawn = player.renderParts([['front-hair', 'back-hair'], ['topwear', 'bottomwear']], () => {
+player.renderParts([['front-hair', 'back-hair'], ['topwear', 'bottomwear']], () => {
   // 只有在这里面，画布上才是占比图，要当场拷走
   mask.getContext('2d')!.drawImage(canvas, 0, 0)
 })
