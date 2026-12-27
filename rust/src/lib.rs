@@ -9,6 +9,12 @@
 //!
 //! The modules are public for the apps built on this crate and carry no promise between versions
 //! before 1.0; the names re-exported here are the ones to use.
+//!
+//! The renderer, and wgpu with it, is the feature `render`, on by default: a host that draws `FigureCore`'s frames
+//! itself leaves it out (`default-features = false`).
+
+// (Without the renderer, what is only for it has no use.)
+#![cfg_attr(not(feature = "render"), allow(dead_code, unused_imports))]
 
 // The files sit in folders named as the TypeScript and Swift players' are (README.md), while the modules stay flat:
 // `#[path]` keeps `crate::hair` from becoming `crate::hair::hair`, and every `super::` and visibility as it was. A new
@@ -37,6 +43,7 @@ pub mod capability;
 #[doc(hidden)]
 #[path = "body/chest.rs"]
 pub mod chest;
+#[cfg(feature = "render")]
 #[path = "render/clip_masks.rs"]
 mod clip_masks;
 #[doc(hidden)]
@@ -129,10 +136,13 @@ pub mod keyform;
 #[doc(hidden)]
 #[path = "light/light.rs"]
 pub mod light;
+#[cfg(feature = "render")]
 #[path = "clothes/glint_pass.rs"]
 mod glint_pass;
+#[cfg(feature = "render")]
 #[path = "render/levels.rs"]
 mod levels;
+#[cfg(feature = "render")]
 #[path = "light/light_pass.rs"]
 mod light_pass;
 #[doc(hidden)]
@@ -183,6 +193,7 @@ pub mod posture;
 #[path = "face/rebound.rs"]
 pub mod rebound;
 #[doc(hidden)]
+#[cfg(feature = "render")]
 #[path = "render/render.rs"]
 pub mod render;
 #[doc(hidden)]
@@ -240,6 +251,7 @@ pub use package::{
 pub use player::{FigurePlayer, Prepared};
 pub use pose::{FigurePose, POSE_VERSION, PoseError};
 pub use posture::{Field, body_lift_limit};
+#[cfg(feature = "render")]
 pub use render::{ATLAS_FORMAT, Renderer};
 pub use response::{Inertia, PoseResponse, respond};
 pub use shoulder::{Shoulders, Touch};

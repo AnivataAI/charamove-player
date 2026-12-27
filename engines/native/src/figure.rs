@@ -79,7 +79,7 @@ impl Layers {
 
 impl Figure {
     pub fn read(manifest: &[u8], atlas_png: &[u8], seed: u64) -> Result<Figure, RigError> {
-        let core = FigureCore::read_seeded(manifest, atlas_png, seed)?;
+        let core = FigureCore::read_for_frames(manifest, atlas_png, seed)?;
         let layers = Layers::of(&core);
         Ok(Figure { core, broken: false, layers, frame: None, masks: Vec::new(), draws: Vec::new(), glints: Vec::new() })
     }
@@ -294,6 +294,11 @@ mod tests {
 
         let runs: Vec<_> = masks(&MaskDraw { layer: 2, triangles: vec![3..9, 12..15], channel: Channel::FaceCoverage, weight: 0.5 }).map(|m| (m.layer, m.channel, m.first_index, m.index_count, m.weight)).collect();
         assert_eq!(runs, [(2, 3, 3, 6, 0.5), (2, 3, 12, 3, 0.5)]);
+        let channels = [Channel::LeftEye, Channel::RightEye, Channel::FaceSilhouette, Channel::FaceCoverage];
+        for (i, channel) in channels.into_iter().enumerate() {
+            let one = masks(&MaskDraw { layer: 0, triangles: vec![0..3, 3..6], channel, weight: 1.0 }).next().unwrap();
+            assert_eq!(one.channel, i as u32);
+        }
     }
 
     /// Each kind, clip and place by the face as the header numbers them.

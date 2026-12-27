@@ -93,8 +93,7 @@ typedef struct CharamoveNumber {
     float rest;
     float min;
     float max;
-    /* 1 for a number that raises a modelled gesture arm, which no frame carries (docs/engine-support.json); a drawn
-     * one it raises all the same. */
+    /* 1 for a number whose part no frame carries (docs/engine-support.json). None is so today. */
     uint32_t unsupported;
 } CharamoveNumber;
 

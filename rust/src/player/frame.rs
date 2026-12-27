@@ -25,8 +25,8 @@ use crate::stage::{Pose, PoseFrame};
 /// What this crate draws that a frame here does not carry, as `docs/engine-support.json` lists it (docs/engine-export.md
 /// §3): a plugin cannot show them yet.
 pub const UNSUPPORTED: [&str; 7] = [
-    // The modelled gesture arms are drawn by their own pipeline, not here, nor her body's answer to them (her drawn
-    // gesture arms, and her answer to them, are in the frame).
+    // The models of her gesture arms are drawn by a pipeline of their own, not here: read for its frames
+    // (`FigureCore::read_for_frames`), she raises the same arms flat, as drawn.
     "gesture-arms",
     // The light over her (docs/light.md) is a pass of its own over the whole frame.
     "light",
@@ -46,9 +46,8 @@ pub const UNSUPPORTED: [&str; 7] = [
 /// The driver switches a frame here does not read (`UNSUPPORTED`): none.
 pub const UNSUPPORTED_SWITCHES: [&str; 0] = [];
 
-/// The driver numbers whose part a frame here does not carry: the gesture arms' (`UNSUPPORTED`), which raise her
-/// modelled arms (not in the frame) as well as her drawn ones (in it).
-pub const UNSUPPORTED_NUMBERS: [&str; 8] = ["handWaveL", "handPointL", "handChestL", "handChinL", "handWaveR", "handPointR", "handChestR", "handChinR"];
+/// The driver numbers whose part a frame here does not carry (`UNSUPPORTED`): none.
+pub const UNSUPPORTED_NUMBERS: [&str; 0] = [];
 
 /// What does not change while the package is the same: the atlas, every vertex's place in it, the triangles, and
 /// what a renderer needs to know of the layers.
@@ -521,6 +520,8 @@ pub struct FigureCore {
     fixed: Fixed,
     layout: Layout,
     mouth_revision: Option<u64>,
+    /// Her gesture arms' models are played (not `read_for_frames`).
+    modelled: bool,
 }
 
 /// A driver number's key here, by its name in `docs/driver.json`. Not by the name a version 1 pose wrote it under
@@ -575,21 +576,24 @@ impl FigureCore {
     /// (`autoBlink`, `idleSway`, `followPointer`) start off, for the host to play or to turn on; the other switches
     /// start at their rest.
     pub fn read(manifest: &[u8], atlas_png: &[u8]) -> Result<FigureCore, RigError> {
-        FigureCore::read_with(manifest, atlas_png, BasicDriving::seeded(1))
+        Ok(FigureCore::moved_by(Prepared::read(manifest, atlas_png)?, BasicDriving::seeded(1), true))
     }
 
-    /// `read`, what `autoBlink` leaves to chance decided by `seed`: the same seed, the same blinks; figures of different
-    /// seeds, near ones too, do not blink together.
-    pub fn read_seeded(manifest: &[u8], atlas_png: &[u8], seed: u64) -> Result<FigureCore, RigError> {
-        FigureCore::read_with(manifest, atlas_png, BasicDriving::seeded(scattered(seed)))
+    /// `read` for a host that draws `step`'s frames itself (a game engine's plugin). No frame shows a model, so her gesture
+    /// arms with one are raised flat, as drawn (`gesture-arms`); read by `read`, a frame would leave those arms out, and on
+    /// many figures the model is her arm at rest too. It takes a fraction of the time as well. What her blinks leave to
+    /// chance (`autoBlink`, `blink_now`) is decided by `seed`: the same seed, the same blinks; figures of different seeds,
+    /// near ones too, do not blink together. A pose of such a figure (`get_pose`) is not one of hers read by `read`, nor the
+    /// other way round: `pose_frame` gives none.
+    pub fn read_for_frames(manifest: &[u8], atlas_png: &[u8], seed: u64) -> Result<FigureCore, RigError> {
+        Ok(FigureCore::moved_by(Prepared::of_with(Rig::read(manifest, atlas_png)?, false)?, BasicDriving::seeded(scattered(seed)), false))
     }
 
-    fn read_with(manifest: &[u8], atlas_png: &[u8], mut driving: BasicDriving) -> Result<FigureCore, RigError> {
+    fn moved_by(prepared: Prepared, mut driving: BasicDriving, modelled: bool) -> FigureCore {
         for (name, on) in [("autoBlink", false), ("idleSway", false), ("talking", true)] {
             driving.set_switch(name, on);
         }
-        let player = FigurePlayer::with_driving(Rig::read(manifest, atlas_png)?, driving)?;
-        Ok(FigureCore::around(player))
+        FigureCore::around(FigurePlayer::moved_by(prepared, driving), modelled)
     }
 
     /// Reads a package (`manifest.json`, `atlas.png`) and takes it in place of hers (the TypeScript player's
@@ -598,7 +602,7 @@ impl FigureCore {
     /// TypeScript stage keeps of her body (`Stage::carry_on`) go on as they were; the rest of her starts at rest on the
     /// next package, as there. Its `layout` is the next package's from here on. On an error she is left as she was.
     pub fn replace(&mut self, manifest: &[u8], atlas_png: &[u8]) -> Result<(), RigError> {
-        let next = Prepared::read(manifest, atlas_png)?;
+        let next = Prepared::of_with(Rig::read(manifest, atlas_png)?, self.modelled)?;
         self.player.swap(next);
         (self.fixed, self.layout) = FigureCore::made_for(&self.player);
         // The next atlas has its own painted mouth, told anew.
@@ -606,11 +610,11 @@ impl FigureCore {
         Ok(())
     }
 
-    fn around(mut player: FigurePlayer) -> FigureCore {
+    fn around(mut player: FigurePlayer, modelled: bool) -> FigureCore {
         // (A frame shows no modelled arm: `gesture-arms`.)
         player.answer_modelled_arms(false);
         let (fixed, layout) = FigureCore::made_for(&player);
-        FigureCore { player, fixed, layout, mouth_revision: None }
+        FigureCore { player, fixed, layout, mouth_revision: None, modelled }
     }
 
     /// Her frame's fixed parts and layout, made for a player's package.

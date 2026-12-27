@@ -26,6 +26,7 @@ pub mod prepare;
 pub mod reach;
 pub mod side;
 pub(crate) mod touch;
+#[cfg(feature = "render")]
 pub mod view;
 
 #[cfg(test)]

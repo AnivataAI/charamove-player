@@ -45,6 +45,8 @@ jobs:
       # rustup installs the toolchain rust/rust-toolchain.toml names.
       - run: rustup toolchain install
       - run: cargo clippy --locked --all-targets -- -D warnings
+      # As the engine plugins take it: without the renderer.
+      - run: cargo clippy --locked --lib --no-default-features -- -D warnings
       - run: cargo test --locked --release
         env:
           MYRIAD_REQUIRE_GPU: '1'

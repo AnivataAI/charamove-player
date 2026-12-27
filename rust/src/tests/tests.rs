@@ -4760,12 +4760,12 @@ fn the_atlas_on_the_gpu_is_the_packages_own_size_and_her_painted_mouth_its_own_p
     assert_eq!(playback.atlas_read_height, Some(254));
     assert!(rig.atlas.height > 254, "the block is laid below the atlas: {}", rig.atlas.height);
     // Nothing but her painted mouth is read below the package's rows; her skirt reaches down to them.
-    assert_eq!(crate::render::past_rows(playback, rig.atlas.height, 254), Vec::<usize>::new());
+    assert_eq!(crate::package::past_rows(playback, rig.atlas.height, 254), Vec::<usize>::new());
     let skirt_at = playback.layers.iter().position(|l| l.name == "skirt").unwrap();
-    assert_eq!(crate::render::past_rows(playback, rig.atlas.height, 238), vec![skirt_at]);
+    assert_eq!(crate::package::past_rows(playback, rig.atlas.height, 238), vec![skirt_at]);
     // Only the package's rows go on the GPU, unless a layer reaches below them: then all of them.
-    assert_eq!(crate::render::upload_rows(playback, rig.atlas.height, 254), 254);
-    assert_eq!(crate::render::upload_rows(playback, rig.atlas.height, 238), rig.atlas.height);
+    assert_eq!(crate::package::upload_rows(playback, rig.atlas.height, 254), 254);
+    assert_eq!(crate::package::upload_rows(playback, rig.atlas.height, 238), rig.atlas.height);
     assert_eq!(playback.atlas_rows, Some((rig.atlas.height as usize, 254)), "as her mesh has them");
 
     let mut renderer = Renderer::new(&device, &queue, ATLAS_FORMAT, &rig, &Mesh::build(playback).unwrap()).unwrap();
