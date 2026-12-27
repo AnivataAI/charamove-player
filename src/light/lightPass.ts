@@ -294,6 +294,10 @@ export class FigureLighting {
     }
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null)
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.surface.framebuffer)
+    // The copy covers all of it. But ANGLE on Vulkan (SwiftShader) else puts a copy into a surface already read off until
+    // after the canvas is cleared for the colours: every frame but the first is then lit with an empty surface.
+    gl.clearColor(0, 0, 0, 0)
+    gl.clear(gl.COLOR_BUFFER_BIT)
     gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST)
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     this.surfaceFresh = true

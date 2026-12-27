@@ -28,7 +28,7 @@ const WIDTH = 470
 const HEIGHT = 627
 /**
  * The programs the frames must have linked, by what they draw (check-gl.page.ts programName), the layers' at least
- * twice (first, and back from the other variants), and the modelled arms' eight (arm3dView.ts). One missing is a path
+ * twice (first, and back from the other variants), and the modelled arms' nine (arm3dView.ts). One missing is a path
  * of the player's this check no longer takes: a threshold moved, say, so that a size no longer takes its variant.
  */
 const PROGRAMS = ['layers', 'light', 'bust fade', 'spinner', 'layers (LOD bias)', 'layers (Catmull-Rom)', 'layers', 'layers (Catmull-Rom, by level)', 'parts', 'parts (LOD bias)', 'parts (Catmull-Rom)', 'parts']

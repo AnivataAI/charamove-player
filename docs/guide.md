@@ -132,7 +132,7 @@ player.setLight(null) // 渐变到关闭
 
 ### 画面上每个像素是哪类部件（`renderParts`，仅网页版）
 
-要让一个效果只作用于头发、衣服或脸，需要知道这一帧里每个像素看到的是什么。`player.renderParts(groups, read)` 把画布上正在显示的那一帧（`tick` 画的，或 `renderPose` 显示的）再画一遍，画的是占比，不是颜色；画好后同步调用 `read`，返回后再把原来那一帧画回去：
+要让一个效果只作用于头发、衣服或脸，需要知道这一帧里每个像素看到的是什么。`player.renderParts(groups, read)` 把画布上正在显示的那一帧（`tick` 画的，或 `renderPose` 显示的）再画一遍，画的是占比，不是颜色；画好后同步调用 `read`，返回后再把那一帧按当前的光照和淡出设置画回去：
 
 ```ts
 const mask = new OffscreenCanvas(canvas.width, canvas.height)

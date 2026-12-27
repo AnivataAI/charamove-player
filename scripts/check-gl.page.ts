@@ -355,6 +355,11 @@ export async function check({ manifest, width, height }: Request): Promise<GlRep
     if (without[i] !== sticker[i] || without[i + 1] !== sticker[i + 1] || without[i + 2] !== sticker[i + 2] || without[i + 3] !== sticker[i + 3])
       report.spinner += 1
   }
+  // The parts of a pose shown while the figure's own last frame is another, the sticker in it.
+  frame(null)
+  parts('shown')
+  // (The parts leave the sticker out: what is compared below is drawn once it has faded.)
+  for (let i = 0; i < 600 && (i === 0 || stage.getPose()?.sticker); i += 1) stage.tick(1 / 60)
   // Unlit (so nothing but the figure is drawn), the atlas drawn far smaller than it is (the LOD-bias variant of the
   // layer shader); at twice the pixels, larger (the Catmull-Rom one): the canvas's buffer is never larger than the
   // package's pixels times the device pixel ratio (atlasSampling.ts, runtimePolicy.ts); and back to the default.

@@ -1,7 +1,7 @@
 import type { AtlasDensity } from './atlasSampling'
 import type { Anime25DRenderableLayer, Anime25DRendererBindings } from './renderer'
 import { AtlasSamplingProgram } from './atlasSamplingProgram'
-import { createAnime25DRendererBindings } from './renderer'
+import { anime25DLayerUsesOwnGeometry, createAnime25DRendererBindings } from './renderer'
 import { compileProgram } from './webglRuntime'
 
 /** What a part is drawn as in place of its colours: 1 in the channel of each group it is of, 0 in the others. */
@@ -30,9 +30,10 @@ export function partShares(groups: readonly (readonly string[])[]): (role: strin
   }
 }
 
-/** The roles there is something to draw of among `layers`, in drawing order. */
-export function drawnRoles(layers: readonly Anime25DRenderableLayer[]): string[] {
-  return [...new Set(layers.filter(layer => layer.vao && layer.indexCount > 0).map(layer => partRole(layer.source.role)))]
+/** The roles there is something to draw of among `layers`, in drawing order; a neck under a `collar` that clips it has no mesh of its own. */
+export function drawnRoles(layers: readonly Anime25DRenderableLayer[], collar: boolean): string[] {
+  return [...new Set(layers.filter(layer => (layer.vao && layer.indexCount > 0) || !anime25DLayerUsesOwnGeometry(layer.renderKind, collar))
+    .map(layer => partRole(layer.source.role)))]
 }
 
 /**

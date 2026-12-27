@@ -67,6 +67,40 @@ test('a shown pose is what the parts are drawn of, and stays shown', async () =>
   })
 })
 
+test('a pose shown with no frame of her own drawn yet has its parts, once there is a size to draw at', async () => {
+  let pose: ReturnType<FigurePlayer['getPose']> = null
+  await withPlayer(async (player) => {
+    await shown(player)
+    pose = player.getPose()!
+    await player.loadAtlas(ATLAS)
+    assert.equal(player.renderParts([['face']], never), false, 'another outfit, nothing drawn of it')
+    assert.ok(player.renderPose(pose))
+    assert.equal(player.renderParts([['face']], () => {}), true)
+  })
+  await withPlayer(async (player) => {
+    await player.loadAtlas(ATLAS)
+    assert.ok(player.renderPose(pose!))
+    assert.equal(player.renderParts([['face']], never), false, 'before resize')
+  })
+})
+
+test('what reading does to her holds: a frame drawn meanwhile is the one drawn back, and one done away with is left', async () => {
+  await withPlayer(async (player, ledger) => {
+    await shown(player)
+    let atRead = 0
+    assert.equal(player.renderParts([['face']], () => {
+      player.tick(1 / 60)
+      atRead = ledger.draws
+    }), true)
+    assert.ok(ledger.draws > atRead)
+    assert.equal(player.renderParts([['face']], () => {
+      player.dispose()
+      atRead = ledger.draws
+    }), true)
+    assert.equal(ledger.draws, atRead)
+  })
+})
+
 test('the frame is drawn back when reading fails, and what failed is thrown', async () => {
   await withPlayer(async (player, ledger) => {
     await shown(player)
@@ -95,8 +129,10 @@ test('a role is drawn in the groups that ask for it, a gesture\'s arm as handwea
   assert.deepEqual(['back-hair', 'handwear', 'arm-variant', 'arm-variant-hand', 'face', 'topwear'].map(shares), [[1, 0, 0], [0, 1, 1], [0, 1, 1], [0, 1, 1], [0, 0, 1], [0, 0, 0]])
   assert.deepEqual(partShares([['arm-variant']])('handwear'), [1, 0, 0])
   assert.throws(() => partShares([[], [], [], []]), RangeError)
-  const layer = (role: string, indexCount = 6) => ({ source: { role }, vao: {}, indexCount }) as unknown as Anime25DRenderableLayer
-  assert.deepEqual(drawnRoles([layer('back-hair'), layer('eyewear', 0), layer('handwear'), layer('arm-variant'), layer('back-hair')]), ['back-hair', 'handwear'])
+  const layer = (role: string, indexCount = 6) => ({ source: { role }, renderKind: role === 'neck' ? 'neck' : 'layer', vao: indexCount ? {} : null, indexCount }) as unknown as Anime25DRenderableLayer
+  const layers = [layer('back-hair'), layer('eyewear', 0), layer('handwear'), layer('arm-variant'), layer('neck', 0), layer('back-hair')]
+  assert.deepEqual(drawnRoles(layers, false), ['back-hair', 'handwear'])
+  assert.deepEqual(drawnRoles(layers, true), ['back-hair', 'handwear', 'neck'])
 })
 
 test('the parts\' shader is the layers\' own but for its colours', () => {

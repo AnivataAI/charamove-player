@@ -801,7 +801,7 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     const shares = partShares(groups)
     const atlas = this.atlasTexture
     const frame = this.poses.frame ?? this.drawn
-    if (this.disposed || this.making || !atlas || !this.drawn || !frame) return false
+    if (this.disposed || this.making || !this.laidOut || !atlas || !frame) return false
     const asShares = this.partShares.ready(this.gl, this.rendererBindings, shares, this.magnification(), this.finerAtlas)
     if (!asShares) return false
     try {
@@ -816,13 +816,15 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
       return true
     }
     finally {
-      drawFrameAgain(this.drawing, atlas, frame)
+      // (The frame there is now: `read` may have drawn another, or done away with her.)
+      const now = this.poses.frame ?? this.drawn
+      if (!this.disposed && this.atlasTexture && now) drawFrameAgain(this.drawing, this.atlasTexture, now)
     }
   }
 
   /** The roles of the layers this figure can draw, for renderParts: also those only some expression or gesture shows. */
   partRoles(): string[] {
-    return drawnRoles(this.layers)
+    return drawnRoles(this.layers, this.collarClip !== null)
   }
 
   /**
