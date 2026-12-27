@@ -16,6 +16,8 @@ const TIP = 4
 const TIP_FROM = 0.75
 /** How far apart the places are that the hair's going is worked out at, in shares of the face's height. */
 const CELL = 0.05
+/** No more places than this: hair that would take more, over a face of next to no height, is let be. */
+const MOST_PLACES = 65536
 
 interface Face { y0: number; y1: number; cy: number }
 interface Lock {
@@ -92,6 +94,7 @@ export function bindHairTogether(layers: readonly Lock[], face: Readonly<Face>):
   top -= cell
   const cols = Math.ceil((right - left) / cell) + 2
   const rows = Math.ceil((bottom - top) / cell) + 2
+  if (!(cell > 0 && cols * rows <= MOST_PLACES)) return
   const chains = locks.flatMap(({ secondaryDeformation }) => secondaryDeformation.springs!.map(({ chain }) => chain))
   const joints = chains.reduce((sum, chain) => sum + chain.links + 1, 0)
   const parts = joints + chains.reduce((sum, chain) => sum + chain.links, 0)

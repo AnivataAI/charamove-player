@@ -299,6 +299,7 @@ public struct RigSceneMotion: Sendable {
         let worked = visibleIDs.union(modelled.followed).union(geometry.cutsOthers)
         let required = worked.union(bindings.surfaces.requiredHosts(visible: worked))
         if collar != nil { try presentCollar(driver: input.driver) }
+        if secondary.expression.phys { bindings.writeFrontHairGoing() }
         var dirty = Set<Int>(), evaluated = Set<Int>()
         for i in bindings.layers.indices { try presentLayer(i,sample: sample,change: change,required: required,driver: input.driver,time: input.time,loop: input.loopSeconds,dirty: &dirty,evaluated: &evaluated) }
         var frame = try settle(input,sample: sample,change: change,opacities: opacities,visible: visibleIDs,worked: worked,dirty: dirty,evaluated: evaluated,lifts: gestures.lifts(time: visible.time))

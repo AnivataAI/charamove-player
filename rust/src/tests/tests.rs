@@ -3827,6 +3827,25 @@ fn her_side_hair_hangs_back_from_a_tilt_all_across_and_goes_with_her_bangs_over_
     assert!(most(&bang) > 0.1 && most(&bang) < 2.0 && most(&side) < 2.0, "{} {}", most(&bang), most(&side));
 }
 
+/// `isCutOffLock`: a lock that starts below the middle of her face, 130, is not held at the hairline.
+#[test]
+fn front_hair_cut_off_the_hair_it_lies_on_is_held_by_no_hairline() {
+    let lock = |name: &str, y: f64| {
+        let mut lock = layer(name, "front-hair", None, None, [60.0, y, 180.0, 120.0]);
+        (lock["group"], lock["phys"]) = (json!("head"), json!("hair"));
+        lock["strands"] = json!([{"x": 100, "rootY": y + 1.0, "tipY": y + 119.0}, {"x": 200, "rootY": y + 1.0, "tipY": y + 119.0}]);
+        lock
+    };
+    let mut profile = shell();
+    (profile["hair"]["hairlinePin"]["enabled"], profile["hair"]["hairlinePin"]["mode"]) = (json!(true), json!("strand-roots"));
+    let layers = vec![lock("front-hair-1", 120.0), lock("front-hair-2", 140.0), layer("face", "face", None, None, [90.0, 60.0, 120.0, 140.0])];
+    let playback = Playback::read(&manifest_with(layers, json!({"shellProfile": profile}))).unwrap();
+    let mesh = Mesh::build(&playback).unwrap();
+    let hair = crate::hair::Hair::new(&playback, &mesh);
+    let held = |i: usize| hair.held(&mesh.ranges[i].clone().unwrap()).unwrap().0.is_some();
+    assert_eq!([held(0), held(1)], [true, false]);
+}
+
 #[test]
 fn a_lock_is_set_where_it_hangs_by_its_first_step_with_time_in_it() {
     let mut hair = layer("back-hair", "back-hair", None, None, [60.0, 20.0, 180.0, 360.0]);
