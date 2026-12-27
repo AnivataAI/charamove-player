@@ -98,6 +98,7 @@ private struct Locks {
     let two = [[100.0, 200, 50, 250], [180, 280, 50, 250]]
     #expect(try Locks(two, faceHeight: 0) == nil)
     #expect(try Locks(two, faceHeight: 1) == nil)
+    #expect(try Locks(two, faceHeight: 10) == nil)
 }
 
 @Test func onlyALockThatStartsBelowTheMiddleOfTheFaceIsOneCutOffTheHairItLiesOn() {

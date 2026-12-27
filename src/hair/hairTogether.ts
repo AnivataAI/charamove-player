@@ -16,8 +16,8 @@ const TIP = 4
 const TIP_FROM = 0.75
 /** How far apart the places are that the hair's going is worked out at, in shares of the face's height. */
 const CELL = 0.05
-/** No more places than this: hair that would take more, over a face of next to no height, is let be. */
-const MOST_PLACES = 65536
+/** No more places times chains than this, some five times what the widest hair takes: hair that would take more is let be. */
+const MOST_WORK = 131072
 
 interface Face { y0: number; y1: number; cy: number }
 interface Lock {
@@ -42,7 +42,7 @@ export interface HairGoing {
   partY: Float64Array
   /** Each place's share of those: from `from[place]` to `from[place + 1]`, share `share` of part `part`. */
   from: Uint32Array
-  part: Uint16Array
+  part: Uint32Array
   share: Float32Array
   /** This frame's going at each place. */
   x: Float64Array
@@ -94,8 +94,8 @@ export function bindHairTogether(layers: readonly Lock[], face: Readonly<Face>):
   top -= cell
   const cols = Math.ceil((right - left) / cell) + 2
   const rows = Math.ceil((bottom - top) / cell) + 2
-  if (!(cell > 0 && cols * rows <= MOST_PLACES)) return
   const chains = locks.flatMap(({ secondaryDeformation }) => secondaryDeformation.springs!.map(({ chain }) => chain))
+  if (!(cell > 0 && cols * rows * chains.length <= MOST_WORK)) return
   const joints = chains.reduce((sum, chain) => sum + chain.links + 1, 0)
   const parts = joints + chains.reduce((sum, chain) => sum + chain.links, 0)
   /** What each place's hair goes by, by the parts, and how much hair it counts under `parts`. */
@@ -139,7 +139,7 @@ export function bindHairTogether(layers: readonly Lock[], face: Readonly<Face>):
     partX: new Float64Array(parts),
     partY: new Float64Array(parts),
     from: new Uint32Array(field.length + 1),
-    part: new Uint16Array(field.reduce((sum, shares) => sum + Math.max(0, shares.size - 1), 0)),
+    part: new Uint32Array(field.reduce((sum, shares) => sum + Math.max(0, shares.size - 1), 0)),
     share: new Float32Array(field.reduce((sum, shares) => sum + Math.max(0, shares.size - 1), 0)),
     x: new Float64Array(field.length),
     y: new Float64Array(field.length),

@@ -12,8 +12,8 @@ struct RigHairTogether: Sendable {
     private static let tip = 4.0, tipFrom = 0.75
     /// How far apart the places are that the hair's going is worked out at, in shares of the face's height.
     private static let cell = 0.05
-    /// No more places than this: hair that would take more, over a face of next to no height, is let be.
-    private static let mostPlaces = 65536.0
+    /// No more places times chains than this, some five times what the widest hair takes: hair that would take more is let be.
+    private static let mostWork = 131_072.0
     /// Half a lock's width, as a share of its length, for turning its width with its bend (LOCK_HALF_WIDTH_SHARE).
     static let lockHalfWidthShare = 0.15
 
@@ -112,9 +112,9 @@ struct RigHairTogether: Sendable {
         left -= size; top -= size
         let across = ((right - left) / size).rounded(.up) + 2, down = ((bottom - top) / size).rounded(.up) + 2
         // (A size that is no number is over it too.)
-        guard size > 0, across * down <= mostPlaces else { return nil }
-        let grid = Grid(left: left,top: top,cell: size,cols: Int(across),rows: Int(down))
         let chains = locks.flatMap { lock in lock.springs.map(\.chain) }
+        guard size > 0, across * down * Double(chains.count) <= mostWork else { return nil }
+        let grid = Grid(left: left,top: top,cell: size,cols: Int(across),rows: Int(down))
         let joints = chains.reduce(0) { $0 + $1.links + 1 }, parts = joints + chains.reduce(0) { $0 + $1.links }
         var field = [Shares](repeating: .init(),count: grid.cols * grid.rows)
         var joint = 0, link = joints
@@ -141,9 +141,8 @@ struct RigHairTogether: Sendable {
     /// What a place's hair goes by: how much hair there is, and its share of each part, in the order they came.
     private struct Shares {
         var hair = 0.0, of = [(part: Int, share: Double)]()
-        mutating func add(_ part: Int, _ share: Double) {
-            if let at = of.firstIndex(where: { $0.part == part }) { of[at].share += share } else { of.append((part,share)) }
-        }
+        /// (A lock comes to a place once, each time with parts of its own.)
+        mutating func add(_ part: Int, _ share: Double) { of.append((part,share)) }
     }
     /// The places, `cell` apart.
     private struct Grid {

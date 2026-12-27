@@ -13,8 +13,8 @@ const TIP: f64 = 4.0;
 const TIP_FROM: f64 = 0.75;
 /// How far apart the places are that the hair's going is worked out at, in shares of the face's height.
 const CELL: f64 = 0.05;
-/// No more places than this: hair that would take more, over a face of next to no height, is let be.
-const MOST_PLACES: f64 = 65536.0;
+/// No more places times chains than this, some five times what the widest hair takes: hair that would take more is let be.
+const MOST_WORK: f64 = 131_072.0;
 /// Half a lock's width, as a share of its length, for turning its width with its bend (`LOCK_HALF_WIDTH_SHARE`).
 pub(crate) const LOCK_HALF_WIDTH_SHARE: f64 = 0.15;
 
@@ -78,15 +78,6 @@ struct Shares {
     of: Vec<(usize, f64)>,
 }
 
-impl Shares {
-    fn add(&mut self, part: usize, share: f64) {
-        match self.of.iter_mut().find(|(p, _)| *p == part) {
-            Some((_, sum)) => *sum += share,
-            None => self.of.push((part, share)),
-        }
-    }
-}
-
 /// Binds the front hair's locks to one another, over a face so high; one lock alone has none to part from
 /// (`bindHairTogether`).
 pub(crate) fn bind(locks: &[Lock<'_>], face_height: f64) -> Option<(Going, Vec<Together>)> {
@@ -103,12 +94,12 @@ pub(crate) fn bind(locks: &[Lock<'_>], face_height: f64) -> Option<(Going, Vec<T
     top -= cell;
     let (across, down) = (((right - left) / cell).ceil() + 2.0, ((bottom - top) / cell).ceil() + 2.0);
     // (Written so that a size that is no number is over it too.)
-    let within = cell > 0.0 && across * down <= MOST_PLACES;
+    let count: usize = locks.iter().map(|lock| lock.chains.len()).sum();
+    let within = cell > 0.0 && across * down * count as f64 <= MOST_WORK;
     if !within {
         return None;
     }
     let (cols, rows) = (across as usize, down as usize);
-    let count: usize = locks.iter().map(|lock| lock.chains.len()).sum();
     let links = count * (LINKS + 1);
     let mut field = vec![Shares::default(); cols * rows];
     let mut first = 0;
@@ -118,6 +109,7 @@ pub(crate) fn bind(locks: &[Lock<'_>], face_height: f64) -> Option<(Going, Vec<T
             let at = |value: &dyn Fn(usize) -> f32| by[0] * value(corners[0]) as f64 + by[1] * value(corners[1]) as f64 + by[2] * value(corners[2]) as f64;
             let along = at(&|v| lock.along[v]).clamp(0.0, 1.0);
             let pin = lock.pins.map_or(0.0, |pins| at(&|v| pins[v]));
+            // (A lock comes to a place once, each time with parts of its own.)
             let shares = &mut field[place];
             shares.hair += 1.0;
             for (k, chain) in lock.chains.iter().enumerate() {
@@ -128,16 +120,16 @@ pub(crate) fn bind(locks: &[Lock<'_>], face_height: f64) -> Option<(Going, Vec<T
                 let (joint, link) = ((first + k) * (LINKS + 1), links + (first + k) * LINKS);
                 let down = along * LINKS as f64;
                 let upper = (down.floor() as usize).min(LINKS - 1);
-                shares.add(joint + upper, weight * ((upper + 1) as f64 - down));
-                shares.add(joint + upper + 1, weight * (down - upper as f64));
+                shares.of.push((joint + upper, weight * ((upper + 1) as f64 - down)));
+                shares.of.push((joint + upper + 1, weight * (down - upper as f64)));
                 // As a lock's width turns with it (`Hair::apply`).
                 let reach = LOCK_HALF_WIDTH_SHARE * chain.link_length * LINKS as f64;
                 let across = weight * (left + (place % cols) as f64 * cell - chain.root_x).clamp(-reach, reach);
                 let middle = (down - 0.5).clamp(0.0, (LINKS - 1) as f64);
                 let before = (middle.floor() as usize).min(LINKS - 2);
-                shares.add(link + before, across * ((before + 1) as f64 - middle));
+                shares.of.push((link + before, across * ((before + 1) as f64 - middle)));
                 if middle > before as f64 {
-                    shares.add(link + before + 1, across * (middle - before as f64));
+                    shares.of.push((link + before + 1, across * (middle - before as f64)));
                 }
             }
         });
@@ -398,7 +390,7 @@ mod tests {
         let rest = [[0.0, 0.0], [100.0, 0.0], [0.0, 100.0]];
         let lock = || Lock { rest: &rest, triangles: vec![[0, 1, 2]], weights: &[1.0; 3], along: &[0.0, 0.0, 1.0], pins: None, chains: vec![Hung { root_x: 0.0, amplitude: 1.0, link_length: 20.0 }] };
         assert!(bind(&[lock(), lock()], 100.0).is_some());
-        assert!(bind(&[lock(), lock()], 1.0).is_none() && bind(&[lock(), lock()], 0.0).is_none());
+        assert!(bind(&[lock(), lock()], 5.0).is_none() && bind(&[lock(), lock()], 0.0).is_none());
     }
 
     #[test]

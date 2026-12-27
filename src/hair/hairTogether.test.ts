@@ -108,7 +108,7 @@ test('one lock alone, and hair behind the face, are let be', () => {
   writeFrontHairGoing([front, back])
   // And hair over a face of next to no height.
   const locks = [lock(100, 200, 50, 250), lock(180, 280, 50, 250)]
-  for (const y1 of [0, 1]) {
+  for (const y1 of [0, 1, 10]) {
     bindHairTogether(locks, { ...face, y1 })
     assert.equal(locks[0].secondaryDeformation.hairTogether, null)
   }
