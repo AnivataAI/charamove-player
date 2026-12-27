@@ -38,6 +38,17 @@ export function arm3DBoneBorne(a: ArrayLike<number>, b: ArrayLike<number>, c: Ar
 }
 
 /**
+ * The corners (x, y each, clockwise from the top left) of the portrait's hanging forearm (its `rect`, the arm's
+ * points hanging `at`) where the forearm runs from `elbow` to `wrist` now. By the forearm alone: fitted to the whole
+ * arm, an arm that bends as she sways would shear it, and it would come out beside the modelled one.
+ */
+export function arm3DRestCorners([x, y, w, h]: readonly number[], at: ArrayLike<number>, elbow: V3, wrist: V3): number[] {
+  const e = [at[2], at[3]]
+  const to = [at[4], at[5]]
+  return [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].flatMap(([cx, cy]) => arm3DBoneBorne(e, to, elbow, wrist, cx, cy))
+}
+
+/**
  * Which side of the elbow's middle a point of the canvas lies: `n·p + c` over 0 on the upper arm's (s to e), under on the
  * forearm's (e to w), as [nx, ny, c]. Of an arm folded onto itself, neither.
  */
