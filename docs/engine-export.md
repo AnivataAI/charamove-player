@@ -270,6 +270,7 @@ bundle is called after the package's folder unless `--name` is given.
 An engine plugin does not draw with the player's renderer; it asks the Rust crate (`rust/`,
 `myriad_figure_player::FigureCore`) for each frame as numbers and draws them with the engine's own meshes and
 shaders. Nothing in it is any engine's: Godot's plugin wraps it first, Unity's and Unreal's will wrap the same.
+A plugin that is not in Rust calls it through its C interface, `engines/native/` (§8.1).
 
 ```rust
 use myriad_figure_player::FigureCore;
@@ -334,3 +335,22 @@ rust/fixtures/frame-oracle.json` makes the reference again, with Chromium from `
 `rust/fixtures/frame-oracle-neck-depth.json` is the same with the test figure's torso given a `neckDepth` (0.4, as a
 bust's package may give one; kept in the file as `neckDepth`), made again by `FRAME_ORACLE_NECK_DEPTH=0.4 pnpm exec
 tsx rust/scripts/frame-oracle.ts > rust/fixtures/frame-oracle-neck-depth.json`.
+
+### 8.1 From C
+
+`engines/native/` builds the core as a shared library, `charamove_player`, whose interface is one header,
+`engines/native/include/charamove_player.h`: what §8 says, with `Layout` and `Frame` as structs of flat arrays. The
+header is where its rules are written; in short:
+
+- `charamove_read`, `charamove_layout`, `charamove_step` and `charamove_free` are the whole of a figure's life;
+  numbers and switches are set by their index in `charamove_numbers` and `charamove_switches`, which list
+  `parameters.json` in its order.
+- A call that fails returns a status and leaves the reason in `charamove_last_error()`; no panic crosses the
+  interface.
+- The arrays are the library's: a layout's hold until the package is replaced or the figure freed, a frame's until
+  the next step.
+- Figures share nothing, and each may be used from a thread of its own.
+- `CHARAMOVE_ABI_VERSION` goes up with any change to the interface; a host checks that `charamove_abi_version()` is
+  equal to it.
+
+Its test compiles a host in C and holds everything it is handed to the core's own numbers, bit for bit.

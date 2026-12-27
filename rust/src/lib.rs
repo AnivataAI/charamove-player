@@ -246,6 +246,9 @@ pub use shoulder::{Shoulders, Touch};
 pub use stage::{Pose, PoseFrame, Stage, StageFrame, Sticker};
 pub use turn::HeadTurn;
 
+/// This crate's version, for a host that shows it (a plugin's library cannot ask Cargo for a dependency's).
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 static STEADY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Every chance she takes comes out even, 0.5, as the Mac's player is driven to be set beside
