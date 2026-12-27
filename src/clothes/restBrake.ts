@@ -8,6 +8,9 @@
  * support still, is it braked: sprung harder and all but critically damped, the way an animator draws one follow-through
  * and a settle. The brake is off once the support moves again.
  *
+ * A thing tied close to the body (a bow at the throat or on the waist) is caught sooner: from when it passes where it
+ * rests on its way out, so it is thrown less far too, and is not seen still swinging long after the head has stopped.
+ *
  * Still is told by share, not by speed: the support moves slower than STILL of how fast it did in the last second.
  * That holds at any size of move and any scale of figure, and a breath or a slow sway going on by itself is never still.
  * One that starts right after a quick move stops is, beside that move: the brake stays on through its start, for as
@@ -48,6 +51,9 @@ export class RestBrake {
   /** Whether it has swung out that way, past where it rests, since the support stopped (and not only been left behind). */
   private thrown = false
 
+  /** `caught`: braked on its way out already, not only on its way back. */
+  constructor(private readonly caught = false) {}
+
   reset(): void {
     this.amount = this.level = this.fastest = this.swiftest = this.braked = this.headingX = this.headingY = 0
     this.still = this.paused = this.thrown = false
@@ -77,7 +83,7 @@ export class RestBrake {
   step(h: number, x: number, y: number, vx: number, vy: number): void {
     const returning = x * vx + y * vy < 0
     if (this.paused && !returning && x * this.headingX + y * this.headingY > 0) this.thrown = true
-    const on = this.still && this.braked < LASTS && (this.braked > 0 || (this.thrown && returning))
+    const on = this.still && this.braked < LASTS && (this.braked > 0 || (this.thrown && (returning || this.caught)))
     if (on) this.braked += h
     this.amount += ((on ? 1 : 0) - this.amount) * (1 - Math.exp(-h / (on ? ON : OFF)))
   }

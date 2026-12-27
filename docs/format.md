@@ -1259,9 +1259,10 @@ Once the garment is still, a piece swings out past where it rests once, and is b
 (`src/clothes/restBrake.ts`): sprung harder and nearly critically damped until it is at rest or the garment moves again.
 While the garment moves it is not braked, unless it moves less than a quarter as fast as it did in the last second or so:
 a slow move that starts right after a quick one stops finds the brake still on, for 1.2 seconds at most. An earring, and a charm that does not hang from the
-hair or from a head ornament, is braked the same way. A bow is braked when it is tied at least 0.45 face heights below
-the chin (`anchors.face`) and its `bone` is not one of the hips, the waist, an arm or a leg; one at the throat or on
-the waist rings out.
+hair or from a head ornament, is braked the same way. So is a bow tied at least 0.45 face heights below the chin
+(`anchors.face`) whose `bone` is not one of the hips, the waist, an arm or a leg. One at the throat or on the waist is
+braked sooner, from when it passes where it rests on its way out, and so swings out less far; one on an arm or a leg, or
+in the hair (`bone` `head`), rings out.
 
 #### 5.10.2 Chains of its own
 

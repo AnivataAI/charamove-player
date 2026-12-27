@@ -111,15 +111,24 @@ public struct RigPieceSwing: Sendable {
     /// FINEST: how far round its swing (rad) a joint is stepped at once, at most. A joint is sprung to the one before it too,
     /// up to 5.5 times its own spring, and a step diverges from about 0.45; none unbraked is stepped finer for it.
     static let finest = 0.2
-    /// CHEST_DROP, BELOW_CHEST: how far below the chin a bow is tied to hang on the chest, in face heights, and what a bow
-    /// on the hips or a limb is carried by.
+    /// CHEST_DROP, WAIST, LIMB: how far below the chin a bow is tied to hang on the chest, in face heights, and what a bow on
+    /// the waist or on a limb is carried by.
     static let chestDrop = 0.45
-    static let belowChest = ["pelvis","hip","waist","thigh","knee","leg","shin","ankle","foot","arm","elbow","wrist","hand"]
+    static let waist = ["pelvis","hip","waist"]
+    static let limb = ["thigh","knee","leg","shin","ankle","foot","arm","elbow","wrist","hand"]
 
-    /// pieceSettles: whether a piece is brought to rest once its body is still (RigRestBrake): all but a bow at the throat
-    /// or on the waist, told by where it is tied, which rings out as its spring does.
-    static func settles(_ kind: Kind, anchorY: Double, bone: String, face: (y0: Double, y1: Double)) -> Bool {
-        kind != .bow || (!says(bone,belowChest) && anchorY - face.y1 >= chestDrop * (face.y1 - face.y0))
+    /// How a piece is brought to rest once its body is still (RigRestBrake): not at all, it rings out as its spring does; on
+    /// its way back from where it is thrown; or on its way out already.
+    public enum Settles: Sendable { case rings, back, caught }
+
+    /// pieceSettles: a bow at the throat or on the waist is caught, one on a limb or in the hair rings out, told by where it
+    /// is tied; all else is braked on its way back.
+    static func settles(_ kind: Kind, anchorY: Double, bone: String, face: (y0: Double, y1: Double)) -> Settles {
+        if kind != .bow { return .back }
+        if says(bone,waist) { return .caught }
+        if says(bone,limb) { return .rings }
+        if anchorY - face.y1 >= chestDrop * (face.y1 - face.y0) { return .back }
+        return says(bone,["head","hair"]) ? .rings : .caught
     }
 
     /// `Math.min`, `Math.max`: not a number if either is not.
@@ -198,12 +207,12 @@ public struct RigPieceSwing: Sendable {
     /// The screen's linear map at rest (the first frame): which way is down as drawn.
     var restMap: [Double]? = nil
     let faceHeight: Double
-    /// Whether it is brought to rest once its body is still (RigRestBrake), or rings out as its spring does.
-    let settles: Bool
+    /// How it is brought to rest once its body is still.
+    let settles: Settles
 
     /// A piece of `kind` and `material` whose vertices at rest are `rest` (the layer's px), `drawn` of them its own,
     /// tied at `anchor`, on a figure whose face is `faceHeight` px high; `given`: the chains the package gives it.
-    public init(kind: Kind, material: Material, rest: [SIMD2<Float>], drawn: [Int], anchor: SIMD2<Double>, faceHeight: Double, settles: Bool = true, given: [[SIMD2<Double>]]? = nil) {
+    public init(kind: Kind, material: Material, rest: [SIMD2<Float>], drawn: [Int], anchor: SIMD2<Double>, faceHeight: Double, settles: Settles = .back, given: [[SIMD2<Double>]]? = nil) {
         self.kind = kind; self.material = material; self.faceHeight = faceHeight; self.settles = settles
         phase = (anchor.x * 0.013 + anchor.y * 0.007).truncatingRemainder(dividingBy: 2 * Double.pi)
         let points = drawn.map { SIMD2(Double(rest[$0].x),Double(rest[$0].y)) }
@@ -314,7 +323,7 @@ public struct RigPieceSwing: Sendable {
                     if Self.hypot(vx,vy) > Self.hypot(ledX,ledY) { ledX = vx; ledY = vy }
                     pushed = Self.jsMax(pushed,size)
                 }
-                if settles { chain.brake.carry(dt,ledX,ledY,change: pushed / (2 * Double.pi * Double(chain.frequency[chain.count - 1]))) }
+                if settles != .rings { chain.brake.carry(dt,ledX,ledY,change: pushed / (2 * Double.pi * Double(chain.frequency[chain.count - 1]))) }
                 chain.lastCarried = chain.carried
                 chains[n] = chain
             }
@@ -376,7 +385,7 @@ public struct RigPieceSwing: Sendable {
     /// step: one step of a chain, a damped spring back toward hanging as drawn, pushed the other way by the body's
     /// acceleration and aside by the air (at `time`; none when it is not a number), each joint sprung again toward the
     /// line of the joint before it.
-    static func step(_ chain: inout Chain, h: Double, time: Double, map: [Double], kind: Kind, material m: Material, phase: Double, faceHeight: Double, settles: Bool, loop: Double) {
+    static func step(_ chain: inout Chain, h: Double, time: Double, map: [Double], kind: Kind, material m: Material, phase: Double, faceHeight: Double, settles: Settles, loop: Double) {
         let ra = map[0], rb = map[1], rc = map[2], rd = map[3]
         let rootX = Double(chain.carried[0]), rootY = Double(chain.carried[1])
         let face = faceHeight * abs(ra * rd - rb * rc).squareRoot()
@@ -413,9 +422,10 @@ public struct RigPieceSwing: Sendable {
             chain.offset[i * 2] = Float(ux + Double(chain.velocity[i * 2]) * h)
             chain.offset[i * 2 + 1] = Float(uy + Double(chain.velocity[i * 2 + 1]) * h)
         }
-        if settles {
+        if settles != .rings {
             let tip = chain.count * 2 - 2
-            chain.brake.step(h,x: Double(chain.offset[tip]) - hungX,y: Double(chain.offset[tip + 1]) - hungY,vx: Double(chain.velocity[tip]),vy: Double(chain.velocity[tip + 1]))
+            let offX = Double(chain.offset[tip]) - hungX, offY = Double(chain.offset[tip + 1]) - hungY
+            chain.brake.step(h,x: offX,y: offY,vx: Double(chain.velocity[tip]),vy: Double(chain.velocity[tip + 1]),caught: settles == .caught)
         }
     }
 
