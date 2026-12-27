@@ -140,6 +140,23 @@ jobs:
           path: ${{ runner.temp }}/smoke.png
           if-no-files-found: ignore
 
+  # The core's C interface (engines/native/, docs/engine-export.md §8.1): a host in C, compiled against its header and
+  # linked to the library, is handed what the core says, number for number.
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: engines/native
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked --release
+
   # Sequence frames (docs/engine-export.md §4.1): the test figure recorded in headless Chromium on SwiftShader, checked
   # (no empty frame, every clip moves) and written into a bundle by the export crate, which checks the index and files.
   frames:

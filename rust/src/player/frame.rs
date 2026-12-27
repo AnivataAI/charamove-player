@@ -555,6 +555,15 @@ pub const BUST_FADE: f32 = 0.12;
 /// The longest substep (the TypeScript stage's `MAX_ANIMATION_STEP_SECONDS`).
 pub const SUBSTEP: f64 = crate::player::SUBSTEP;
 
+/// `seed` with its bits spread over the whole number (SplitMix64's finaliser): the generator behind
+/// `BasicDriving::seeded` starts slowly from a small number and takes two neighbours for one.
+fn scattered(seed: u64) -> u64 {
+    let mut z = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
+}
+
 impl FigureCore {
     /// Whether she still keeps her atlas as it came, and has arms bound from it (`[L, R]` modelled).
     #[cfg(test)]
@@ -566,7 +575,16 @@ impl FigureCore {
     /// (`autoBlink`, `idleSway`, `followPointer`) start off, for the host to play or to turn on; the other switches
     /// start at their rest.
     pub fn read(manifest: &[u8], atlas_png: &[u8]) -> Result<FigureCore, RigError> {
-        let mut driving = BasicDriving::seeded(1);
+        FigureCore::read_with(manifest, atlas_png, BasicDriving::seeded(1))
+    }
+
+    /// `read`, what `autoBlink` leaves to chance decided by `seed`: the same seed, the same blinks; figures of different
+    /// seeds, near ones too, do not blink together.
+    pub fn read_seeded(manifest: &[u8], atlas_png: &[u8], seed: u64) -> Result<FigureCore, RigError> {
+        FigureCore::read_with(manifest, atlas_png, BasicDriving::seeded(scattered(seed)))
+    }
+
+    fn read_with(manifest: &[u8], atlas_png: &[u8], mut driving: BasicDriving) -> Result<FigureCore, RigError> {
         for (name, on) in [("autoBlink", false), ("idleSway", false), ("talking", true)] {
             driving.set_switch(name, on);
         }
@@ -685,6 +703,11 @@ impl FigureCore {
     /// host sets. False for any other name.
     pub fn set_switch(&mut self, name: &str, on: bool) -> bool {
         self.player.set_switch(name, on)
+    }
+
+    /// One of those switches as last set, by its name (as `read` starts it until set). `None` for any other name.
+    pub fn switch(&self, name: &str) -> Option<bool> {
+        self.player.driving().target_switches().get(name)
     }
 
     /// The pointer over her canvas, −1…1 across and down it, and whether it is over it: her head and eyes follow it

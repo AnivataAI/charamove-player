@@ -1183,3 +1183,30 @@ fn a_pose_stepped_for_the_renderer_is_the_frame_stepped_for_a_host() {
     // Followed there at its rates, not set at once.
     assert!(posed.current("torsoTurn").unwrap() > -0.4);
 }
+
+/// Her own blinks are her seed's: the same come at the same times, and neighbours' (a host counting its figures) do not,
+/// but for the first, which the player has at the same time for every figure.
+#[test]
+fn figures_of_different_seeds_do_not_blink_together() {
+    let blinks = |seed: u64| -> Vec<u32> {
+        let manifest = std::fs::read(format!("{TEST_FIGURE}manifest.json")).unwrap();
+        let atlas = std::fs::read(format!("{TEST_FIGURE}atlas.png")).unwrap();
+        let mut core = FigureCore::read_seeded(&manifest, &atlas, seed).unwrap();
+        assert_eq!((core.switch("autoBlink"), core.switch("breathing"), core.switch("noSuchSwitch")), (Some(false), Some(true), None));
+        assert!(core.set_switch("autoBlink", true) && core.switch("autoBlink") == Some(true));
+        let mut open = Vec::new();
+        for _ in 0..600 {
+            core.step(1.0 / 30.0);
+            open.push(core.current("lidL").unwrap() > 0.5);
+        }
+        (1..open.len()).filter(|&i| open[i - 1] && !open[i]).map(|i| i as u32).collect()
+    };
+    let four: Vec<Vec<u32>> = (0..4).map(blinks).collect();
+    assert!(four.iter().all(|b| b.len() > 2), "{four:?}");
+    assert_eq!(blinks(2), four[2]);
+    for i in 0..4 {
+        for j in 0..i {
+            assert!(four[i][1..3] != four[j][1..3] && four[i][1] != four[j][1], "seeds {j} and {i}: {four:?}");
+        }
+    }
+}
