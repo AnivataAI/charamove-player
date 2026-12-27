@@ -27,8 +27,11 @@ export interface VnextSurface {
   readonly drawn: Float32Array
   readonly triangles: Uint16Array
   readonly handVertices?: Uint16Array
-  /** For a skirt, the drawing y of its lower edge at each column of its plain picture. */
-  readonly hem?: Float32Array
+  /**
+   * Heights in the drawing by its columns, each a row of its own: a skirt's lower edge at each column of its plain
+   * picture; a sleeve's front and back edge; from where to where an arm is covered.
+   */
+  readonly heights?: readonly Float32Array[]
 }
 
 /** A figure read whole: drawn by any number of players at once. */
@@ -48,13 +51,14 @@ export function readSurfaces(manifest: VnextManifest, geometry: ArrayBuffer): Vn
   return manifest.parts.map((part, i) => {
     if (part.role === 'hand') return { part, positions: none, drawn: none, triangles: new Uint16Array(0) }
     const drawn = readFloats(geometry, part.drawn!)
+    const heights = part.hem ?? part.raised?.edges ?? part.covered
     return {
       part,
       positions: part.positions ? readFloats(geometry, part.positions) : none,
       drawn,
       triangles: readIndices(geometry, part.triangles!, drawn.length / 3, `parts[${i}].triangles`),
       handVertices: part.handVertices && new Uint16Array(geometry, part.handVertices.at, part.handVertices.count),
-      ...(part.hem && { hem: readFloats(geometry, part.hem) }),
+      ...(heights && { heights: Array.from({ length: heights.size }, (_, k) => readFloats(geometry, heights).filter((_, i) => i % heights.size === k)) }),
     }
   })
 }

@@ -157,13 +157,54 @@ uniform vec2 u_join;     // from which drawing y to which it takes to its light 
 uniform ivec2 u_tag;     // part and kind
 uniform ivec3 u_low;     // of the legs and has sides to paint, a skirt, an open one
 uniform vec4 u_sides;    // how far they are to be painted anew; the least alpha there; the waist; how uneven a hem is still one line
-uniform sampler2D u_hem; // the drawing y of the skirt's lower edge at each column of its plain picture
+uniform sampler2D u_heights; // heights in the drawing by its columns: a skirt's lower edge; a sleeve's front one and back one; from where to where an arm is covered
+uniform ivec2 u_table;   // the part's first row there, and how many columns
+uniform ivec2 u_worn;    // a sleeve that is cloth all the way round, an arm in one
+uniform Picture u_raised; // that sleeve's front once the arm is raised
+uniform vec4 u_lining;   // the colour of its inside; 1 if its triangles run the way that shows the outside, -1 if the other, 0 without
 layout(location = 0) out vec4 o_color;
 layout(location = 1) out uint o_tag;
-float hem(float x) {
-  float at = clamp(x - u_plain.place.x, 0.0, max(0.0, u_plain.place.z - 1.001));
+/** A height at a column of the table, read between two. */
+float height(float column, int row) {
+  float at = clamp(column, 0.0, max(0.0, float(u_table.y) - 1.001));
   int i = int(at);
-  return mix(texelFetch(u_hem, ivec2(i, 0), 0).r, texelFetch(u_hem, ivec2(min(i + 1, int(u_plain.place.z) - 1), 0), 0).r, at - float(i));
+  row += u_table.x;
+  return mix(texelFetch(u_heights, ivec2(i, row), 0).r, texelFetch(u_heights, ivec2(min(i + 1, u_table.y - 1), row), 0).r, at - float(i));
+}
+float hem(float x) { return height(x - u_plain.place.x, 0); }
+bool inside(Picture p, vec2 drawn) {
+  return all(greaterThanEqual(drawn, p.place.xy)) && all(lessThanEqual(drawn, p.place.xy + p.place.zw - 1.0));
+}
+/**
+ * A sleeve of a raised arm: the front ends at its own edge, the back is cloth of its own down to the back's, and what
+ * is seen of the inside has the colour of the inside. Whether it is that.
+ */
+bool raise(vec2 drawn, float back, float share, inout float alpha, inout vec3 color) {
+  vec3 cloth = color;
+  vec2 there = vec2(0.0);
+  if (inside(u_back, drawn)) {
+    vec4 own = texel(u_back, drawn);
+    cloth = own.rgb;
+    there.y = own.a;
+  }
+  if (inside(u_raised, drawn)) {
+    vec4 own = texel(u_raised, drawn);
+    cloth = own.rgb;
+    there.x = own.a;
+  }
+  alpha = mix(alpha, mix(there.x, there.y, smoothstep(0.45, 0.55, back)), share);
+  bool within = u_lining.w != 0.0 && drawn.y > u_picture.place.y + 0.5 * u_picture.place.w && gl_FrontFacing == (u_lining.w > 0.0);
+  color = mix(color, within ? u_lining.rgb : cloth, share);
+  return within;
+}
+/** What is carried round the side of that sleeve: as far from the edge as before, however the edge slants. */
+vec4 roundRaised(vec2 at, vec2 drawn, float back, float share, vec4 round) {
+  int row = back > 0.5 ? 1 : 0;
+  float edge = height(drawn.x, row);
+  float full = 0.3 * u_picture.place.z, none = 1.6 * (u_picture.place.z + 80.0);
+  float t = clamp((none - (edge - drawn.y)) / (none - full), 0.0, 1.0);
+  vec4 behind = texel(u_back, vec2(at.x, drawn.y + (height(at.x, row) - edge) * t * t * (3.0 - 2.0 * t)));
+  return vec4(round.a < 200.0 / 255.0 ? behind.rgb : mix(round.rgb, behind.rgb, share), max(round.a, behind.a));
 }
 /**
  * Round the side of a leg or a skirt there is no drawing: as it turns, its front is carried round, first at the outline.
@@ -209,14 +250,16 @@ void main() {
   float back = v_drawn.z;
   if (u_frontOnly && back > 0.5) discard;
   vec2 into = drawn - u_picture.place.xy;
-  if (any(lessThan(into, vec2(-1.0))) || any(greaterThan(into, u_picture.place.zw))) discard;
+  float raised = u_worn.x != 0 ? u_lifted.w : 0.0;
+  if (raised <= 0.0 && (any(lessThan(into, vec2(-1.0))) || any(greaterThan(into, u_picture.place.zw)))) discard;
   vec4 own = texel(u_picture, drawn);
   float alpha = own.a;
   vec3 color = own.rgb;
+  bool within = raised > 0.0 && raise(drawn, back, raised, alpha, color);
   if (u_low.x != 0) color = sides(drawn, alpha, color);
   else if (alpha < u_cut.x) discard;
   else color = bloodied(u_picture, drawn, color);
-  if (u_low.x != 0) {
+  if (u_low.x != 0 || within) {
     // Painted already.
   }
   else if (u_has.z) {
@@ -225,6 +268,7 @@ void main() {
     if (share > 0.004) {
       vec2 at = vec2(v_repaint.x, drawn.y);
       vec4 round = u_has.x ? texel(u_plain, at) : texel(u_picture, at);
+      if (raised > 0.0) round = roundRaised(at, drawn, back, raised, round);
       if (round.a >= 200.0 / 255.0) color = mix(color, round.rgb, share);
     }
   }
@@ -246,7 +290,13 @@ void main() {
   color = light <= 1.0 ? color * light : color + room * (1.0 - exp(-color * (light - 1.0) / room));
   o_color = vec4(color, 1.0);
   o_tag = packTag(u_tag.x, u_tag.y, v_depth);
-  gl_FragDepth = gl_FragCoord.z + (alpha < u_cut.y ? 2.5 / ${DEPTH_RANGE}.0 : 0.0);
+  float deeper = alpha < u_cut.y ? 5.0 : 0.0;
+  if (u_worn.y != 0 && u_lifted.w > 0.0) {
+    // An arm in its sleeve lies behind the cloth where the two would touch.
+    ivec2 column = ivec2(clamp(int(floor(drawn.x + 0.5)), 0, u_table.y - 1), u_table.x);
+    if (drawn.y > texelFetch(u_heights, column, 0).r + 4.0 && drawn.y < texelFetch(u_heights, column + ivec2(0, 1), 0).r - 4.0) deeper = 30.0 * u_lifted.w;
+  }
+  gl_FragDepth = gl_FragCoord.z + 0.5 * deeper / ${DEPTH_RANGE}.0;
 }
 `
 

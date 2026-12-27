@@ -1,7 +1,7 @@
 import type { VnextManifest, VnextPart } from './format'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { BROAD, madeFigure, madeHand, SKIRTED, SLIGHT, TROUSERED } from './figure.test-support'
+import { BROAD, madeFigure, madeHand, SKIRTED, SLEEVED, SLIGHT, TROUSERED } from './figure.test-support'
 import { readVnextHandManifest, readVnextManifest, VnextPackageError } from './format'
 import { checkHandFits, readHandMesh, readSurfaces } from './load'
 
@@ -26,7 +26,7 @@ function at(name: string, build = SLIGHT): string {
 }
 
 test('a figure and a hand are read as they were written', () => {
-  for (const build of [SLIGHT, BROAD, { ...BROAD, height: 3000 }, SKIRTED, TROUSERED]) {
+  for (const build of [SLIGHT, BROAD, { ...BROAD, height: 3000 }, SLEEVED, SKIRTED, TROUSERED]) {
     const { manifest, geometry } = madeFigure(build)
     const read = readVnextManifest(structuredClone(manifest))
     assert.deepEqual(read, manifest)
@@ -97,11 +97,36 @@ test('legs that are not whole are refused', () => {
   assert.equal(refused(m => m.legs!.bones[0].ankle[1] = m.legs!.bones[0].knee[1]), 'legs.bones[0].ankle')
   assert.equal(refused(m => delete part(m, 'foot1').side), `${at('foot1', SKIRTED)}.side`)
   assert.equal(refused(m => delete part(m, 'pelvis').ring), `${at('pelvis', SKIRTED)}.ring`)
-  assert.equal(refused(m => part(m, 'leg0').hem = part(m, 'skirt').hem), at('leg0', SKIRTED))
+  assert.equal(refused(m => part(m, 'leg0').hem = part(m, 'skirt').hem), `${at('leg0', SKIRTED)}.hem`)
   assert.equal(refused(m => part(m, 'skirt').hem!.count--), `${at('skirt', SKIRTED)}.hem`)
   assert.equal(refused(m => delete part(m, 'skirt').plain), `${at('skirt', SKIRTED)}.plain`)
   assert.equal(refused(m => m.parts = m.parts.filter(p => p.name !== 'leg0')), 'parts')
   assert.equal(refused(m => m.parts.push({ ...part(m, 'skirt'), name: 'another' })), 'parts')
+})
+
+test('a sleeve that is not cloth all the way round is not taken for one', () => {
+  const refused = (change: Parameters<typeof refusedFor>[0]) => refusedFor(change, SLEEVED)
+  const [sleeve, arm] = [at('sleeve0', SLEEVED), at('arm0', SLEEVED)]
+  assert.equal(refused(() => {}), 'nothing')
+  assert.equal(refused(m => delete part(m, 'sleeve0').raised!.lining), 'nothing')
+  assert.equal(refused(m => part(m, 'arm0').raised = part(m, 'sleeve0').raised), `${arm}.raised`)
+  assert.equal(refused(m => part(m, 'sleeve0').covered = part(m, 'arm0').covered), `${sleeve}.covered`)
+  assert.equal(refused(m => delete part(m, 'sleeve0').back), `${sleeve}.back`)
+  assert.equal(refused(m => part(m, 'sleeve0').raised!.picture.u = 1), `${sleeve}.raised.picture`)
+  assert.equal(refused(m => part(m, 'sleeve0').raised!.lining = [0, 0] as never), `${sleeve}.raised.lining`)
+  assert.equal(refused(m => part(m, 'sleeve0').raised!.edges.size = 1), `${sleeve}.raised.edges`)
+  assert.equal(refused(m => part(m, 'sleeve0').raised!.edges.count = 0), `${sleeve}.raised.edges`)
+  assert.equal(refused((m) => {
+    m.geometry.bytes = 1e6
+    part(m, 'arm0').covered!.count = 4097
+  }), `${arm}.covered`)
+  assert.equal(refused(m => part(m, 'sleeve0').hem = part(m, 'sleeve0').raised!.edges), `${sleeve}.hem`)
+
+  const { manifest, geometry } = madeFigure(SLEEVED)
+  const surfaces = readSurfaces(readVnextManifest(manifest), geometry.buffer)
+  const { heights } = surfaces.find(s => s.part.name === 'sleeve0')!
+  assert.deepEqual(heights!.map(row => row.length), [1200, 1200])
+  assert.ok(Math.abs(heights![1]![700]! - heights![0]![700]! - 40) < 0.01)
 })
 
 test('a package that would hang the player, or come out as no number, is refused', () => {

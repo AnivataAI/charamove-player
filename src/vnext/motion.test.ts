@@ -4,13 +4,13 @@ import type { VnextPose } from './pose'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ArmBones, resolveArm } from './arm'
+import { OverSkirt } from './coat'
 import { BROAD, madeFigure, madeHand, SKIRTED, SLIGHT, TROUSERED } from './figure.test-support'
 import { LegsMotion } from './legs'
 import { Lens } from './lens'
 import { readHandMesh, readSurfaces } from './load'
 import { FigureMotion } from './motion'
 import { patchPose, standingPose, VNEXT_HAND_SHAPES } from './pose'
-import { OverSkirt } from './skirt'
 import { StrandMotion } from './strand'
 import { TrunkMotion } from './trunk'
 
@@ -425,8 +425,20 @@ test('a skirt lies on a leg that is lifted, comes after the hips and to rest aga
     const at = ringMiddle(leg, r)
     const thick = Math.hypot(...at.map((v, z) => v - leg[r * 72 + z]!))
     for (let o = 0; o < skirt.length; o += 3) {
-      const far = Math.hypot(skirt[o]! - at[0], skirt[o + 1]! - at[1], skirt[o + 2]! - at[2])
-      assert.ok(far > thick * 0.85, `${o / 3} is ${far} from the middle of a thigh ${thick} thick`)
+      // Nor is the middle of the cloth between it and the next.
+      const next = o % 72 === 69 ? o - 69 : o + 3
+      for (const share of [0, 0.5]) {
+        const far = Math.hypot(...at.map((v, z) => skirt[o + z]! * (1 - share) + skirt[next + z]! * share - v))
+        assert.ok(far > thick * (share === 0 ? 0.85 : 0.84), `${o / 3 + share} is ${far} from the middle of a thigh ${thick} thick`)
+      }
+    }
+  }
+  // It bends over the hip and the thigh without a break: how far each vertex has gone lies between those above and below it.
+  const gone = skirt.map((v, o) => v - still[o]!)
+  for (let r = 1; r < 21; r++) {
+    for (let o = r * 72; o < (r + 1) * 72; o += 3) {
+      const off = Math.hypot(...[0, 1, 2].map(z => gone[o + z - 72]! + gone[o + z + 72]! - 2 * gone[o + z]!))
+      assert.ok(off < 36, `row ${r} is ${off} out of line`)
     }
   }
   for (let i = 0; i < 240; i++) motion.update(stand, 6)

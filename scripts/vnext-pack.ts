@@ -43,6 +43,15 @@ interface ScenePart {
   tex: SceneImage | null
   plain?: SceneImage
   back?: SceneImage
+  /** Of a sleeve that is cloth all the way round: its front once the arm is raised, the colour of its inside, and by the drawing's columns its two edges. */
+  round?: number
+  up?: SceneImage
+  lining?: [number, number, number] | null
+  near?: number[]
+  far?: number[]
+  /** Of an arm: by the drawing's columns down to where a sleeve covers it, and from where, if that is not all the way up. */
+  under?: number[] | null
+  over?: number[] | null
   order?: number
   ring?: number
   front?: number
@@ -333,6 +342,8 @@ function handVertices(palm: Float32Array, stride: number, hand: Float32Array): n
 
 /** Vertices to a ring of the legs. */
 const LOW_RING = 48
+/** A height above every drawing. */
+const UNCOVERED = -1000
 /** Cloth counts as such from this alpha on. */
 const CLOTH = 200
 
@@ -523,10 +534,22 @@ function packFigure(from: string, out: string, webp: number | null): void {
     }
     part.triangles = geometry.indices(triangles, 3)
     // The legs' are kept as they are: their sides are painted past where their own shows, as far as the picture goes.
-    part.picture = atlas.add(p.tex!, ...(p.low ? [whole(p.tex!)] : []))
+    part.picture = atlas.add(p.tex!, ...(p.low || p.round ? [whole(p.tex!)] : []))
     // A ring's plain picture is read elsewhere than its own, so it is kept whole; others only where their own shows.
     if (p.plain && role !== 'skirt') part.plain = p.ring ? atlas.add(p.plain) : atlas.addLike(p.plain, part.picture)
-    if (p.back) part.back = atlas.addLike(p.back, part.picture)
+    if (p.round) {
+      // Read past where its own shows, as far as each goes.
+      part.back = atlas.add(p.back!, whole(p.back!))
+      part.raised = {
+        picture: atlas.add(p.up!, whole(p.up!)),
+        ...(p.lining && { lining: p.lining }),
+        edges: geometry.floats(p.near!.flatMap((y, x) => [y, p.far![x]!]), 2),
+      }
+    }
+    else if (p.back) {
+      part.back = atlas.addLike(p.back, part.picture)
+    }
+    if (p.under) part.covered = geometry.floats(p.under.flatMap((y, x) => [p.over ? p.over[x]! : UNCOVERED, y]), 2)
     if (p.low) part.ring = LOW_RING
     else if (p.ring || role === 'arm') part.ring = RING
     if (p.open) part.open = true

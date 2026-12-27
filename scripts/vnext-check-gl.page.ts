@@ -5,7 +5,7 @@ import type { Anime25DPlaybackDocument } from '../src/package/types'
 import type { HeadPainter } from '../src/vnext/face'
 import type { VnextPart } from '../src/vnext/format'
 import type { VnextFigure, VnextHand, VnextPosePatch, VnextView } from '../src/vnext/index'
-import { BROAD, madeFigure, madeHand, madePicture, SKIRTED, SLIGHT, TROUSERED } from '../src/vnext/figure.test-support'
+import { BROAD, madeFigure, madeHand, madePicture, SKIRTED, SLEEVED, SLIGHT, TROUSERED } from '../src/vnext/figure.test-support'
 import { layersBehind, makeVnextHead, VNEXT_HEAD_FORMAT, VNEXT_HEAD_VERSION } from '../src/vnext/head'
 import { patchPose, standingPose, VNEXT_HAND_SHAPES, VnextPlayer } from '../src/vnext/index'
 import { atlasBitmap, bloodBitmap, readHandMesh, readSurfaces } from '../src/vnext/load'
@@ -454,6 +454,67 @@ function legsAndWaist(skirted: VnextFigure, trousered: VnextFigure, hand: VnextH
   return failures
 }
 
+/** Raised, a sleeve that is cloth all the way round ends at its own edges, shows its inside and none of what was drawn for hanging, and keeps the arm in it. */
+async function raisedSleeve(hand: VnextHand, counts: Record<string, number>): Promise<string[]> {
+  const failures: string[] = []
+  const { manifest, geometry } = madeFigure(SLEEVED)
+  const { width, height } = manifest.atlas
+  // The atlas twice as tall, red below: that is what the sleeves are without the hanging arm's lines.
+  const pixels = new Uint8ClampedArray(width * height * 8)
+  pixels.set(madePicture(manifest, false))
+  for (let i = width * height; i < width * height * 2; i++) pixels.set([220, 0, 0, 255], i * 4)
+  const atlas = await atlasBitmap(new ImageData(pixels, width, height * 2))
+  const surfaces = readSurfaces(manifest, geometry.buffer).filter(s => s.part.role === 'sleeve' || s.part.role === 'arm')
+    .map(s => s.part.plain ? { ...s, part: { ...s.part, plain: { ...s.part.plain, v: height } } } : s)
+  const { blood: _, ...rest } = manifest
+  const as = (change: (part: VnextPart) => Partial<VnextPart>, wide = 1): VnextFigure => ({
+    manifest: { ...rest, atlas: { ...manifest.atlas, height: height * 2 } },
+    atlas,
+    blood: null,
+    surfaces: surfaces.map(s => ({ ...s, part: { ...s.part, ...change(s.part) }, positions: s.part.role === 'arm' ? s.positions.map((v, o) => o % 3 === 1 ? v : v * wide) : s.positions })),
+  })
+  const made = as(() => ({}))
+  const { draw: drawAt, letGo } = drawing(made, hand, failures)
+  const draw = (figure: VnextFigure, pose: VnextPosePatch) => drawAt(figure, pose, { x: manifest.arms[0].shoulder[0] - 60, y: manifest.landmarks.shoulder, scale: 1 })
+  const count = (pixels: Uint8Array, is: (r: number, g: number, b: number) => boolean): number => {
+    let sum = 0
+    for (let i = 0; i < pixels.length; i += 4) sum += Number(pixels[i + 3] === 255 && is(pixels[i]!, pixels[i + 1]!, pixels[i + 2]!))
+    return sum
+  }
+  const [red, green] = [(r: number, g: number, b: number) => r > 100 && g < 30 && b < 30, (r: number, g: number, b: number) => g > 100 && r < 40 && b < 40]
+  const tell = (what: string, sum: number, right: boolean) => {
+    counts[what] = sum
+    if (!right) failures.push(`${what}: ${sum} pixels`)
+  }
+  const flat = as(() => ({ raised: undefined, covered: undefined, back: undefined }))
+  const hanging = differing(draw(made, {}), draw(flat, {}), 2)
+  tell('a sleeve’s raised pictures, the arm hanging', hanging, hanging === 0)
+  const poses: Record<string, VnextPosePatch> = { 'up': { left: HAND_UP }, 'to the viewer': { left: { elbow: [0.2, 0.3, -0.9], forearm: [60, 0, 0], twist: 0 } }, 'away': { left: { elbow: [0.4, 0.3, 0.85], forearm: [100, 0, 0], twist: 0 } } }
+  let inside = 0
+  for (const [name, pose] of Object.entries(poses)) {
+    const pixels = draw(made, pose)
+    const [old, now] = [count(draw(flat, pose), red), count(pixels, red)]
+    tell(`what was drawn for a hanging sleeve, ${name}`, now, now === 0 && old > 200)
+    const lined = count(pixels, green)
+    inside += lined
+    // Raised beside the head it shows its outside, but for a little at its edge.
+    if (name === 'up') tell('the inside of a sleeve seen from outside', lined, lined < 200)
+    const unlined = count(draw(as(p => ({ raised: p.raised && { ...p.raised, lining: undefined } })), pose), green)
+    tell(`the inside of a sleeve that shows none, ${name}`, unlined, unlined === 0)
+  }
+  tell('the inside of a sleeve', inside, inside > 200)
+  // With an arm too thin to tell.
+  const covers = (figure: VnextFigure) => count(draw(figure, { left: HAND_UP }), () => true)
+  const shorter = as(p => p.raised ? { raised: { ...p.raised, picture: { ...p.raised.picture, h: p.raised.picture.h - 60 } }, back: { ...p.back!, h: p.back!.h - 60 } } : {}, 0.1)
+  const [long, short] = [covers(as(() => ({}), 0.1)), covers(shorter)]
+  tell('a sleeve’s length past its own edges', long - short, long - short > 1000)
+  // An arm a little wider than its sleeve.
+  const thick = differing(draw(as(() => ({}), 1.75), { left: HAND_UP }), draw(as(() => ({ covered: undefined }), 1.75), { left: HAND_UP }), 8)
+  tell('an arm that comes through its sleeve', thick, thick > 500)
+  letGo()
+  return failures
+}
+
 /** The neck's sides are painted from within once the head turns; and no line is drawn where the trunk's skin comes before what it wears. */
 function neckAndCollar(slight: VnextFigure, hand: VnextHand, counts: Record<string, number>): string[] {
   const failures: string[] = []
@@ -501,11 +562,13 @@ export async function run(playback: Anime25DPlaybackDocument, playbackAtlas: str
   const counts: Record<string, number> = {}
   // A context given up is only gone once the page has had a turn, and a browser keeps no more than 16 at a time.
   const turn = () => new Promise(resolve => setTimeout(resolve, 100))
-  for (const figure of [slight, broad, skirted, trousered]) {
+  for (const figure of [slight, broad, skirted, trousered, await figureOf(SLEEVED)]) {
     failures.push(...cardAgrees(figure, hand, counts))
     await turn()
   }
   failures.push(...legsAndWaist(skirted, trousered, hand, counts))
+  await turn()
+  failures.push(...await raisedSleeve(hand, counts))
   await turn()
   failures.push(...neckAndCollar(slight, hand, counts))
   await turn()

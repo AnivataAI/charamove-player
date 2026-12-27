@@ -15,7 +15,7 @@ const FOLLOWS_BY = 0.9
 /** A cape lies over the shoulder and follows later. */
 const CAPE_FOLLOWS = 1.6
 /** How far what is too wide slides back down a raised arm. */
-const SLIDE = 0.5
+const SLIDE = 0.2
 /** Heights on the shared arm that tell how the upper arm and the forearm lie. */
 const UPPER = -800
 const FORE = -200

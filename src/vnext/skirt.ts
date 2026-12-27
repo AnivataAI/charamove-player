@@ -4,7 +4,7 @@
 import type { VnextManifest, VnextSide } from './format'
 import type { Hips, LegLine, LegPose, LegsMotion } from './legs'
 import type { Turn, Vec3 } from './math'
-import { ringAt, ringHeights } from './legs'
+import { ringAt } from './legs'
 import { clamp, DEG, minus, plus, smoothstep, transform, turnBack, turned, turnThen, unit } from './math'
 import { STEP } from './strand'
 
@@ -17,6 +17,10 @@ const NET_STEP = 1 / 120
 const SETTLING = 160
 /** How cloth falls where a leg has lifted it off its line, in drawing pixels a second and second. */
 const FALL = 4500
+/** How far outside of a leg the cloth between two vertices of a ring is kept, on top of how near they may come. */
+const EDGE = 4
+/** Where between two of them it is looked at. */
+const ALONG = [0.5, 0.25, 0.75]
 /** What a wind of 1 does to its hem. */
 const WIND = 900
 /** Numbers to a capsule: from, its way, that way's length squared, the radius there and how much it grows; its lowest and highest y, and its greatest radius. */
@@ -213,6 +217,9 @@ export class SkirtMotion {
   /** How near to a leg each point of the net, and of the surface, may come: as near as it was drawn. */
   private readonly room: Float64Array
   private readonly fine: Float32Array
+  /** How far each is pushed to the side it belongs on: not at the hips, wholly from half way down to the knees, or the cloth would bulge beside the hip. */
+  private readonly hold: Float64Array
+  private readonly fineHold: Float32Array
 
   /** The net now, one of its own steps ago, and where it wants to be, this frame and the last. */
   private readonly points: Float64Array
@@ -230,6 +237,9 @@ export class SkirtMotion {
   private readonly between: { row: number, share: number, weights: number[] }[]
   private readonly moved: Float64Array
   private readonly wide: Float64Array
+  /** How far a leg has lifted each vertex, and whether it was pushed out of one. */
+  private readonly up: Float32Array
+  private readonly pushed: Uint8Array
   private readonly aim = new Float64Array(3)
 
   /** How far the cloth is from hanging as drawn, in degrees of a swing from the waist. */
@@ -253,6 +263,13 @@ export class SkirtMotion {
     const room = (p: ArrayLike<number>, o: number) => Math.max(-60, this.round.outside(p[o]!, p[o + 1]!, p[o + 2]!))
     this.room = Float64Array.from({ length: count }, (_, i) => Math.min(5, room(this.rest, i * 3)))
     this.fine = Float32Array.from({ length: positions.length / 3 }, (_, v) => Math.min(3, room(positions, v * 3)))
+
+    const [hipY, kneeY] = [motion.middle[1], (motion.bones[0].knee[1] + motion.bones[1].knee[1]) / 2]
+    const hold = (y: number) => smoothstep(0, 0.5, (hipY - y) / (hipY - kneeY))
+    this.hold = Float64Array.from({ length: count }, (_, i) => hold(this.rest[i * 3 + 1]!))
+    this.fineHold = Float32Array.from({ length: positions.length / 3 }, (_, v) => hold(positions[v * 3 + 1]!))
+    this.up = new Float32Array(positions.length / 3)
+    this.pushed = new Uint8Array(positions.length / 3)
 
     this.points = new Float64Array(count * 3)
     this.before = new Float64Array(count * 3)
@@ -311,7 +328,7 @@ export class SkirtMotion {
       const z = pz / Math.max(1, Math.hypot(px - x0, pz))
       const toRight = smoothstep(-0.95, 0.95, x)
       const below = smoothstep(waist - 0.15 * (waist - hipY), hipY - 0.2 * half, py)
-      const front = smoothstep(-0.45, 0.45, z)
+      const front = smoothstep(-0.2, 0.9, z)
       let raise = 0
       let spread = 0
       for (const leg of [left, right]) {
@@ -450,7 +467,7 @@ export class SkirtMotion {
         const o = i * 3
         const [x, y, z] = [p[o]!, p[o + 1]!, p[o + 2]!]
         const up = lifted[i]!
-        if (!round.push(p, o, room[i]! + 7 * up, up > 0.1 ? goal : null, o, smoothstep(0.1, 0.4, up))) continue
+        if (!round.push(p, o, room[i]! + 7 * up, up > 0.1 ? goal : null, o, smoothstep(0.1, 0.4, up) * this.hold[i]!)) continue
         // It does not fly off by what it was pushed.
         before[o]! += (p[o]! - x) * 0.85
         before[o + 1]! += (p[o + 1]! - y) * 0.85
@@ -459,17 +476,60 @@ export class SkirtMotion {
     }
   }
 
+  /** Spreads the bend at the hip over a few rows of the net: cloth does not break there. */
+  private soften(): void {
+    const { moved, lifted, across, rows } = this
+    let from = moved.slice()
+    for (let round = 0; round < 3; round++) {
+      for (let i = across; i < (rows - 1) * across; i++) {
+        const share = 0.7 * Math.min(1, 2 * Math.max(lifted[i]!, lifted[i + across]!)) * (1 - smoothstep(0.35, 0.6, Math.floor(i / across) / (rows - 1)))
+        if (share <= 0) continue
+        for (let o = i * 3; o < i * 3 + 3; o++) moved[o] = from[o]! * (1 - share) + 0.5 * share * (from[o - across * 3]! + from[o + across * 3]!)
+      }
+      from = moved.slice()
+    }
+  }
+
+  /**
+   * The cloth is straight from one vertex to the next: where only one of two was pushed out of a leg, what is between
+   * them can still cut through its round. Then both go out by as much.
+   */
+  private closeEdges(out: Float32Array): void {
+    const { ring, up, pushed, fine, fineHold, round, aim: at } = this
+    for (let turn = 0; turn < 3; turn++) {
+      for (let v = 0; v < up.length; v++) {
+        const w = (v + 1) % ring === 0 ? v + 1 - ring : v + 1
+        if (!pushed[v] && !pushed[w]) continue
+        const share = smoothstep(0.05, 0.2, Math.min(up[v]!, up[w]!)) * fineHold[v]!
+        if (share <= 0) continue
+        for (const t of ALONG) {
+          for (let z = 0; z < 3; z++) at[z] = out[v * 3 + z]! * (1 - t) + out[w * 3 + z]! * t
+          const [x, y, z] = at as unknown as Vec3
+          if (!round.push(at, 0, Math.min(fine[v]!, fine[w]!) + EDGE, null, 0, 0)) continue
+          const way = [at[0]! - x, at[1]! - y, at[2]! - z]
+          for (let c = 0; c < 3; c++) {
+            out[v * 3 + c]! += share * way[c]!
+            out[w * 3 + c]! += share * way[c]!
+          }
+          pushed[v] = 1
+          pushed[w] = 1
+        }
+      }
+    }
+  }
+
   /** The surface from the net. */
   private surface(hips: Hips, lift: ReturnType<SkirtMotion['lifting']>, out: Float32Array): void {
     const { rest, points, moved, across, rows, ring, wide, positions, lifted, round, aim } = this
     const back: Turn = turnBack(hips.turn)
-    let most = 0
     for (let o = 0; o < points.length; o += 3) {
       const at = transform(hips.affine, rest[o]!, rest[o + 1]!, rest[o + 2]!)
       const d = turned(back, [points[o]! - at[0], points[o + 1]! - at[1], points[o + 2]! - at[2]])
       moved.set(d, o)
-      most = Math.max(most, Math.hypot(...d))
     }
+    this.soften()
+    let most = 0
+    for (let o = 0; o < moved.length; o += 3) most = Math.max(most, Math.hypot(moved[o]!, moved[o + 1]!, moved[o + 2]!))
     this.swung = most / (this.drop || 1) / DEG
     // Each row of the net at every vertex of a ring: half of them lie on the net, the others half way between two of its points.
     const half = curve(0.5)
@@ -489,7 +549,7 @@ export class SkirtMotion {
       const [r0, r1, r2, r3] = [0, 1, 2, 3].map(n => clamp(row - 1 + n, 0, rows - 1) * ring * 3) as [number, number, number, number]
       const above = Math.min(rows - 2, Math.floor(share))
       const t = share - above
-      const pushed = r / (this.between.length - 1) > 0.06
+      const below = r / (this.between.length - 1) > 0.06
       for (let n = 0; n < ring; n++) {
         const o = (r * ring + n) * 3
         const m = n * 3
@@ -499,15 +559,19 @@ export class SkirtMotion {
         out[o] = a! * x + b! * y + c! * z + d!
         out[o + 1] = e! * x + f! * y + g! * z + h!
         out[o + 2] = i! * x + j! * y + k! * z + l!
-        if (!pushed) continue
+        this.pushed[r * ring + n] = 0
+        this.up[r * ring + n] = 0
+        if (!below) continue
         const left = n >> 1
         const right = (left + 1) % across
         const u = n % 2 / 2
         const up = (lifted[above * across + left]! * (1 - u) + lifted[above * across + right]! * u) * (1 - t) + (lifted[(above + 1) * across + left]! * (1 - u) + lifted[(above + 1) * across + right]! * u) * t
         if (up > 0.1) lift(positions[o]!, positions[o + 1]!, positions[o + 2]!, aim, 0)
-        round.push(out, o, this.fine[r * ring + n]! + 4 * smoothstep(0, 0.12, up) + 7 * up, up > 0.1 ? aim : null, 0, smoothstep(0.1, 0.4, up))
+        this.up[r * ring + n] = up
+        this.pushed[r * ring + n] = Number(round.push(out, o, this.fine[r * ring + n]! + 4 * smoothstep(0, 0.12, up) + 7 * up, up > 0.1 ? aim : null, 0, smoothstep(0.1, 0.4, up) * this.fineHold[r * ring + n]!))
       }
     }
+    this.closeEdges(out)
   }
 }
 
@@ -519,119 +583,4 @@ function curve(t: number): number[] {
     0.5 * (t + 4 * t * t - 3 * t ** 3),
     0.5 * (-t * t + t ** 3),
   ]
-}
-
-/** How many points of the skirt a point of a coat over it goes with, and how far off they stop to count each its own. */
-const NEAREST = 10
-const NEAR = 300
-
-/** Behind the middle by this much, a vertex is of the back: a coat's edge at the side lies on the middle, and comes back from the package a little to either side of it. */
-const BEHIND = -0.01
-
-/** A coat worn over the skirt: below the waist it lies on the skirt and goes where the skirt goes. */
-export class OverSkirt {
-  private readonly vertices: number[] = []
-  private readonly nearest: Uint16Array
-  private readonly weights: Float32Array
-  /** How much of the skirt's way each vertex goes, and how far off the skirt it is lifted to lie over it. */
-  private readonly share: Float32Array
-  private readonly off: Float32Array
-  /** How far each point of the skirt is from where the hips alone would have it. */
-  private readonly away: Float32Array
-
-  constructor(manifest: VnextManifest, positions: Float32Array, private readonly skirt: Float32Array, ring: number) {
-    const from = -manifest.legs!.waist - 6
-    const nearest: number[] = []
-    const weights: number[] = []
-    const share: number[] = []
-    const off: number[] = []
-    const heights = ringHeights(skirt, ring)
-    const spans = heights.map((_, r) => {
-      const ys = Array.from({ length: ring / 2 }, (_, i) => skirt[(r * ring + i * 2) * 3 + 1]!)
-      return [Math.min(...ys), Math.max(...ys)] as const
-    })
-    for (let v = 0; v < positions.length / 3; v++) {
-      const [x, y, z] = positions.subarray(v * 3, v * 3 + 3) as unknown as Vec3
-      if (y > from) continue
-      const behind = z < BEHIND
-      // Every other vertex of the skirt that is on the same side of it, front or back; a ring too far up or down has none.
-      const found: [far: number, vertex: number][] = []
-      // How far the last of them is, once there are enough.
-      let worst = Infinity
-      const [at] = ringAt(heights, y)
-      for (const step of [-1, 1]) {
-        for (let r = step < 0 ? at : at + 1; r >= 0 && r < spans.length; r += step) {
-          const [low, high] = spans[r]!
-          const least = Math.max(0, low - y, y - high) ** 2
-          if (least > worst) {
-            // Rings lean a little: a few further on may still reach nearer.
-            if (Math.abs(heights[r]! - y) > Math.sqrt(worst) + high - low) break
-            continue
-          }
-          for (let u = r * ring; u < (r + 1) * ring; u += 2) {
-            if (skirt[u * 3 + 2]! < BEHIND !== behind) continue
-            const far = (skirt[u * 3]! - x) ** 2 + (skirt[u * 3 + 1]! - y) ** 2
-            if (far >= worst) continue
-            let i = found.length
-            while (i > 0 && found[i - 1]![0] > far) i--
-            found.splice(i, 0, [far, u])
-            if (found.length > NEAREST) found.pop()
-            if (found.length === NEAREST) worst = found[NEAREST - 1]![0]
-          }
-        }
-      }
-      if (found.length < NEAREST) continue
-      const each = found.map(([far]) => 1 / (far + NEAR))
-      const sum = each.reduce((a, b) => a + b, 0)
-      const depth = found.reduce((all, [, u], i) => all + Math.abs(skirt[u * 3 + 2]!) * each[i]! / sum, 0)
-      this.vertices.push(v)
-      found.forEach(([, u], i) => {
-        nearest.push(u)
-        weights.push(each[i]! / sum)
-      })
-      const taken = smoothstep(from, from - 54, y)
-      share.push(taken)
-      off.push(Math.max(0, depth + 9 - Math.abs(z)) * (behind ? -1 : 1) * (1 - smoothstep(20, 60, Math.sqrt(found[0]![0]))) * smoothstep(0, 0.15, taken))
-    }
-    this.nearest = Uint16Array.from(nearest)
-    this.weights = Float32Array.from(weights)
-    this.share = Float32Array.from(share)
-    this.off = Float32Array.from(off)
-    this.away = new Float32Array(skirt.length)
-  }
-
-  /** Whether there is any of it over the skirt. */
-  get any(): boolean {
-    return this.vertices.length > 0
-  }
-
-  /** Takes a coat that has gone with the hips to where the skirt, now at `skirt`, has it. */
-  lay(points: Float32Array, skirt: Float32Array, hips: Hips): void {
-    const { away, nearest, weights } = this
-    const [a, b, c, d, e, f, g, h, i, j, k, l] = hips.affine
-    for (let o = 0; o < away.length; o += 3) {
-      const [x, y, z] = [this.skirt[o]!, this.skirt[o + 1]!, this.skirt[o + 2]!]
-      away[o] = skirt[o]! - (a! * x + b! * y + c! * z + d!)
-      away[o + 1] = skirt[o + 1]! - (e! * x + f! * y + g! * z + h!)
-      away[o + 2] = skirt[o + 2]! - (i! * x + j! * y + k! * z + l!)
-    }
-    for (let v = 0; v < this.vertices.length; v++) {
-      let x = 0
-      let y = 0
-      let z = 0
-      for (let n = v * NEAREST; n < (v + 1) * NEAREST; n++) {
-        const o = nearest[n]! * 3
-        const w = weights[n]!
-        x += away[o]! * w
-        y += away[o + 1]! * w
-        z += away[o + 2]! * w
-      }
-      const o = this.vertices[v]! * 3
-      const share = this.share[v]!
-      const off = this.off[v]!
-      points[o]! += x * share + c! * off
-      points[o + 1]! += y * share + g! * off
-      points[o + 2]! += z * share + k! * off
-    }
-  }
 }

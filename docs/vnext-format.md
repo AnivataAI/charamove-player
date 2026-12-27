@@ -105,12 +105,24 @@ The second arm's drawing coordinates are mirrored onto the first's side.
 | `plain` | optional | the same without the lines that belong to a hanging arm; shown as the arm lifts |
 | `back` | optional | what is seen from behind |
 | `ring` | `arm`, `sleeve`; optional on others | vertices to a ring, at least 3, for a surface built of rings round an arm, at most 1024 of them, one after another from the shoulder down. A ring's vertices all have one y and are evenly spaced round the arm, the first at its +x side, a quarter on the one nearest the viewer (−z), then −x, then the far side. As the arm lifts, a worn ring's far side is painted from its near side; the arm's own skin has its `back` for that. Everything of the legs has it, §3.3 |
+| `raised` | `sleeve`, optional | for one that is cloth all the way round, what it shows once its arm is raised, below; its `back` is then read past where `picture` shows |
+| `covered` | `arm`, optional | accessor, 2 to a column of the drawing from x 0 on, at most 4096: from which drawing y to which a sleeve covers it. Raised, it is kept behind the cloth there |
 | `open`, `gaps`, `hem`, `hemEven` | `skirt`, and `gaps` on any of the legs | §3.3 |
 | `frontOnly` | optional | only its front is drawn |
 | `split` | optional | drawing x that parts the picture between the arms: each half shows `plain` as its own arm lifts |
 | `neck` | optional, on the `body` | at least two rows `[y, left, right]` in the drawing, every y below the one before: where the neck's own colour is. What the drawing has beside it is outline and hair, so as the body or the head turns its sides are painted from within, down to the last row |
 | `pin` | `charm` | the point it swings from, figure space |
 | `strand` | `strand` | `rows`, `columns`: how its vertices lie, row after row; `line`: its middle as drawn, `[x, y, depth]` a row, at least 4; `from`: what holds it, `trunk`, `head` or `arm` |
+
+A hanging sleeve hides its own back and inside. For a raised arm `raised` has:
+
+| Field | Meaning |
+|---|---|
+| `picture` | the cloth of the front, down to its own edge; `back` is that of the back, down to the back's. Clear past the edge, and none outside of the picture |
+| `lining` | the colour of the inside, 0…255; absent, the inside is drawn like the outside |
+| `edges` | accessor, 2 to a column of the drawing from x 0 on, at most 4096: the drawing y of the front's lower edge and of the back's |
+
+Without it a sleeve is drawn from `picture` and `plain` however the arm is held.
 
 Roles: `body` (skin of trunk and neck), `trunk` (worn on it), `head`, `backHair`, `arm` (its skin; every figure has
 one a side), `band` (close round an arm), `sleeve`, `cape` (over the shoulder, following the arm later), `hand` (the
@@ -270,7 +282,7 @@ tsx scripts/vnext-check-gl.ts [--software] [--engine chromium|firefox|webkit]
 ```
 
 `vnext-pack` converts what the offline pipeline makes, legs included if the scene has them; `vnext-compare` draws that pipeline's own test frames and tells
-how far apart the pictures are. The player follows that pipeline as frozen on 2026-12-28 (1227q). `vnext-preview` is a page with sliders; `vnext-check-gl` draws a made-up figure on a
+how far apart the pictures are. The player follows that pipeline as frozen on 2026-12-28 (1228r). `vnext-preview` is a page with sliders; `vnext-check-gl` draws a made-up figure on a
 real WebGL2.
 
 ## 8. Size and speed

@@ -58,13 +58,17 @@ function writeScene(dir: string): void {
     t: bin.add(Uint32Array.of(0, 1, 2)),
     tex,
   })
+  // Of a sleeve that is cloth all the way round, larger than its own picture and clear at the edges like it.
+  const grown = (dx: number) => ({ ...tex, x: 500 - dx, w: 12, h: 10 })
+  const along = (from: number) => Array.from({ length: 1024 }, (_, x) => from + x / 8)
   const ofHand = (v: number, c: number) => c < 3 ? v * 10 + c : 0
   const parts = [
     { key: 'skin', kind: 'trunk', cls: 1, neck: [[204, 480, 620], [230, 470, 630]], ...mesh(3, 6, (v, c) => v * 100 + c) },
     ...[0, 1].flatMap(side => [
-      { key: `arm${side}`, kind: `arm${side}`, cls: 1, ...mesh(112, 30, (v, c) => c === 28 ? v : c) },
+      { key: `arm${side}`, kind: `arm${side}`, cls: 1, ...(side === 0 && { under: along(400), over: null }), ...(side === 1 && { under: along(400), over: along(300) }), ...mesh(112, 30, (v, c) => c === 28 ? v : c) },
       { key: `hand${side}`, kind: `arm${side}`, cls: 7, hand: 1, ...mesh(5, 30, ofHand), tex: null },
     ]),
+    { key: 'sleeve1', kind: 'arm1', cls: 4, order: 3, ring: 1, round: 1, plain: tex, back: grown(20), up: grown(30), lining: [9, 8, 7], near: along(500), far: along(520), ...mesh(112, 30, (v, c) => c === 28 ? v : c) },
     { key: 'palm0', kind: 'arm0', cls: 3, order: 2, palm: 1, ...mesh(3, 30, (v, c) => c < 3 ? ofHand(4 - v, c) : c) },
     { key: 'end', kind: 'strip', cls: 3, on: 'arm1', nr: 4, nc: 2, line: [0, 1, 2, 3].map(r => [50, 100 + r * 10, 5]), ...mesh(8, 4, (v, c) => [50 + (v % 2 ? 3 : -3), 100 + Math.floor(v / 2) * 10, 0, 1][c]!) },
   ]
@@ -152,6 +156,7 @@ test('a scene of the pipeline becomes a package the player reads', (t) => {
     ['hand0', 'hand', 0, 20],
     ['arm1', 'arm', 1, 20],
     ['hand1', 'hand', 1, 20],
+    ['sleeve1', 'sleeve', 1, 26],
     ['palm0', 'palm', 0, 20.9],
     ['end', 'strand', 1, 0],
   ])
@@ -180,8 +185,14 @@ test('a scene of the pipeline becomes a package the player reads', (t) => {
   near(surfaces[0]!.positions, [0, 1, 2, 100, 101, 102, 200, 201, 202])
   near(surfaces[0]!.drawn, [3, 4, 5, 103, 104, 105, 203, 204, 205])
   near(surfaces[1]!.drawn.subarray(0, 6), [27, 0, 29, 27, 1, 29])
-  assert.deepEqual([...surfaces[5]!.handVertices!], [4, 3, 2])
-  near(surfaces[6]!.positions, [-3, 0, 1, 3, 0, 1])
+  assert.deepEqual([...surfaces[6]!.handVertices!], [4, 3, 2])
+  // A sleeve's pictures are kept whole; its edges and the arm's in it are told column by column.
+  const { picture, back, raised } = manifest.parts[5]!
+  assert.deepEqual([picture!, back!, raised!.picture].map(p => [p.x, p.y, p.w, p.h]), [[500, 300, 12, 10], [480, 300, 12, 10], [470, 300, 12, 10]])
+  assert.deepEqual(raised!.lining, [9, 8, 7])
+  const told = (i: number) => surfaces[i]!.heights!.map(row => [row.length, Math.round(row[0]!), Math.round(row[800]!)])
+  assert.deepEqual([told(5), told(1), told(3)], [[[1024, 500, 600], [1024, 520, 620]], [[1024, -1000, -1000], [1024, 400, 500]], [[1024, 300, 400], [1024, 400, 500]]])
+  near(surfaces[7]!.positions, [-3, 0, 1, 3, 0, 1])
 
   const again = pack('figure', join(dir, 'scene'), out)
   assert.notEqual(again.status, 0)
@@ -218,7 +229,7 @@ test('a scene with legs is packed with them, and what is the skirt’s is cut ou
   const skirt = surfaces[6]!
   assert.deepEqual([skirt.part.open, skirt.part.gaps], [true, true])
   // Its lowest row by column: from (4, 85) up by one a column, and level past both ends.
-  const hem = skirt.hem!
+  const hem = skirt.heights![0]!
   ;[[0, 775], [4, 775], [10, 769], [29, 750], [39, 750]].forEach(([column, y]) => assert.ok(Math.abs(hem[column!]! - y!) < 0.01, `${column}: ${hem[column!]}`))
   assert.ok(Math.abs(skirt.part.hemEven! - 0.12 * (775 - 303)) < 1e-6)
 

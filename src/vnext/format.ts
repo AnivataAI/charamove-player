@@ -58,6 +58,16 @@ export interface VnextStrand {
   from: 'trunk' | 'head' | 'arm'
 }
 
+/** What a sleeve shows once its arm is raised, and nobody drew: the hanging one's front has the inside of the back below its own edge. */
+export interface VnextRaised {
+  /** The cloth of the front, down to its own edge; the part's `back` is that of the back, down to the back's. */
+  picture: VnextPicture
+  /** The colour of the inside, 0…255, if the drawing shows any. */
+  lining?: [number, number, number]
+  /** Two to a column of the drawing, from x 0 on: the drawing y of the front's lower edge and of the back's. */
+  edges: VnextAccessor
+}
+
 export interface VnextPart {
   name: string
   role: VnextRole
@@ -88,6 +98,10 @@ export interface VnextPart {
    * the top down, and painted anew round its sides as they turn (but for what only lies on a leg or a foot).
    */
   ring?: number
+  /** For a sleeve that is cloth all the way round. */
+  raised?: VnextRaised
+  /** For an arm in a sleeve, two to a column of the drawing from x 0 on: from which drawing y to which it is covered. Raised it is kept behind the cloth there. */
+  covered?: VnextAccessor
   /** Only its front is drawn. */
   frontOnly?: boolean
   /** Drawing x that parts the picture between the two arms: each half shows `plain` as its own arm lifts. */
@@ -234,6 +248,8 @@ const LARGEST = 1e6
 const MOST_HEIGHT = 16384
 /** A thigh is felt by the skirt in as many pieces as it has measures. */
 const MOST_THIGH = 64
+/** Columns of a drawing at most that a sleeve's edges are told for. */
+const MOST_COLUMNS = 4096
 /** Vertices of a skirt at most: each is put outside the thighs in every frame. */
 const MOST_SKIRT = 24576
 /** Vertices of the garments times the skirt's, at most: for each of a coat's the nearest of the skirt's are looked for. */
@@ -305,6 +321,12 @@ function picture(value: unknown, atlas: Json, field: string): void {
   if (w < 1 || h < 1 || u < 0 || v < 0 || u + w > (atlas.width as number) || v + h > (atlas.height as number)) throw new VnextPackageError(field, 'This figure package has a picture outside its atlas')
 }
 
+/** Two numbers to a column of the drawing. */
+function columns(value: unknown, bytes: number, field: string): void {
+  const count = accessor(value, 'u16', 2, bytes, field)
+  if (count < 1 || count > MOST_COLUMNS) throw new VnextPackageError(field, `This figure package needs 1 to ${MOST_COLUMNS} columns`)
+}
+
 function readLegs(value: unknown): Json {
   const legs = object(value, 'legs')
   numbers([legs.height, legs.waist, legs.crotch], 3, 'legs')
@@ -333,7 +355,7 @@ function lowRings(p: Json, count: number, atlas: Json, bytes: number, field: str
   // A skirt's net has a point to every other vertex.
   if (p.ring === undefined || (p.ring as number) % 2 !== 0 || count < 2 * (p.ring as number)) throw new VnextPackageError(`${field}.ring`, 'This figure package has a part of the legs not made of rings')
   if (p.role !== 'skirt') {
-    if (p.hem !== undefined || p.open !== undefined) throw new VnextPackageError(field, 'This figure package has a hem that is not a skirt’s')
+    if (p.open !== undefined) throw new VnextPackageError(field, 'This figure package opens a part that is not a skirt')
     return
   }
   if ((p.positions as VnextAccessor).count > MOST_SKIRT) throw new VnextPackageError(`${field}.positions`, `This figure package has a skirt of more than ${MOST_SKIRT} vertices`)
@@ -416,6 +438,19 @@ export function readVnextManifest(value: unknown): VnextManifest {
     if (p.back !== undefined) picture(p.back, atlas, `${field}.back`)
     if (p.ring !== undefined && !(Number.isInteger(p.ring) && (p.ring as number) >= 3 && count % (p.ring as number) === 0 && count / (p.ring as number) <= MOST_RINGS)) throw new VnextPackageError(`${field}.ring`, 'This figure package has a broken ring')
     if ((role === 'sleeve' || role === 'arm') && p.ring === undefined) throw new VnextPackageError(`${field}.ring`, 'This figure package has an arm or a sleeve not made of rings')
+    if (p.raised !== undefined) {
+      if (role !== 'sleeve') throw new VnextPackageError(`${field}.raised`, 'This figure package raises a part that is not a sleeve')
+      const raised = object(p.raised, `${field}.raised`)
+      picture(raised.picture, atlas, `${field}.raised.picture`)
+      picture(p.back, atlas, `${field}.back`)
+      if (raised.lining !== undefined) numbers(raised.lining, 3, `${field}.raised.lining`)
+      columns(raised.edges, bytes, `${field}.raised.edges`)
+    }
+    if (p.covered !== undefined) {
+      if (role !== 'arm') throw new VnextPackageError(`${field}.covered`, 'This figure package covers a part that is not an arm')
+      columns(p.covered, bytes, `${field}.covered`)
+    }
+    if (p.hem !== undefined && role !== 'skirt') throw new VnextPackageError(`${field}.hem`, 'This figure package has a hem that is not a skirt’s')
     if (isLow(role)) lowRings(p, count, atlas, bytes, field)
     if (p.neck !== undefined) {
       if (role !== 'body') throw new VnextPackageError(`${field}.neck`, 'This figure package has a neck that is not the body’s')

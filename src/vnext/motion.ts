@@ -10,13 +10,14 @@ import type { VnextArmPose, VnextPose } from './pose'
 import type { Anchor } from './strand'
 import type { ArmGirth, RestArm } from './worn'
 import { ArmBones, armPlacement, resolveArm } from './arm'
+import { OverSkirt } from './coat'
 import { isLow, isOnArm } from './format'
 import { HandRig } from './hand'
 import { LegsMotion, place as placed, ringHeights, RoundLeg } from './legs'
 import { DEG, inOrder, minus, mix, rotation, smoothstep, transform, turnAffine, turnAngle } from './math'
 import { facingLight, inflate, lightOn, normals } from './mesh'
 import { standingPose } from './pose'
-import { OverSkirt, SkirtMotion } from './skirt'
+import { SkirtMotion } from './skirt'
 import { CharmMotion, StrandMotion } from './strand'
 import { TrunkMotion } from './trunk'
 import { restArm, ringGirth, WornOnArm } from './worn'
@@ -49,6 +50,8 @@ export interface PosedSurface {
   /** For one of the legs how far its sides are to be painted anew, 0…1: it has turned from how it was drawn. */
   readonly away: number
   readonly restLight: Float32Array
+  /** The way the mesh is wound: 1, or −1 for one whose triangles show their backs. */
+  readonly facing: number
   /**
    * For one the card carries with the trunk: each vertex's normal as drawn, pointing out. Its `points` stay as
    * drawn then, and its `light` is not filled in.
@@ -67,7 +70,6 @@ export interface LooseState {
 interface Moving extends PosedSurface {
   restNormal?: Float32Array
   part: VnextPart
-  /** The way the mesh is wound: 1 or −1. */
   facing: number
   headShare?: Float32Array
   /** The skin with its neck gone on up behind the jaw. */

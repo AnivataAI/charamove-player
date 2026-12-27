@@ -23,8 +23,8 @@ const WIDEST_PEN = 10
 
 /** The trunk's table stays bound here; the pictures go by the ones before it. */
 const TRUNK_UNIT = 3
-/** And a skirt's hem here. */
-const HEM_UNIT = 4
+/** And the heights told by the drawing's columns here (load.ts). */
+const HEIGHTS_UNIT = 4
 
 interface Program { program: WebGLProgram, at: Record<string, WebGLUniformLocation | null> }
 interface Drawn {
@@ -36,6 +36,8 @@ interface Drawn {
   light: WebGLBuffer | null
   buffers: WebGLBuffer[]
   tag: [number, number]
+  /** Its first row in the table of heights, and how many columns that has. */
+  heights: [number, number]
 }
 interface Sheet { program: Program, vao: WebGLVertexArrayObject, depths: WebGLBuffer, buffers: WebGLBuffer[], count: number, textures: Record<HeadPicture, WebGLTexture> }
 interface Target { width: number, height: number, color: WebGLTexture, tags: WebGLTexture, lines: WebGLTexture, depth: WebGLRenderbuffer, frame: WebGLFramebuffer, lineFrame: WebGLFramebuffer }
@@ -64,7 +66,7 @@ export class VnextRenderer {
   private readonly trunk: WebGLTexture
   private readonly table: Float32Array
   private readonly lens: Lens
-  private hem: WebGLTexture | null = null
+  private heights: WebGLTexture | null = null
   private readonly whole: WebGLVertexArrayObject
   /** What each part is to the search for lines (shaders.ts TRAIT), by its number in a tag. */
   private readonly traits = new Uint32Array(256)
@@ -87,10 +89,11 @@ export class VnextRenderer {
       this.handBack = this.texture(sharedHand.back)
       this.table = new Float32Array(motion.trunk.cardRows * 16)
       this.trunk = this.numbers(gl.RGBA32F, 4, motion.trunk.cardRows)
-      const hem = figure.surfaces.find(s => s.hem)?.hem
-      if (hem) {
-        this.hem = this.numbers(gl.R32F, hem.length, 1)
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, hem.length, 1, gl.RED, gl.FLOAT, hem)
+      const heights = figure.surfaces.flatMap(s => s.heights ?? [])
+      if (heights.length > 0) {
+        this.heights = this.numbers(gl.R32F, Math.max(...heights.map(row => row.length)), heights.length)
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+        heights.forEach((row, i) => gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, i, row.length, 1, gl.RED, gl.FLOAT, row))
       }
       motion.surfaces.forEach((posed, i) => {
         this.drawn.push(this.load(posed, i))
@@ -204,8 +207,9 @@ export class VnextRenderer {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices)
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, posed.triangles, gl.STATIC_DRAW)
     gl.bindVertexArray(null)
+    const above = this.figure.surfaces.slice(0, i).reduce((sum, s) => sum + (s.heights?.length ?? 0), 0)
     const kind = part.role === 'strand' && part.material !== 'lock' ? KIND.looseBand : KIND[part.material]
-    return { posed, part, vao, points, light, buffers, tag: [i + 1, kind] }
+    return { posed, part, vao, points, light, buffers, tag: [i + 1, kind], heights: [above, posed.surface.heights?.[0]?.length ?? 0] }
   }
 
   private sized(width: number, height: number): Target {
@@ -427,7 +431,7 @@ export class VnextRenderer {
     gl.useProgram(this.surface.program)
     this.bind(0, this.atlas, this.surface.at.u_atlas!)
     this.bind(1, this.blood ?? this.atlas, this.surface.at.u_blood!)
-    this.bind(HEM_UNIT, this.hem ?? this.trunk, this.surface.at.u_hem!)
+    this.bind(HEIGHTS_UNIT, this.heights ?? this.trunk, this.surface.at.u_heights!)
     gl.uniform1f(this.surface.at.u_bloodShare!, blood)
   }
 
@@ -439,7 +443,7 @@ export class VnextRenderer {
     gl.uniform3f(this.hand.at.u_handTone!, r / 255, g / 255, b / 255)
   }
 
-  private setPart(program: Program, { part, tag, light, posed: { away } }: Drawn, { near, turned }: FigureMotion): void {
+  private setPart(program: Program, { part, tag, light, heights, posed: { away, facing } }: Drawn, { near, turned }: FigureMotion): void {
     const { gl } = this
     const { at } = program
     gl.uniform2i(at.u_tag!, ...tag)
@@ -459,6 +463,11 @@ export class VnextRenderer {
     picture('u_picture', part.picture)
     picture('u_plain', part.plain)
     picture('u_back', part.back)
+    picture('u_raised', part.raised?.picture)
+    const lining = part.raised?.lining
+    gl.uniform4f(at.u_lining!, (lining?.[0] ?? 0) / 255, (lining?.[1] ?? 0) / 255, (lining?.[2] ?? 0) / 255, lining ? facing : 0)
+    gl.uniform2i(at.u_worn!, Number(!!part.raised), Number(!!part.covered))
+    gl.uniform2i(at.u_table!, ...heights)
     const rings = part.ring !== undefined && isWorn(part)
     gl.uniform3i(at.u_has!, Number(!!part.plain), Number(!!part.back), Number(rings))
     gl.uniform4f(at.u_lifted!, 1 - near[0], 1 - near[1], part.split ?? -1, isOnArm(part.role) ? 1 - near[part.side!] : 0)

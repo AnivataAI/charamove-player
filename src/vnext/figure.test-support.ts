@@ -13,10 +13,12 @@ export interface MadeFigure { manifest: VnextManifest, geometry: Uint8Array<Arra
 export interface MadeHand { manifest: VnextHandManifest, geometry: Uint8Array<ArrayBuffer> }
 
 /** Everything about the figure that may differ from one to the next. */
-export interface Build { height: number, armScale: number, sleeveWidth: number, offsetX: number, legs?: 'skirt' | 'trousers' }
+export interface Build { height: number, armScale: number, sleeveWidth: number, offsetX: number, legs?: 'skirt' | 'trousers', raised?: boolean }
 export const SLIGHT: Build = { height: 1200, armScale: 0.55, sleeveWidth: 1.15, offsetX: 40 }
 export const BROAD: Build = { height: 1500, armScale: 0.75, sleeveWidth: 2.4, offsetX: 0 }
 export const SKIRTED: Build = { ...SLIGHT, legs: 'skirt' }
+/** Its sleeves are cloth all the way round, green inside. */
+export const SLEEVED: Build = { ...SLIGHT, sleeveWidth: 1.5, raised: true }
 export const TROUSERED: Build = { ...BROAD, legs: 'trousers' }
 
 interface Mesh { points: number[], drawn: number[], triangles: number[] }
@@ -104,16 +106,21 @@ export function madeFigure(build: Build = SLIGHT): MadeFigure {
     return mesh
   }
 
+  /** Where the front of a sleeve ends in the drawing, a little above the end of its rings; pictures down to there; and two heights at every column. */
+  const edge = Math.round(landmarks.shoulder + 10 + 550 * armScale)
+  const down = (y: number): VnextPicture => ({ ...picture(), h: y })
+  const heights = (from: number, to: number) => geometry.floats(Array.from({ length: WIDTH }, () => [from, to]).flat(), 2)
+
   const neck = [0, 1, 2, 3].map((i): [number, number, number] => [landmarks.chin + 5 + i * 10, middle - offsetX - half * 0.4, middle - offsetX + half * 0.4])
   add({ name: 'skin', role: 'body', material: 'skin', bias: 0, neck }, front(landmarks.chin - 10, landmarks.waist, half * 0.94, depth * 0.9))
   add({ name: 'cloth', role: 'trunk', material: 'cloth', bias: 0 }, front(landmarks.waist - 20, build.legs ? landmarks.waist + 10 : height, half, depth))
   for (const side of [0, 1] as const) {
-    add({ name: `arm${side}`, role: 'arm', material: 'skin', side, ring: RING, bias: 20 }, round(side, -950, 0, 42))
+    add({ name: `arm${side}`, role: 'arm', material: 'skin', side, ring: RING, bias: 20, ...(build.raised && { covered: heights(-1000, edge - 20) }) }, round(side, -950, 0, 42))
     parts.push({ name: `hand${side}`, role: 'hand', material: 'hand', side, bias: 20 })
   }
   add({ name: 'band', role: 'band', material: 'band', side: 0, ring: RING, bias: 21 }, round(0, -300, -200, 46))
   add({ name: 'coat', role: 'trunk', material: 'garment', bias: 6 }, front(landmarks.collar, landmarks.waist + 20, half * 1.04, depth * 1.1))
-  for (const side of [0, 1] as const) add({ name: `sleeve${side}`, role: 'sleeve', material: 'garment', side, ring: RING, bias: 26 }, round(side, -960, -330, 46 * sleeveWidth))
+  for (const side of [0, 1] as const) add({ name: `sleeve${side}`, role: 'sleeve', material: 'garment', side, ring: RING, bias: 26, ...(build.raised && { plain: down(edge + 60), back: down(edge + 40), raised: { picture: down(edge), lining: [0, 200, 0] as [number, number, number], edges: heights(edge, edge + 40) } }) }, round(side, -960, -330, 46 * sleeveWidth))
   add({ name: 'head', role: 'head', material: 'head', bias: 0 }, front(0.03 * height, landmarks.chin, half * 0.5, depth))
 
   const strand = (name: string, material: VnextMaterial, from: 'trunk' | 'head' | 'arm', x: number, top: number, long: number, rows: number, z: number, side?: VnextSide) => {
