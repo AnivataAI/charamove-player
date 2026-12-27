@@ -3,6 +3,7 @@
 
 import type { VnextManifest, VnextPart } from './format'
 import type { TrunkMotion } from './trunk'
+import { Lens } from './lens'
 import { clamp } from './math'
 
 /** A step of the motion of what hangs loose, in seconds: six to a frame of a film. */
@@ -39,14 +40,8 @@ export class StrandMotion {
     const { rows, line, from } = part.strand!
     this.count = rows
     this.feel = from === 'head' ? LOCK : END
-    const { center: [cx, cy], distance, offsetX } = manifest.drawing
-    this.rest = new Float64Array(rows * 3)
-    line.forEach(([x, y, z], i) => {
-      const size = distance / (distance - z)
-      this.rest[i * 3] = cx + (x + offsetX - cx) / size
-      this.rest[i * 3 + 1] = -(cy + (y - cy) / size)
-      this.rest[i * 3 + 2] = z
-    })
+    const lens = new Lens(manifest)
+    this.rest = Float64Array.from(line.flatMap(([x, y, z]) => [...lens.place(x + manifest.drawing.offsetX, y, z), z]))
     const far = (i: number, j: number) => Math.hypot(this.rest[i * 3]! - this.rest[j * 3]!, this.rest[i * 3 + 1]! - this.rest[j * 3 + 1]!, this.rest[i * 3 + 2]! - this.rest[j * 3 + 2]!)
     this.length = line.map((_, i) => i > 0 ? far(i, i - 1) : 0)
     this.length2 = line.map((_, i) => i > 1 ? far(i, i - 2) : 0)

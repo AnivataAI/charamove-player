@@ -3,17 +3,20 @@
 
 import type { ResolvedArm } from './arm'
 import type { VnextManifest, VnextPart, VnextSide } from './format'
+import type { Hips, LegLine, LegPose } from './legs'
 import type { VnextHand, VnextSurface } from './load'
 import type { Affine } from './math'
 import type { VnextArmPose, VnextPose } from './pose'
 import type { Anchor } from './strand'
 import type { ArmGirth, RestArm } from './worn'
 import { ArmBones, armPlacement, resolveArm } from './arm'
-import { isOnArm } from './format'
+import { isLow, isOnArm } from './format'
 import { HandRig } from './hand'
-import { DEG, inOrder, mix, rotation, smoothstep, transform } from './math'
-import { facingLight, inflate, normals } from './mesh'
+import { LegsMotion, place as placed, ringHeights, RoundLeg } from './legs'
+import { DEG, inOrder, minus, mix, rotation, smoothstep, transform, turnAffine, turnAngle } from './math'
+import { facingLight, inflate, lightOn, normals } from './mesh'
 import { standingPose } from './pose'
+import { OverSkirt, SkirtMotion } from './skirt'
 import { CharmMotion, StrandMotion } from './strand'
 import { TrunkMotion } from './trunk'
 import { restArm, ringGirth, WornOnArm } from './worn'
@@ -43,6 +46,8 @@ export interface PosedSurface {
   readonly triangles: Uint16Array
   /** How far each vertex faces the light, now and as drawn. */
   readonly light: Float32Array
+  /** For one of the legs how far its sides are to be painted anew, 0…1: it has turned from how it was drawn. */
+  readonly away: number
   readonly restLight: Float32Array
   /**
    * For one the card carries with the trunk: each vertex's normal as drawn, pointing out. Its `points` stay as
@@ -55,6 +60,8 @@ export interface PosedSurface {
 export interface LooseState {
   strands: number[][]
   charms: [number, number][]
+  /** The net of a skirt, on a figure that has one. */
+  skirt?: number[]
 }
 
 interface Moving extends PosedSurface {
@@ -68,10 +75,20 @@ interface Moving extends PosedSurface {
   worn?: WornOnArm
   strand?: StrandMotion
   charm?: CharmMotion
+  away: number
+  /** Round a leg; a skirt; a coat over one. */
+  round?: RoundLeg
+  skirt?: SkirtMotion
+  over?: OverSkirt
+  /** Neither its points nor its light have changed since the last frame. */
+  still?: boolean
   /** What goes with an arm, in the shared arm's space, and the arm it was last posed on. */
   onArm?: Float32Array
   posedOn?: PosedArm
 }
+
+/** The legs in a pose, and what of it they were worked out for. */
+interface PosedLegs { asked: number[], hips: Hips, legs: [LegPose, LegPose], lines: [LegLine, LegLine], away: number, turnedLegs: [number, number], turnedFeet: [number, number] }
 
 interface PosedArm { asked: VnextArmPose, pose: ResolvedArm, worn: ArmBones, hand: ArmBones }
 
@@ -86,6 +103,8 @@ export class FigureMotion {
   readonly trunk: TrunkMotion
   private readonly rig: HandRig
   private underHead = false
+  private readonly legs: LegsMotion | null = null
+  private low: PosedLegs | null = null
   private readonly bent: Float32Array
   private readonly normal: Float32Array
   private readonly placement: [Affine, Affine]
@@ -112,6 +131,10 @@ export class FigureMotion {
       return ringGirth(skin.positions, skin.part.ring!)
     }) as [ArmGirth, ArmGirth]
 
+    const round = ([0, 1] as const).map(side => surfaces.find(s => s.part.role === 'leg' && s.part.side === side))
+    if (manifest.legs) this.legs = new LegsMotion(manifest, round.map(s => ringHeights(s!.positions, s!.part.ring!)) as [number[], number[]])
+    const skirt = surfaces.find(s => s.part.role === 'skirt')
+
     let most = hand.positions.length
     this.moving = surfaces.map((surface) => {
       const { part, positions } = surface
@@ -125,12 +148,16 @@ export class FigureMotion {
         light: new Float32Array(size / 3),
         restLight: new Float32Array(size / 3),
         facing: 1,
+        away: 0,
       }
       if (part.role === 'body') moving.headShare = this.headShares(positions, 'neck')
       else if (part.role === 'backHair') moving.headShare = this.headShares(positions, 'hair')
       else if (part.role === 'strand') moving.strand = new StrandMotion(manifest, part, this.trunk)
       else if (part.role === 'charm') moving.charm = new CharmMotion()
       else if (part.role === 'arm' || part.role === 'band' || part.role === 'sleeve' || part.role === 'cape') moving.worn = new WornOnArm(manifest, part, positions, surface.drawn, rest[part.side!], girths[part.side!])
+      else if (part.role === 'leg' || part.role === 'onLeg') moving.round = new RoundLeg(this.legs!, part.side!, positions, part.ring!)
+      else if (part.role === 'skirt') moving.skirt = new SkirtMotion(manifest, this.legs!, positions, part.ring!, round.map(s => s!.positions) as [Float32Array, Float32Array], round.map(s => s!.part.ring!) as [number, number], this.legsIn(drawn))
+      else if (part.role === 'trunk' && part.material === 'garment' && skirt) moving.over = overSkirt(manifest, positions, skirt)
       return moving
     })
     this.surfaces = this.moving
@@ -139,16 +166,17 @@ export class FigureMotion {
     // The light each surface was drawn in: how it faces it standing as drawn.
     this.place(drawn, 0)
     for (const m of this.moving) {
-      if (m.strand) {
-        m.strand.reset()
-        continue
-      }
-      normals(m.points, m.triangles, this.normal)
-      m.facing = this.facingOf(m)
+      if (m.strand) continue
+      // The legs were drawn as they stand in the package; how a skirt hangs from there is its own doing.
+      const points = isLow(m.part.role) ? m.surface.positions : m.points
+      normals(points, m.triangles, this.normal)
+      m.facing = this.facingOf(m, points)
       facingLight(this.normal, m.facing, m.restLight)
-      m.charm?.reset()
-      if (onCard && m.part.role === 'trunk') m.restNormal = this.normal.slice(0, m.points.length).map(v => v * m.facing)
+      if (onCard && m.part.role === 'trunk' && !m.over) m.restNormal = this.normal.slice(0, m.points.length).map(v => v * m.facing)
     }
+    this.settle()
+    // The next frame works all of it out, light and all.
+    this.low = null
   }
 
   private headShares(positions: Float32Array, hold: 'neck' | 'hair'): Float32Array {
@@ -156,19 +184,18 @@ export class FigureMotion {
   }
 
   /** Whether a mesh is wound with its outside out, from the normals of how it was drawn. */
-  private facingOf(m: Moving): number {
+  private facingOf(m: Moving, points: Float32Array): number {
     if (m.part.role === 'head' || m.part.role === 'backHair' || m.part.role === 'charm') return this.normal[2]! > 0 ? 1 : -1
-    const onArm = m.part.side !== undefined
     let middle = this.trunk.middle
-    if (onArm) {
+    if (isOnArm(m.part.role)) {
       middle = 0
-      for (let o = 0; o < m.points.length; o += 3) middle += m.points[o]! / (m.points.length / 3)
+      for (let o = 0; o < points.length; o += 3) middle += points[o]! / (points.length / 3)
     }
     let out = 0
-    for (let o = 0; o < m.points.length; o += 3) {
+    for (let o = 0; o < points.length; o += 3) {
       const nx = this.normal[o]!
       const nz = this.normal[o + 2]!
-      out += (nx * (m.points[o]! - middle) + nz * m.points[o + 2]!) / (Math.hypot(nx, this.normal[o + 1]!, nz) || 1)
+      out += (nx * (points[o]! - middle) + nz * points[o + 2]!) / (Math.hypot(nx, this.normal[o + 1]!, nz) || 1)
     }
     return out > 0 ? 1 : -1
   }
@@ -231,29 +258,92 @@ export class FigureMotion {
     for (const m of this.moving) {
       m.strand?.reset()
       m.charm?.reset()
+      m.skirt?.reset()
     }
   }
 
+  private get skirt(): SkirtMotion | undefined {
+    return this.moving.find(m => m.skirt)?.skirt
+  }
+
   looseState(): LooseState {
+    const { skirt } = this
     return {
+      ...(skirt && { skirt: Array.from(skirt.state) }),
       strands: this.moving.flatMap(m => m.strand ? [Array.from(m.strand.points)] : []),
       charms: this.moving.flatMap(m => m.charm ? [[m.charm.across, m.charm.out]] : []),
     }
   }
 
-  /** Whether `loose` is of a figure with the same strands and charms, and all of it numbers. */
+  /** Whether `loose` is of a figure with the same strands and charms and skirt, and all of it numbers. */
   fits(loose: LooseState): boolean {
+    if ((loose.skirt?.length ?? 0) !== (this.skirt?.state.length ?? 0) || loose.skirt?.every(Number.isFinite) === false) return false
     const strands = this.moving.flatMap(m => m.strand ? [m.strand] : [])
     return loose.strands.length === strands.length && loose.strands.every((points, i) => points.length === strands[i]!.count * 3 && points.every(Number.isFinite))
       && loose.charms.length === this.moving.filter(m => m.charm).length && loose.charms.every(charm => charm.length === 2 && charm.every(Number.isFinite))
   }
 
   private shade(): void {
+    const light = lightOn(this.trunk.whole)
     for (const m of this.moving) {
       // A strand turns every way as it swings: it keeps the light it was drawn in.
-      if (m.strand || this.skipped(m)) continue
+      if (m.strand || m.still || this.skipped(m)) continue
       normals(m.points, m.triangles, this.normal)
-      facingLight(this.normal, m.facing, m.light)
+      facingLight(this.normal, m.facing, m.light, light)
+    }
+  }
+
+  /** The legs in this pose; the ones they were last in, whole, if that has not changed. */
+  private legsIn(pose: Readonly<VnextPose>): PosedLegs {
+    const legs = this.legs!
+    const { hip, leftFoot, rightFoot } = pose
+    const feet = [leftFoot, rightFoot] as const
+    const asked = [pose.turn, pose.yaw, hip.x, hip.y, hip.z, hip.yaw, hip.roll, hip.tilt, ...feet.flatMap(f => [f.x, f.y, f.z, f.pitch, f.yaw])]
+    if (this.low && asked.every((v, i) => v === this.low!.asked[i])) return this.low
+    const yaw = hip.yaw + this.trunk.hipsYawShare * pose.yaw
+    const hips = legs.hips(hip, yaw)
+    const posed = feet.map((foot, side) => legs.leg(side as VnextSide, foot, hips, yaw)) as [LegPose, LegPose]
+    // Of a turn of the trunk's the hips take part, but that alone does not have the legs painted anew.
+    const own = legs.hips(hip)
+    const bent = feet.map((foot, side) => legs.leg(side as VnextSide, foot, own, hip.yaw))
+    return this.low = {
+      asked,
+      hips,
+      legs: posed,
+      lines: posed.map((leg, side) => legs.line(side as VnextSide, leg, hips)) as [LegLine, LegLine],
+      away: Math.abs(pose.turn) + Math.abs(hip.yaw),
+      turnedLegs: bent.map(leg => Math.max(turnAngle(leg.thigh), turnAngle(leg.shin)) / DEG) as [number, number],
+      turnedFeet: posed.map(leg => turnAngle(leg.foot) / DEG) as [number, number],
+    }
+  }
+
+  /** What there is from the waist down. The skirt comes after the legs it lies on. */
+  private placeLow(pose: Readonly<VnextPose>, steps: number, stored?: number[]): void {
+    const last = this.low
+    const low = this.legsIn(pose)
+    const { hips, legs, lines, away } = low
+    for (const m of this.moving) {
+      const { part: { role, side }, points } = m
+      const { positions } = m.surface
+      if (!isLow(role)) continue
+      m.still = low === last && role !== 'skirt' && m.still !== undefined
+      if (m.still) continue
+      m.still = false
+      if (role === 'pelvis') {
+        placed(positions, 0, positions.length / 3, hips.affine, points)
+      }
+      else if (role === 'foot' || role === 'onFoot') {
+        const { ankle } = this.legs!.bones[side!]
+        placed(positions, 0, positions.length / 3, turnAffine(legs[side!].foot, ankle, minus(legs[side!].ankle, ankle)), points)
+      }
+      else if (m.round) {
+        m.round.pose(lines[side!], points)
+      }
+      else {
+        m.skirt!.advance({ hips, legs, lines, wind: pose.wind }, steps, points, stored)
+      }
+      const turned = role === 'leg' ? low.turnedLegs[side!] : role === 'foot' ? low.turnedFeet[side!] : m.skirt?.swung ?? 0
+      m.away = role === 'onLeg' || role === 'onFoot' ? 0 : smoothstep(4, 20, away + turned)
     }
   }
 
@@ -261,16 +351,17 @@ export class FigureMotion {
     const { trunk } = this
     trunk.setPose(pose)
     const arms = [this.armIn(pose, 0), this.armIn(pose, 1)] as const
-    this.turned = Math.abs(pose.yaw) + 0.7 * Math.abs(pose.head.yaw)
+    this.turned = Math.abs(pose.turn) + Math.abs(pose.yaw) + 0.7 * Math.abs(pose.head.yaw)
     this.near[0] = arms[0].pose.near
     this.near[1] = arms[1].pose.near
     const carryArm = trunk.carrierAt(ARM_LEVEL)
     const carryCharm = trunk.carrierAt(CHARM_LEVEL)
+    if (this.legs) this.placeLow(pose, steps, loose?.skirt)
     let bentFor: PosedArm | null = null
     let strands = 0
     let charms = 0
     for (const m of this.moving) {
-      if (this.skipped(m)) continue
+      if (this.skipped(m) || isLow(m.part.role)) continue
       const { part, points } = m
       const { positions } = m.surface
       switch (part.role) {
@@ -286,6 +377,7 @@ export class FigureMotion {
             }
           }
           trunk.carryAll(points)
+          if (m.over) m.over.lay(points, this.moving.find(each => each.skirt)!.points, this.low!.hips)
           break
         case 'charm':
           this.swing(m, steps, loose?.charms[charms++], carryCharm)
@@ -404,6 +496,12 @@ export class FigureMotion {
     const depth = Math.min(20, z)
     return { onArm: [(ownX - boneX) / scale, up, -depth / scale], drawn: [x + offsetX, -y, z], depth }
   }
+}
+
+/** A coat's lie over a skirt, if any of it is over it. */
+function overSkirt(manifest: VnextManifest, positions: Float32Array, skirt: VnextSurface): OverSkirt | undefined {
+  const over = new OverSkirt(manifest, positions, skirt.positions, skirt.part.ring!)
+  return over.any ? over : undefined
 }
 
 /** The lowest and highest y of some meshes. */

@@ -27,6 +27,8 @@ export interface VnextSurface {
   readonly drawn: Float32Array
   readonly triangles: Uint16Array
   readonly handVertices?: Uint16Array
+  /** For a skirt, the drawing y of its lower edge at each column of its plain picture. */
+  readonly hem?: Float32Array
 }
 
 /** A figure read whole: drawn by any number of players at once. */
@@ -52,6 +54,7 @@ export function readSurfaces(manifest: VnextManifest, geometry: ArrayBuffer): Vn
       drawn,
       triangles: readIndices(geometry, part.triangles!, drawn.length / 3, `parts[${i}].triangles`),
       handVertices: part.handVertices && new Uint16Array(geometry, part.handVertices.at, part.handVertices.count),
+      ...(part.hem && { hem: readFloats(geometry, part.hem) }),
     }
   })
 }

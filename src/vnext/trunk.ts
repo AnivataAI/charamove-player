@@ -5,6 +5,7 @@
 import type { VnextManifest } from './format'
 import type { Affine, Vec3 } from './math'
 import type { VnextPose } from './pose'
+import { rideOf } from './legs'
 import { DEG, identity, inOrder, onLine, rotation, smoothstep } from './math'
 
 /** The landmarks' heights on the figure the numbers were set on: 364 above the chin's own, then chin … foot of the drawing. */
@@ -17,6 +18,10 @@ export const TABLE_STEP = 4
 const TABLE_BELOW = 400
 /** Twelve numbers of the turn, then two of the breath: how much of it reaches here, and how far that lifts. */
 const TABLE_WIDTH = 14
+/** Numbers to a height that sharesAt() gives. */
+const SHARES = 5
+/** The level of the hips, whose yaw everything below takes too on a figure with legs. */
+const HIPS_LEVEL = 1008
 
 export type HeadHold = 'neck' | 'hair'
 
@@ -28,7 +33,7 @@ export class TrunkMotion {
   private readonly chin: number
   private readonly rows: number
   private readonly table: Float64Array
-  /** What the table is made from at each of its rows: how much of the lean, and of the yaw, is taken there, how much of the breath and how far that lifts. */
+  /** What the table is made from at each of its rows: how much of the lean, and of the yaw, is taken there, how much of the breath and how far that lifts, and how much of the hips' lean. */
   private readonly shares: Float64Array
   /** For each row whether the turn is the same at the next. */
   private readonly flat: Uint8Array
@@ -37,6 +42,10 @@ export class TrunkMotion {
   private hereAt = Number.NaN
   private pose!: Readonly<VnextPose>
   private headTurn!: Affine
+  /** What the hips do to a height that takes so much of their lean; null without legs. */
+  private readonly ride: ReturnType<typeof rideOf>
+  /** The whole figure's turn about its middle: its cosine and sine. Nothing here takes part in it; it is done last. */
+  readonly whole: [number, number] = [1, 0]
 
   constructor(private readonly manifest: VnextManifest) {
     const { chin, collar, shoulder, armpit, waist } = manifest.landmarks
@@ -44,10 +53,11 @@ export class TrunkMotion {
     this.middle = manifest.drawing.center[0]
     this.hip = -(waist + 7)
     this.chin = chin
+    this.ride = rideOf(manifest)
     this.rows = Math.ceil((manifest.drawing.height + TABLE_BELOW - TABLE_FROM) / TABLE_STEP) + 1
     this.table = new Float64Array(this.rows * TABLE_WIDTH)
-    this.shares = Float64Array.from({ length: this.rows * 4 }, (_, i) => this.sharesAt(this.level(TABLE_FROM + (i >> 2) * TABLE_STEP))[i & 3]!)
-    this.flat = Uint8Array.from({ length: this.rows }, (_, row) => Number(this.shares[row * 4] === this.shares[row * 4 + 4] && this.shares[row * 4 + 1] === this.shares[row * 4 + 5]))
+    this.shares = Float64Array.from(Array.from({ length: this.rows }, (_, row) => this.sharesAt(this.level(TABLE_FROM + row * TABLE_STEP))).flat())
+    this.flat = Uint8Array.from({ length: this.rows }, (_, row) => Number([0, 1, 4].every(i => this.shares[row * SHARES + i] === this.shares[(row + 1) * SHARES + i])))
   }
 
   /** A height of this drawing as a height of the figure the numbers were set on. */
@@ -66,29 +76,39 @@ export class TrunkMotion {
     return hold === 'neck' ? 0.8 * (1 - smoothstep(345, 425, level)) : 1 - smoothstep(290, 430, level)
   }
 
-  /** At one level: how much of the lean and of the yaw is taken, how much of the breath reaches there, and how far that lifts. */
-  private sharesAt(level: number): [number, number, number, number] {
-    return [1 - smoothstep(700, 1080, level), this.yawShare(level), Math.exp(-(((level - 640) / 170) ** 2)), 3 * (1 - smoothstep(520, 900, level))]
+  /** How much of the trunk's yaw the hips take. */
+  get hipsYawShare(): number {
+    return this.yawShare(HIPS_LEVEL)
   }
 
-  private turn(up: number, yawShare: number): Affine {
+  /** At one level: how much of the lean and of the yaw is taken, how much of the breath reaches there, how far that lifts, and how much of the hips' lean is taken. */
+  private sharesAt(level: number): [number, number, number, number, number] {
+    const yaw = this.yawShare(level)
+    return [1 - smoothstep(700, 1080, level), this.ride ? Math.max(yaw, this.hipsYawShare) : yaw, Math.exp(-(((level - 640) / 170) ** 2)), 3 * (1 - smoothstep(520, 900, level)), smoothstep(640, HIPS_LEVEL, level)]
+  }
+
+  private turn(up: number, yawShare: number, hipsLean: number): Affine {
     const { yaw, side, forward } = this.pose
     const hip: Vec3 = [this.middle, this.hip, 0]
+    const ridden = this.ride ? [this.ride(this.pose.hip, hipsLean)] : []
     return inOrder(
       rotation(hip, [0, 0, 1], side * DEG * up),
       rotation(hip, [1, 0, 0], forward * DEG * up),
       rotation([this.middle, 0, 0], [0, 1, 0], yaw * yawShare * DEG),
+      ...ridden,
     )
   }
 
   /** Takes the frame's pose; every point asked for after is carried by it. */
   setPose(pose: Readonly<VnextPose>): void {
     this.pose = pose
+    this.whole[0] = Math.cos(pose.turn * DEG)
+    this.whole[1] = Math.sin(pose.turn * DEG)
     this.hereAt = Number.NaN
     let turn: Affine | null = null
     for (let row = 0, o = 0; row < this.rows; row++, o += TABLE_WIDTH) {
-      const at = row * 4
-      if (row === 0 || !this.flat[row - 1]) turn = this.turn(this.shares[at]!, this.shares[at + 1]!)
+      const at = row * SHARES
+      if (row === 0 || !this.flat[row - 1]) turn = this.turn(this.shares[at]!, this.shares[at + 1]!, this.shares[at + 4]!)
       this.table.set(turn!, o)
       this.table[o + 12] = pose.breath * this.shares[at + 2]!
       this.table[o + 13] = this.shares[at + 3]!
@@ -173,8 +193,8 @@ export class TrunkMotion {
 
   /** What carries points as the trunk is carried at one level: an arm goes with the shoulder. */
   carrierAt(level: number): (points: Float32Array | Float64Array, before?: Affine) => void {
-    const [up, yawShare, breathShare, lift] = this.sharesAt(level)
-    const [a, b, c, d, e, f, g, h, i, j, k, l] = this.turn(up, yawShare)
+    const [up, yawShare, breathShare, lift, hipsLean] = this.sharesAt(level)
+    const [a, b, c, d, e, f, g, h, i, j, k, l] = this.turn(up, yawShare, hipsLean)
     const breath = this.pose.breath * breathShare
     const { middle } = this
     return (points, before) => {
@@ -212,6 +232,15 @@ export class TrunkMotion {
     out[o + 2] = z + (m[8]! * x + m[9]! * y + m[10]! * z + m[11]! - z) * share
   }
 
+  /** Turns the point at `out[o]` with the whole figure, after everything else. */
+  turnWhole(out: Float32Array | Float64Array, o: number): void {
+    const [c, s] = this.whole
+    const x = out[o]! - this.middle
+    const z = out[o + 2]!
+    out[o] = this.middle + x * c + z * s
+    out[o + 2] = z * c - x * s
+  }
+
   /** How far in front of the trunk's middle its surface lies, at a figure x and a drawing y. */
   surface(x: number, drawingY: number): number {
     const { trunk, lower } = this.manifest.outline
@@ -232,7 +261,7 @@ export class TrunkMotion {
     return (a[3] + (b[3] - a[3]) * t) * Math.sqrt(Math.max(0, 1 - across ** 2.3))
   }
 
-  /** The trunk's yaw at a figure y, radians. */
+  /** The trunk's own yaw at a figure y, radians: without the hips' and the whole figure's. */
   yawAt(figureY: number): number {
     return this.pose.yaw * this.yawShare(this.level(-figureY)) * DEG
   }

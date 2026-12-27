@@ -23,6 +23,19 @@ export function cross(a: Readonly<Vec3>, b: Readonly<Vec3>): Vec3 {
   return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
+export function dot(a: Readonly<Vec3>, b: Readonly<Vec3>): number {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/** `a`, and `share` of `b` on. */
+export function plus(a: Readonly<Vec3>, b: Readonly<Vec3>, share = 1): Vec3 {
+  return [a[0] + b[0] * share, a[1] + b[1] * share, a[2] + b[2] * share]
+}
+
+export function minus(a: Readonly<Vec3>, b: Readonly<Vec3>): Vec3 {
+  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
 export function unit(a: Readonly<Vec3>): Vec3 {
   const l = Math.hypot(a[0], a[1], a[2]) || 1
   return [a[0] / l, a[1] / l, a[2] / l]
@@ -117,4 +130,91 @@ export function onLine(xs: readonly number[], ys: readonly number[], x: number):
   while (i < xs.length - 1 && x > xs[i]!) i++
   const span = xs[i]! - xs[i - 1]!
   return span > 0 ? ys[i - 1]! + (ys[i]! - ys[i - 1]!) * (x - xs[i - 1]!) / span : ys[i - 1]!
+}
+
+/** A turn as a quaternion: x, y, z, w. */
+export type Turn = [number, number, number, number]
+
+/** First `b`, then `a`. */
+export function turnThen(a: Readonly<Turn>, b: Readonly<Turn>): Turn {
+  return [
+    a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+    a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+    a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+    a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+  ]
+}
+
+/** The turn by `angle` (radians) about the unit axis `k`. */
+export function turnAbout(k: Readonly<Vec3>, angle: number): Turn {
+  const s = Math.sin(angle / 2)
+  return [k[0] * s, k[1] * s, k[2] * s, Math.cos(angle / 2)]
+}
+
+export function turnBack(q: Readonly<Turn>): Turn {
+  return [-q[0], -q[1], -q[2], q[3]]
+}
+
+/** `v` turned by `q`. */
+export function turned(q: Readonly<Turn>, v: Readonly<Vec3>): Vec3 {
+  const x = 2 * (q[1] * v[2] - q[2] * v[1])
+  const y = 2 * (q[2] * v[0] - q[0] * v[2])
+  const z = 2 * (q[0] * v[1] - q[1] * v[0])
+  return [
+    v[0] + q[3] * x + q[1] * z - q[2] * y,
+    v[1] + q[3] * y + q[2] * x - q[0] * z,
+    v[2] + q[3] * z + q[0] * y - q[1] * x,
+  ]
+}
+
+/** The shortest turn that takes the unit vector `a` to `b`. */
+export function turnFromTo(a: Readonly<Vec3>, b: Readonly<Vec3>): Turn {
+  const w = 1 + dot(a, b)
+  if (w < 1e-6) return [1, 0, 0, 0]
+  const c = cross(a, b)
+  const l = Math.hypot(c[0], c[1], c[2], w)
+  return [c[0] / l, c[1] / l, c[2] / l, w / l]
+}
+
+/** The turn `t` of the way from `a` to `b`. */
+export function turnBetweenTurns(a: Readonly<Turn>, b: Readonly<Turn>, t: number): Turn {
+  let d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]
+  const sign = d < 0 ? -1 : 1
+  d *= sign
+  let u = 1 - t
+  let v = t
+  if (d < 0.9999) {
+    const angle = Math.acos(d)
+    const s = Math.sin(angle)
+    u = Math.sin((1 - t) * angle) / s
+    v = Math.sin(t * angle) / s
+  }
+  v *= sign
+  const x = a[0] * u + b[0] * v
+  const y = a[1] * u + b[1] * v
+  const z = a[2] * u + b[2] * v
+  const w = a[3] * u + b[3] * v
+  const l = Math.hypot(x, y, z, w)
+  return [x / l, y / l, z / l, w / l]
+}
+
+/** How far `q` turns, in radians. */
+export function turnAngle(q: Readonly<Turn>): number {
+  return 2 * Math.acos(Math.min(1, Math.abs(q[3])))
+}
+
+/** `q` about `o`, and moved by `by` after, as an affine. */
+export function turnAffine([x, y, z, w]: Readonly<Turn>, o: Readonly<Vec3>, by: Readonly<Vec3>): Affine {
+  const m = new Float64Array(12)
+  m[0] = 1 - 2 * (y * y + z * z)
+  m[1] = 2 * (x * y - z * w)
+  m[2] = 2 * (x * z + y * w)
+  m[4] = 2 * (x * y + z * w)
+  m[5] = 1 - 2 * (x * x + z * z)
+  m[6] = 2 * (y * z - x * w)
+  m[8] = 2 * (x * z - y * w)
+  m[9] = 2 * (y * z + x * w)
+  m[10] = 1 - 2 * (x * x + y * y)
+  for (let r = 0; r < 3; r++) m[r * 4 + 3] = o[r]! + by[r]! - (m[r * 4]! * o[0] + m[r * 4 + 1]! * o[1] + m[r * 4 + 2]! * o[2])
+  return m
 }

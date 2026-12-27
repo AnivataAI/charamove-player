@@ -34,13 +34,19 @@ export function normals(points: Float32Array, triangles: Uint16Array, out: Float
   }
 }
 
+/** Where the light comes from for a figure that has turned by `whole`, a cosine and sine, as it was before it turned. */
+export function lightOn([c, s]: readonly [number, number]): readonly [number, number, number] {
+  return [LIGHT[0] * c - LIGHT[2] * s, LIGHT[1], LIGHT[0] * s + LIGHT[2] * c]
+}
+
 /** How far each vertex faces the light, −1…1, from normals(); `facing` is −1 for a mesh wound inside out. */
-export function facingLight(normal: Float32Array, facing: number, out: Float32Array): void {
+export function facingLight(normal: Float32Array, facing: number, out: Float32Array, light: readonly [number, number, number] = LIGHT): void {
+  const [lx, ly, lz] = light
   for (let v = 0, i = 0; v < out.length; v++, i += 3) {
     const x = normal[i]!
     const y = normal[i + 1]!
     const z = normal[i + 2]!
-    out[v] = facing * (x * LIGHT[0] + y * LIGHT[1] + z * LIGHT[2]) / (Math.sqrt(x * x + y * y + z * z) || 1)
+    out[v] = facing * (x * lx + y * ly + z * lz) / (Math.sqrt(x * x + y * y + z * z) || 1)
   }
 }
 

@@ -1,13 +1,13 @@
 import type { VnextManifest, VnextPart } from './format'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { BROAD, madeFigure, madeHand, SLIGHT } from './figure.test-support'
+import { BROAD, madeFigure, madeHand, SKIRTED, SLIGHT, TROUSERED } from './figure.test-support'
 import { readVnextHandManifest, readVnextManifest, VnextPackageError } from './format'
 import { checkHandFits, readHandMesh, readSurfaces } from './load'
 
 /** The field a manifest is refused for, once `change` has been made to a good one. */
-function refusedFor(change: (m: VnextManifest & Record<string, any>) => void): string {
-  const manifest = structuredClone(madeFigure().manifest) as VnextManifest & Record<string, any>
+function refusedFor(change: (m: VnextManifest & Record<string, any>) => void, build = SLIGHT): string {
+  const manifest = structuredClone(madeFigure(build).manifest) as VnextManifest & Record<string, any>
   change(manifest)
   try {
     readVnextManifest(manifest)
@@ -21,12 +21,12 @@ function refusedFor(change: (m: VnextManifest & Record<string, any>) => void): s
 function part(m: VnextManifest, name: string): VnextPart {
   return m.parts.find(p => p.name === name)!
 }
-function at(name: string): string {
-  return `parts[${madeFigure().manifest.parts.findIndex(p => p.name === name)}]`
+function at(name: string, build = SLIGHT): string {
+  return `parts[${madeFigure(build).manifest.parts.findIndex(p => p.name === name)}]`
 }
 
 test('a figure and a hand are read as they were written', () => {
-  for (const build of [SLIGHT, BROAD, { ...BROAD, height: 3000 }]) {
+  for (const build of [SLIGHT, BROAD, { ...BROAD, height: 3000 }, SKIRTED, TROUSERED]) {
     const { manifest, geometry } = madeFigure(build)
     const read = readVnextManifest(structuredClone(manifest))
     assert.deepEqual(read, manifest)
@@ -69,6 +69,26 @@ test('a broken package is refused, naming what is wrong', () => {
   assert.equal(refusedFor(m => part(m, 'coat').handVertices = part(m, 'coat').triangles), at('coat'))
   assert.equal(refusedFor(m => Object.assign(part(m, 'lock').strand!, { rows: 40, columns: 1.5 })), `${at('lock')}.strand`)
   assert.equal(refusedFor(m => m.blood!.width--), 'blood')
+})
+
+test('legs that are not whole are refused', () => {
+  const refused = (change: Parameters<typeof refusedFor>[0]) => refusedFor(change, SKIRTED)
+  assert.equal(refused(() => {}), 'nothing')
+  assert.equal(refused(m => delete m.legs), `${at('pelvis', SKIRTED)}.role`)
+  assert.equal(refused(m => m.legs!.crotch = m.legs!.waist), 'legs.crotch')
+  assert.equal(refused(m => m.legs!.height = 1e5), 'legs.height')
+  assert.equal(refused(m => m.legs!.trousers = 1 as never), 'legs.trousers')
+  assert.equal(refused(m => m.legs!.bones.pop()), 'legs.bones')
+  assert.equal(refused(m => m.legs!.bones.reverse()), 'legs.bones[1].hip')
+  assert.equal(refused(m => m.legs!.bones[1].thigh = [1, 2]), 'legs.bones[1].thigh')
+  assert.equal(refused(m => m.legs!.bones[0].ankle[1] = m.legs!.bones[0].knee[1]), 'legs.bones[0].ankle')
+  assert.equal(refused(m => delete part(m, 'foot1').side), `${at('foot1', SKIRTED)}.side`)
+  assert.equal(refused(m => delete part(m, 'pelvis').ring), `${at('pelvis', SKIRTED)}.ring`)
+  assert.equal(refused(m => part(m, 'leg0').hem = part(m, 'skirt').hem), at('leg0', SKIRTED))
+  assert.equal(refused(m => part(m, 'skirt').hem!.count--), `${at('skirt', SKIRTED)}.hem`)
+  assert.equal(refused(m => delete part(m, 'skirt').plain), `${at('skirt', SKIRTED)}.plain`)
+  assert.equal(refused(m => m.parts = m.parts.filter(p => p.name !== 'leg0')), 'parts')
+  assert.equal(refused(m => m.parts.push({ ...part(m, 'skirt'), name: 'another' })), 'parts')
 })
 
 test('a package that would hang the player, or come out as no number, is refused', () => {

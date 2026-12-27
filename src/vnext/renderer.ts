@@ -1,12 +1,13 @@
 // The graphics card's half of a vNext frame: draws a FigureMotion's surfaces (shaders.ts tells how).
 
 import type { HeadPainter, HeadPicture, Region } from './face'
-import type { VnextPart, VnextPicture } from './format'
+import type { VnextManifest, VnextPart, VnextPicture } from './format'
 import type { VnextFigure, VnextHand } from './load'
 import type { FigureMotion, PosedSurface } from './motion'
 import type { HeadRelief } from './relief'
 import { FigureError } from '../package/errors'
-import { isOfHead } from './format'
+import { isLow, isOfHead, isOnArm } from './format'
+import { Lens } from './lens'
 import { clamp, onLine, smoothstep } from './math'
 import { RELIEF_COLUMNS, RELIEF_ROWS } from './relief'
 import { finishFragment, handFragment, HEAD_VERTEX, headFragment, KIND, linesFragment, SURFACE_VERTEX, surfaceFragment, TRAIT, WHOLE_VERTEX } from './shaders'
@@ -22,6 +23,8 @@ const WIDEST_PEN = 10
 
 /** The trunk's table stays bound here; the pictures go by the ones before it. */
 const TRUNK_UNIT = 3
+/** And a skirt's hem here. */
+const HEM_UNIT = 4
 
 interface Program { program: WebGLProgram, at: Record<string, WebGLUniformLocation | null> }
 interface Drawn {
@@ -60,6 +63,8 @@ export class VnextRenderer {
   /** How the trunk carries what is on it (trunk.ts forCard), for the card. */
   private readonly trunk: WebGLTexture
   private readonly table: Float32Array
+  private readonly lens: Lens
+  private hem: WebGLTexture | null = null
   private readonly whole: WebGLVertexArrayObject
   /** What each part is to the search for lines (shaders.ts TRAIT), by its number in a tag. */
   private readonly traits = new Uint32Array(256)
@@ -68,6 +73,7 @@ export class VnextRenderer {
 
   /** Throws a FigureError when the card refuses any of it; nothing is left behind then. */
   constructor(private readonly gl: WebGL2RenderingContext, private readonly figure: VnextFigure, private readonly sharedHand: VnextHand, motion: FigureMotion) {
+    this.lens = new Lens(figure.manifest)
     this.most = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE) as number, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number)
     try {
       this.surface = this.program(SURFACE_VERTEX, surfaceFragment)
@@ -80,10 +86,15 @@ export class VnextRenderer {
       this.handFront = this.texture(sharedHand.front)
       this.handBack = this.texture(sharedHand.back)
       this.table = new Float32Array(motion.trunk.cardRows * 16)
-      this.trunk = this.trunkTexture(motion.trunk.cardRows)
+      this.trunk = this.numbers(gl.RGBA32F, 4, motion.trunk.cardRows)
+      const hem = figure.surfaces.find(s => s.hem)?.hem
+      if (hem) {
+        this.hem = this.numbers(gl.R32F, hem.length, 1)
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, hem.length, 1, gl.RED, gl.FLOAT, hem)
+      }
       motion.surfaces.forEach((posed, i) => {
         this.drawn.push(this.load(posed, i))
-        this.traits[i + 1] = traitsOf(posed.surface.part)
+        this.traits[i + 1] = traitsOf(posed.surface.part, figure.manifest)
       })
       if (gl.getError() !== gl.NO_ERROR && !gl.isContextLost()) throw new FigureError('anime25dPlaybackFailed')
     }
@@ -133,13 +144,14 @@ export class VnextRenderer {
     return texture
   }
 
-  private trunkTexture(rows: number): WebGLTexture {
+  /** A table of numbers for the card, bound to be filled. */
+  private numbers(format: number, columns: number, rows: number): WebGLTexture {
     const { gl } = this
-    if (rows > this.most) throw new FigureError('anime25dPlaybackFailed')
+    if (Math.max(rows, columns) > this.most) throw new FigureError('anime25dPlaybackFailed')
     const texture = gl.createTexture()
     this.textures.push(texture)
     gl.bindTexture(gl.TEXTURE_2D, texture)
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, 4, rows)
+    gl.texStorage2D(gl.TEXTURE_2D, 1, format, columns, rows)
     this.sampling(gl.NEAREST)
     return texture
   }
@@ -176,9 +188,17 @@ export class VnextRenderer {
     if (restNormal) attribute(5, 3, restNormal)
     attribute(2, 3, isHand ? this.sharedHand.painted : drawn)
     attribute(3, 1, posed.restLight)
-    if (isHand) attribute(4, 2, Float32Array.from({ length: posed.light.length * 2 }, (_, k) => k % 2 === 0 ? this.sharedHand.positions[k / 2 * 3 + 1]! : 0))
-    else if (part.ring && part.role !== 'arm' && !handVertices) attribute(4, 2, repainted(drawn, part.ring))
-    else if (part.neck) attribute(4, 2, neckWithin(drawn, part.neck))
+    if (isHand) { attribute(4, 2, Float32Array.from({ length: posed.light.length * 2 }, (_, k) => k % 2 === 0 ? this.sharedHand.positions[k / 2 * 3 + 1]! : 0))
+}
+    else if (hasSides(part)) {
+      const { around, side } = sidesOf(drawn, part.ring!, part.role === 'foot')
+      attribute(4, 2, around)
+      attribute(6, 1, side)
+    }
+    else if (part.ring && isWorn(part) && !handVertices) { attribute(4, 2, repainted(drawn, part.ring))
+}
+    else if (part.neck) { attribute(4, 2, neckWithin(drawn, part.neck))
+}
     const indices = gl.createBuffer()
     buffers.push(indices)
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices)
@@ -250,6 +270,8 @@ export class VnextRenderer {
       gl.uniform4f(program.at.u_view!, view.x - width / 2 / view.scale, view.y - height / 2 / view.scale, scale, scale)
       gl.uniform2f(program.at.u_size!, target.width, target.height)
       gl.uniform1f(program.at.u_middle!, motion.trunk.middle)
+      gl.uniform2f(program.at.u_whole!, ...motion.trunk.whole)
+      gl.uniform2f(program.at.u_lens!, this.lens.from, this.lens.to)
       this.bind(TRUNK_UNIT, this.trunk, program.at.u_trunk!)
     }
     motion.trunk.forCard(this.table)
@@ -283,6 +305,7 @@ export class VnextRenderer {
     gl.bindFramebuffer(gl.FRAMEBUFFER, target.lineFrame)
     gl.useProgram(this.lines.program)
     this.bind(0, target.tags, this.lines.at.u_tags!)
+    this.bind(1, target.color, this.lines.at.u_colors!)
     gl.uniform4uiv(this.lines.at['u_traits[0]']!, this.traits)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
 
@@ -292,6 +315,7 @@ export class VnextRenderer {
     this.bind(0, target.tags, this.finish.at.u_tags!)
     this.bind(1, target.color, this.finish.at.u_colors!)
     this.bind(2, target.lines, this.finish.at.u_lines!)
+    gl.uniform4uiv(this.finish.at['u_traits[0]']!, this.traits)
     gl.uniform1i(this.finish.at.u_samples!, samples)
     gl.uniform1i(this.finish.at.u_pen!, Math.min(WIDEST_PEN, Math.max(1, Math.round(0.62 * scale))))
     const reach = Math.round(3.2 * scale)
@@ -403,6 +427,7 @@ export class VnextRenderer {
     gl.useProgram(this.surface.program)
     this.bind(0, this.atlas, this.surface.at.u_atlas!)
     this.bind(1, this.blood ?? this.atlas, this.surface.at.u_blood!)
+    this.bind(HEM_UNIT, this.hem ?? this.trunk, this.surface.at.u_hem!)
     gl.uniform1f(this.surface.at.u_bloodShare!, blood)
   }
 
@@ -414,7 +439,7 @@ export class VnextRenderer {
     gl.uniform3f(this.hand.at.u_handTone!, r / 255, g / 255, b / 255)
   }
 
-  private setPart(program: Program, { part, tag, light }: Drawn, { near, turned }: FigureMotion): void {
+  private setPart(program: Program, { part, tag, light, posed: { away } }: Drawn, { near, turned }: FigureMotion): void {
     const { gl } = this
     const { at } = program
     gl.uniform2i(at.u_tag!, ...tag)
@@ -434,13 +459,18 @@ export class VnextRenderer {
     picture('u_picture', part.picture)
     picture('u_plain', part.plain)
     picture('u_back', part.back)
-    const rings = part.ring !== undefined && part.role !== 'arm'
+    const rings = part.ring !== undefined && isWorn(part)
     gl.uniform3i(at.u_has!, Number(!!part.plain), Number(!!part.back), Number(rings))
-    gl.uniform4f(at.u_lifted!, 1 - near[0], 1 - near[1], part.split ?? -1, part.side === undefined || part.role === 'strand' ? 0 : 1 - near[part.side])
+    gl.uniform4f(at.u_lifted!, 1 - near[0], 1 - near[1], part.split ?? -1, isOnArm(part.role) ? 1 - near[part.side!] : 0)
     const skin = part.material === 'skin'
-    gl.uniform3f(at.u_cut!, (skin ? 100 : 120) / 255, skin || part.plain ? 0 : 205 / 255, skin ? 0.15 : 0.42)
+    // Between the folds of cloth with gaps, what is all but clear shows once it has turned.
+    const least = (part.gaps ? 120 - 113 * Math.min(1, 1.5 * away) : 120) / 255
+    gl.uniform3f(at.u_cut!, skin ? 100 / 255 : least, skin || part.plain ? 0 : 205 / 255, skin ? 0.15 : 0.42)
     gl.uniform1i(at.u_frontOnly!, Number(!!part.frontOnly))
     gl.uniform2f(at.u_neck!, part.neck ? smoothstep(3, 16, turned) : 0, part.neck?.at(-1)![0] ?? 0)
+    gl.uniform3i(at.u_low!, Number(hasSides(part)), Number(part.role === 'skirt'), Number(!!part.open))
+    gl.uniform4f(at.u_sides!, away, least, this.lens.from, part.hemEven ?? 0)
+    gl.uniform2f(at.u_join!, ...joinOf(part, this.figure.manifest))
   }
 
   private dropTarget(): void {
@@ -471,8 +501,28 @@ export class VnextRenderer {
   }
 }
 
-function traitsOf({ role, material }: VnextPart): number {
-  if (role === 'body') return TRAIT.body
+/** Whether a part of the legs is painted anew round its sides. */
+function hasSides({ role }: VnextPart): boolean {
+  return isLow(role) && role !== 'onLeg' && role !== 'onFoot'
+}
+
+/** Whether a surface of rings is worn on an arm, and painted anew round its far side. */
+function isWorn({ role }: VnextPart): boolean {
+  return isOnArm(role) && role !== 'arm'
+}
+
+/** Where along a pair of trousers its light tells: the seat and the two legs are one cloth, with no jump in it where they meet. */
+function joinOf({ role }: VnextPart, { legs }: VnextManifest): [number, number] {
+  if (!legs?.trousers || (role !== 'pelvis' && role !== 'leg')) return [0, 0]
+  const { waist, crotch, bones: [left, right] } = legs
+  const apart = right.hip[0] - left.hip[0]
+  return role === 'leg' ? [crotch, crotch + 0.6 * apart] : [Math.max(crotch - 0.55 * apart, waist + 20), waist]
+}
+
+function traitsOf({ role, material }: VnextPart, { legs }: VnextManifest): number {
+  if (role === 'body') return TRAIT.body | TRAIT.above
+  if (role === 'trunk' && material === 'cloth') return TRAIT.above
+  if (role === 'pelvis' || role === 'skirt') return TRAIT.below | (legs!.trousers ? TRAIT.trousers : 0) | (role === 'pelvis' ? TRAIT.pelvis : 0)
   return role === 'trunk' && (material === 'band' || material === 'garment' || material === 'ornament') ? TRAIT.worn : 0
 }
 
@@ -519,4 +569,34 @@ export function repainted(drawn: Float32Array, ring: number): Float32Array {
     }
   }
   return out
+}
+
+/**
+ * For each vertex of a ring of the legs, the drawing x it is painted from once it has turned and how much, as
+ * repainted(); and how far round to the side it is: 0 where the front ends, 1 at the outline, 10 and on behind.
+ */
+export function sidesOf(drawn: Float32Array, ring: number, foot: boolean): { around: Float32Array, side: Float32Array } {
+  const around = repainted(drawn, ring)
+  const side = new Float32Array(drawn.length / 3)
+  const edge = Math.sin(RING_FRONT)
+  for (let i = 0; i < ring; i++) {
+    const round = 2 * Math.PI * i / ring
+    const angle = Math.atan2(Math.cos(round), Math.sin(round))
+    const away = Math.abs(angle)
+    const behind = away > Math.PI / 2 + 0.01
+    for (let v = i; v < side.length; v += ring) {
+      side[v] = behind ? 10 + (away - Math.PI / 2) / (Math.PI / 2) : (away - RING_FRONT) / (Math.PI / 2 - RING_FRONT)
+      around[v * 2 + 1] = Math.min(1, Math.max(0, (away - RING_FRONT) / 0.12)) + (behind ? 1 : 0)
+      if (!foot || away <= RING_FRONT) continue
+      // A shoe has its buckle once: what stands at its edge is carried back, not the whole of it folded.
+      const first = v - i
+      let [low, high] = [Infinity, -Infinity]
+      for (let o = first; o < first + ring; o++) {
+        low = Math.min(low, drawn[o * 3]!)
+        high = Math.max(high, drawn[o * 3]!)
+      }
+      around[v * 2] = (low + high) / 2 + Math.sign(angle) * (edge + (0.95 - edge) * Math.min(1, (away - RING_FRONT) / RING_FRONT)) * (high - low) / 2
+    }
+  }
+  return { around, side }
 }

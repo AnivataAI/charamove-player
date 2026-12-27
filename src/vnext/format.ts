@@ -42,6 +42,12 @@ export type VnextRole =
   | 'palm' // wound round the shared hand
   | 'strand' // a loose end or a lock of hair, simulated
   | 'charm' // a stiff ornament that swings from a pin
+  | 'leg' // a leg, bare or in its trousers
+  | 'foot'
+  | 'onLeg' // lies on a leg and goes with it: the end of a belt, the lining of a trouser leg
+  | 'onFoot'
+  | 'pelvis' // what is seen between the legs and under the skirt
+  | 'skirt' // hangs from the waist and lies on the legs, simulated
 
 export interface VnextStrand {
   rows: number
@@ -56,7 +62,7 @@ export interface VnextPart {
   name: string
   role: VnextRole
   material: VnextMaterial
-  /** The arm it goes with, for what goes with an arm. */
+  /** The arm it goes with, or the leg, for what goes with one. */
   side?: VnextSide
   /** How far in front of where it lies it is drawn, so layers that touch keep their order. */
   bias: number
@@ -78,7 +84,8 @@ export interface VnextPart {
   back?: VnextPicture
   /**
    * Vertices to a ring, for a surface built of rings round an arm. As the arm lifts, a ring that is worn is painted
-   * anew round its far side; the arm's own skin is not, having its `back`.
+   * anew round its far side; the arm's own skin is not, having its `back`. Everything of the legs is built of rings, from
+   * the top down, and painted anew round its sides as they turn (but for what only lies on a leg or a foot).
    */
   ring?: number
   /** Only its front is drawn. */
@@ -92,6 +99,38 @@ export interface VnextPart {
   neck?: [number, number, number][]
   pin?: [number, number, number]
   strand?: VnextStrand
+  /** For a skirt that is open: its far side shows only where `plain` has cloth, and is painted from there. */
+  open?: boolean
+  /** For cloth with gaps the drawing shows between its folds: they close as it turns. */
+  gaps?: boolean
+  /** For a skirt: the drawing y of its lower edge at each column of `plain`. */
+  hem?: VnextAccessor
+  /** How far the hem's heights may differ and still be one line that its sides keep to; missing or 0 for a ragged one. */
+  hemEven?: number
+}
+
+/** One leg as drawn, standing: figure depth 0, drawing x and y. */
+export interface VnextLeg {
+  hip: [number, number]
+  knee: [number, number]
+  ankle: [number, number]
+  /** Half its width at the hip, the knee and the ankle. */
+  widths: [number, number, number]
+  /** Half its width from hip to knee, evenly spaced. */
+  thigh: number[]
+}
+
+/** What a figure drawn down to its feet has besides. Without it a figure ends below the waist and has no parts of the legs. */
+export interface VnextLegs {
+  /** The height of the whole drawing: `drawing.height` is that of the part the trunk's measures were taken in. */
+  height: number
+  /** Heights in the drawing. */
+  waist: number
+  crotch: number
+  /** Whether both legs and the pelvis are one pair of trousers. */
+  trousers: boolean
+  /** The picture's left leg, then its right. */
+  bones: [VnextLeg, VnextLeg]
 }
 
 export interface VnextArm {
@@ -129,6 +168,7 @@ export interface VnextManifest {
   /** The trunk and what it wears below the waist, a row at a time downwards: drawing y, left, right, depth. */
   outline: { trunk: [number, number, number, number][], lower: [number, number, number, number][] }
   arms: [VnextArm, VnextArm]
+  legs?: VnextLegs
   geometry: { file: string, bytes: number }
   atlas: { file: string, width: number, height: number }
   /** The atlas again as it is with blood on, clear where nothing changes. */
@@ -156,8 +196,19 @@ export interface VnextHandManifest {
 }
 
 const MATERIALS: ReadonlySet<string> = new Set<VnextMaterial>(['skin', 'cloth', 'band', 'garment', 'ornament', 'head', 'hand', 'lock'])
-const ROLES: ReadonlySet<string> = new Set<VnextRole>(['body', 'trunk', 'head', 'backHair', 'arm', 'band', 'sleeve', 'cape', 'hand', 'palm', 'strand', 'charm'])
+const ROLES: ReadonlySet<string> = new Set<VnextRole>(['body', 'trunk', 'head', 'backHair', 'arm', 'band', 'sleeve', 'cape', 'hand', 'palm', 'strand', 'charm', 'leg', 'foot', 'onLeg', 'onFoot', 'pelvis', 'skirt'])
 const ON_ARM: ReadonlySet<string> = new Set<VnextRole>(['arm', 'band', 'sleeve', 'cape', 'hand', 'palm'])
+const ON_LEG: ReadonlySet<string> = new Set<VnextRole>(['leg', 'foot', 'onLeg', 'onFoot'])
+
+/** Whether a part goes with one of the legs. */
+export function isOnLeg(role: VnextRole): boolean {
+  return ON_LEG.has(role)
+}
+
+/** Whether a part is of what a figure has from the waist down, and moves with the hips and feet. */
+export function isLow(role: VnextRole): boolean {
+  return ON_LEG.has(role) || role === 'pelvis' || role === 'skirt'
+}
 
 /** Whether a part goes with an arm and is posed with it. */
 export function isOnArm(role: VnextRole): boolean {
@@ -179,6 +230,8 @@ export class VnextPackageError extends Error {
 
 /** No measurement in a package is larger, either way: what is would come out of the arithmetic as no number at all. */
 const LARGEST = 1e6
+/** A drawing's height at most: its heights are gone through one by one. */
+const MOST_HEIGHT = 16384
 /** Parts at most: a tag has 8 bits for them, of which 0 is nothing and 255 a painted head. */
 const MOST_PARTS = 254
 /** Vertices of a surface at most: an index has 16 bits. */
@@ -246,6 +299,42 @@ function picture(value: unknown, atlas: Json, field: string): void {
   if (w < 1 || h < 1 || u < 0 || v < 0 || u + w > (atlas.width as number) || v + h > (atlas.height as number)) throw new VnextPackageError(field, 'This figure package has a picture outside its atlas')
 }
 
+function readLegs(value: unknown): Json {
+  const legs = object(value, 'legs')
+  numbers([legs.height, legs.waist, legs.crotch], 3, 'legs')
+  above(legs.crotch, legs.waist as number, 'legs.crotch')
+  above(legs.height, legs.crotch as number, 'legs.height')
+  if ((legs.height as number) > MOST_HEIGHT) throw new VnextPackageError('legs.height', `This figure package has a drawing more than ${MOST_HEIGHT} high`)
+  if (typeof legs.trousers !== 'boolean') throw new VnextPackageError('legs.trousers', 'This figure package is malformed')
+  if (!Array.isArray(legs.bones) || legs.bones.length !== 2) throw new VnextPackageError('legs.bones', 'This figure package needs two legs')
+  legs.bones.forEach((each, i) => {
+    const field = `legs.bones[${i}]`
+    const bone = object(each, field)
+    for (const joint of ['hip', 'knee', 'ankle']) numbers(bone[joint], 2, `${field}.${joint}`)
+    numbers(bone.widths, 3, `${field}.widths`)
+    if (!Array.isArray(bone.thigh) || bone.thigh.length < 3) throw new VnextPackageError(`${field}.thigh`, 'This figure package needs at least 3 numbers')
+    numbers(bone.thigh, bone.thigh.length, `${field}.thigh`)
+    above((bone.knee as number[])[1], (bone.hip as number[])[1]!, `${field}.knee`)
+    above((bone.ankle as number[])[1], (bone.knee as number[])[1]!, `${field}.ankle`)
+  })
+  const [left, right] = legs.bones as VnextLeg[]
+  above(right!.hip[0], left!.hip[0], 'legs.bones[1].hip')
+  return legs
+}
+
+/** What the player relies on of a surface of the legs. */
+function lowRings(p: Json, count: number, atlas: Json, bytes: number, field: string): void {
+  // A skirt's net has a point to every other vertex.
+  if (p.ring === undefined || (p.ring as number) % 2 !== 0 || count < 2 * (p.ring as number)) throw new VnextPackageError(`${field}.ring`, 'This figure package has a part of the legs not made of rings')
+  if (p.role !== 'skirt') {
+    if (p.hem !== undefined || p.open !== undefined) throw new VnextPackageError(field, 'This figure package has a hem that is not a skirt’s')
+    return
+  }
+  picture(p.plain, atlas, `${field}.plain`)
+  if (accessor(p.hem, 'u16', 1, bytes, `${field}.hem`) !== (p.plain as VnextPicture).w) throw new VnextPackageError(`${field}.hem`, 'This figure package has a hem that is not as wide as its skirt')
+  if (p.hemEven !== undefined) numbers([p.hemEven], 1, `${field}.hemEven`)
+}
+
 /** The manifest, once everything the player relies on is there; throws a VnextPackageError naming the first thing that is not. */
 export function readVnextManifest(value: unknown): VnextManifest {
   const m = head(value, VNEXT_FORMAT)
@@ -253,7 +342,7 @@ export function readVnextManifest(value: unknown): VnextManifest {
   numbers([drawing.height, drawing.offsetX, drawing.distance], 3, 'drawing')
   numbers(drawing.center, 2, 'drawing.center')
   above(drawing.height, 0, 'drawing.height')
-  if ((drawing.height as number) > 16384) throw new VnextPackageError('drawing.height', 'This figure package has a drawing more than 16384 high')
+  if ((drawing.height as number) > MOST_HEIGHT) throw new VnextPackageError('drawing.height', `This figure package has a drawing more than ${MOST_HEIGHT} high`)
   // Nearer than this, an arm held out would reach the viewer.
   if ((drawing.distance as number) < (drawing.height as number)) throw new VnextPackageError('drawing.distance', 'This figure package has its viewer nearer than the drawing is high')
   const l = object(m.landmarks, 'landmarks')
@@ -286,6 +375,7 @@ export function readVnextManifest(value: unknown): VnextManifest {
     numbers(hand.tone, 3, `${field}.hand.tone`)
     numbers(hand.wristTone, 3, `${field}.hand.wristTone`)
   })
+  const legs = m.legs === undefined ? undefined : readLegs(m.legs)
   const geometry = object(m.geometry, 'geometry')
   fileName(geometry.file, 'geometry.file')
   if (!Number.isInteger(geometry.bytes)) throw new VnextPackageError('geometry.bytes', 'This figure package is malformed')
@@ -305,8 +395,9 @@ export function readVnextManifest(value: unknown): VnextManifest {
     numbers([p.bias], 1, `${field}.bias`)
     const role = p.role as VnextRole
     const strand = role === 'strand' ? object(p.strand, `${field}.strand`) : undefined
-    const sided = isOnArm(role) || strand?.from === 'arm'
-    if (sided ? p.side !== 0 && p.side !== 1 : p.side !== undefined) throw new VnextPackageError(`${field}.side`, sided ? 'This figure package has an arm’s part without its side' : 'This figure package gives a side to a part of neither arm')
+    const sided = isOnArm(role) || isOnLeg(role) || strand?.from === 'arm'
+    if (sided ? p.side !== 0 && p.side !== 1 : p.side !== undefined) throw new VnextPackageError(`${field}.side`, sided ? 'This figure package has an arm’s or a leg’s part without its side' : 'This figure package gives a side to a part of no arm or leg')
+    if (isLow(role) && !legs) throw new VnextPackageError(`${field}.role`, 'This figure package has a part of legs it does not have')
     if (role === 'hand') return
     if (role === 'palm' ? p.positions !== undefined : p.handVertices !== undefined) throw new VnextPackageError(field, 'This figure package has a part placed two ways')
     const count = role === 'palm' ? accessor(p.handVertices, 'index16', 1, bytes, `${field}.handVertices`) : accessor(p.positions, 'u16', 3, bytes, `${field}.positions`)
@@ -318,6 +409,7 @@ export function readVnextManifest(value: unknown): VnextManifest {
     if (p.back !== undefined) picture(p.back, atlas, `${field}.back`)
     if (p.ring !== undefined && !(Number.isInteger(p.ring) && (p.ring as number) >= 3 && count % (p.ring as number) === 0 && count / (p.ring as number) <= MOST_RINGS)) throw new VnextPackageError(`${field}.ring`, 'This figure package has a broken ring')
     if ((role === 'sleeve' || role === 'arm') && p.ring === undefined) throw new VnextPackageError(`${field}.ring`, 'This figure package has an arm or a sleeve not made of rings')
+    if (isLow(role)) lowRings(p, count, atlas, bytes, field)
     if (p.neck !== undefined) {
       if (role !== 'body') throw new VnextPackageError(`${field}.neck`, 'This figure package has a neck that is not the body’s')
       rows(p.neck, 3, 2, `${field}.neck`)
@@ -332,7 +424,9 @@ export function readVnextManifest(value: unknown): VnextManifest {
   })
   for (const side of [0, 1]) {
     if (!(m.parts as VnextPart[]).some(p => p.role === 'arm' && p.side === side)) throw new VnextPackageError('parts', 'This figure package is missing an arm')
+    if (legs && (m.parts as VnextPart[]).filter(p => p.role === 'leg' && p.side === side).length !== 1) throw new VnextPackageError('parts', 'This figure package needs one surface to a leg')
   }
+  if ((m.parts as VnextPart[]).filter(p => p.role === 'skirt').length > 1) throw new VnextPackageError('parts', 'This figure package has more than one skirt')
   return value as VnextManifest
 }
 

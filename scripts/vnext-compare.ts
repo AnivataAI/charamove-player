@@ -15,13 +15,14 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 import { chromium } from 'playwright'
+import { standingFoot } from '../src/vnext/pose'
 
 const USAGE = 'usage: vnext-compare <package dir> <hand dir> <job.json> <frames.rgb> [--out DIR] [--samples N] [--bench]'
 /** A pixel this far off in some channel is counted as clearly wrong. */
 const CLEARLY = 24
 
 interface JobArm { to: [number, number, number], arm: [number, number, number], f: number[][], twist?: number, wrist?: [number, number] }
-interface JobFrame { yaw: number, side?: number, fwd?: number, head?: { yaw?: number, roll?: number, nod?: number }, breath?: number, L: JobArm, R: JobArm, blood?: number, wind?: number, cam: { x: number, y: number, s: number } }
+interface JobFrame { yaw: number, side?: number, fwd?: number, head?: { yaw?: number, roll?: number, nod?: number }, breath?: number, L: JobArm, R: JobArm, blood?: number, wind?: number, turn?: number, hip?: Partial<VnextPose['hip']>, foot?: (Partial<VnextPose['leftFoot']> | null)[], cam: { x: number, y: number, s: number } }
 interface Job { w: number, h: number, only?: number[], bg?: [number, number, number], names?: string[], frames: JobFrame[] }
 
 function armOf(a: JobArm): VnextPose['left'] {
@@ -29,6 +30,10 @@ function armOf(a: JobArm): VnextPose['left'] {
 }
 function poseOf(f: JobFrame): VnextPose {
   return {
+    turn: f.turn ?? 0,
+    hip: { x: 0, y: 0, z: 0, yaw: 0, roll: 0, tilt: 0, ...f.hip },
+    leftFoot: { ...standingFoot(), ...f.foot?.[0] },
+    rightFoot: { ...standingFoot(), ...f.foot?.[1] },
     yaw: f.yaw,
     side: f.side ?? 0,
     forward: f.fwd ?? 0,

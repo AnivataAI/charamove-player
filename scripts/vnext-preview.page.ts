@@ -1,8 +1,8 @@
 // The page of scripts/vnext-preview.ts: choose a figure, move it with sliders, or watch it go through a short act.
 
-import type { VnextArmPose, VnextFace, VnextFigure, VnextHand, VnextPose } from '../src/vnext/index'
+import type { VnextArmPose, VnextFace, VnextFigure, VnextFootPose, VnextHand, VnextPose } from '../src/vnext/index'
 import { loadVnextHead } from '../src/vnext/head'
-import { blendVnextPoses, closeVnext, loadVnextFigure, loadVnextHand, standingPose, VNEXT_HAND_SHAPES, VnextPlayer } from '../src/vnext/index'
+import { blendVnextPoses, closeVnext, loadVnextFigure, loadVnextHand, standingFoot, standingPose, VNEXT_HAND_SHAPES, VnextPlayer } from '../src/vnext/index'
 
 type Side = 'left' | 'right'
 type Shape = keyof typeof VNEXT_HAND_SHAPES
@@ -31,6 +31,15 @@ function armOf(d: ArmDials): VnextArmPose {
   }
 }
 
+interface Stance { turn?: number, hip?: Partial<VnextPose['hip']>, left?: Partial<VnextFootPose>, right?: Partial<VnextFootPose> }
+const STANCES: Record<string, Stance> = {
+  站直: {},
+  重心: { hip: { x: 38, roll: 3 }, right: { yaw: 12 } },
+  提膝: { turn: 18, hip: { x: -30 }, right: { y: 330, z: 170 } },
+  蹲下: { turn: -20, hip: { y: -200, z: -40 } },
+  踢腿: { turn: -25, hip: { x: 30 }, left: { y: 330, z: 420, pitch: -20 } },
+}
+
 /** Poses gone through one after another, and how long the way to each takes, in seconds. */
 function act(): [number, VnextPose][] {
   const stand = standingPose()
@@ -47,7 +56,18 @@ function act(): [number, VnextPose][] {
     to(0.8, { yaw: -10, side: -1.5, head: head(5, -2), right: armOf(ARMS.握拳!) }),
     to(1.1, { left: armOf(ARMS.侧伸!), right: armOf(ARMS.侧伸!) }),
     to(1.1, {}),
+    to(1.0, { ...lower('重心'), side: 1 }),
+    to(1.0, lower('提膝')),
+    to(0.9, { left: armOf(ARMS.侧伸!), right: armOf(ARMS.侧伸!), ...lower('踢腿') }),
+    to(1.1, lower('蹲下')),
+    to(1.1, { turn: 28 }),
+    to(1.0, {}),
   ]
+}
+
+function lower(name: string): Pick<VnextPose, 'turn' | 'hip' | 'leftFoot' | 'rightFoot'> {
+  const { turn = 0, hip, left, right } = STANCES[name]!
+  return { turn, hip: { ...standingPose().hip, ...hip }, leftFoot: { ...standingFoot(), ...left }, rightFoot: { ...standingFoot(), ...right } }
 }
 
 const canvas = document.querySelector<HTMLCanvasElement>('canvas')!
@@ -62,11 +82,18 @@ let hand: VnextHand
 let figure: VnextFigure | null = null
 const body = { yaw: 0, side: 0, forward: 0, headYaw: 0, headRoll: 0, headNod: 0, blood: 0, wind: 0 }
 const face = { lidL: 1, lidR: 1, gazeX: 0, gazeY: 0, browLift: 0, jaw: 0, lipCurve: 0 } satisfies Partial<VnextFace>
+const low = { turn: 0, x: 0, y: 0, z: 0, yaw: 0, roll: 0, tilt: 0 }
+const feet: Record<Side, VnextFootPose> = { left: standingFoot(), right: standingFoot() }
 const arms: Record<Side, ArmDials> = { left: { ...HANGING }, right: { ...HANGING } }
 const refresh: (() => void)[] = []
 
 function send(immediate = false): void {
+  const { turn, ...hip } = low
   player?.set({
+    turn,
+    hip,
+    leftFoot: feet.left,
+    rightFoot: feet.right,
     yaw: body.yaw,
     side: body.side,
     forward: body.forward,
@@ -78,6 +105,15 @@ function send(immediate = false): void {
   }, { immediate })
   player?.setFace(face, { immediate })
 }
+
+function stand(): void {
+  for (const key of Object.keys(low) as (keyof typeof low)[]) low[key] = 0
+  Object.assign(feet.left, standingFoot())
+  Object.assign(feet.right, standingFoot())
+}
+
+/** The dials of the legs, there for a figure that has them. */
+let legs: HTMLElement
 
 function slider<T extends object>(group: HTMLElement, values: T, key: keyof T, label: string, low: number, high: number, step = 1): void {
   const row = document.createElement('label')
@@ -144,7 +180,30 @@ function makeDials(): void {
     for (const key of Object.keys(body) as (keyof typeof body)[]) body[key] = 0
     Object.assign(arms.left, HANGING)
     Object.assign(arms.right, HANGING)
+    stand()
   })
+  slider(trunk, low, 'turn', '整个人转', -45, 45)
+  legs = section('腿和裙子')
+  buttons(legs, Object.keys(STANCES), (name) => {
+    stand()
+    const { hip, left, right, turn } = STANCES[name]!
+    Object.assign(low, hip, { turn: turn ?? 0 })
+    Object.assign(feet.left, left)
+    Object.assign(feet.right, right)
+  })
+  slider(legs, low, 'x', '胯左右移', -80, 80)
+  slider(legs, low, 'y', '胯上下', -300, 20)
+  slider(legs, low, 'z', '胯前后', -80, 80)
+  slider(legs, low, 'yaw', '胯转', -30, 30)
+  slider(legs, low, 'roll', '胯侧倾', -12, 12, 0.5)
+  slider(legs, low, 'tilt', '胯前倾', -15, 15, 0.5)
+  for (const [side, title] of [['left', '左脚'], ['right', '右脚']] as const) {
+    slider(legs, feet[side], 'x', `${title}左右`, -150, 150)
+    slider(legs, feet[side], 'y', `${title}抬高`, 0, 500)
+    slider(legs, feet[side], 'z', `${title}前后`, -250, 450)
+    slider(legs, feet[side], 'pitch', `${title}脚尖向下`, -30, 60)
+    slider(legs, feet[side], 'yaw', `${title}脚尖转`, -45, 45)
+  }
   const features = section('脸（有会动的头才动）')
   slider(features, face, 'lidL', '左眼睁开', 0, 1, 0.05)
   slider(features, face, 'lidR', '右眼睁开', 0, 1, 0.05)
@@ -193,6 +252,7 @@ async function choose(name: string): Promise<void> {
     size()
   }
   figure = next
+  legs.hidden = !next.manifest.legs
   await wear(name)
   send(true)
   status.textContent = `${name}：载入 ${Math.round(performance.now() - start)} 毫秒`

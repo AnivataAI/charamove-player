@@ -24,11 +24,32 @@ export interface VnextArmPose {
   fingers: number[][]
 }
 
+/** Where a foot is from where it was drawn: it stays there whatever the body does. Nothing on a figure without legs. */
+export interface VnextFootPose {
+  /** In drawing pixels: to the picture's right, up, toward the viewer. */
+  x: number
+  y: number
+  z: number
+  /** The toes down when positive, and turned to the picture's right. */
+  pitch: number
+  yaw: number
+}
+
 export interface VnextPose {
+  /** The whole figure's turn, feet and all, positive to the picture's right. */
+  turn: number
   /** The trunk's turn (positive to the picture's right), lean to the side and lean forward. */
   yaw: number
   side: number
   forward: number
+  /**
+   * Where the hips are from where they were drawn, in drawing pixels to the picture's right, up and toward the viewer;
+   * and how they are turned: right, sideways and forward. What is above goes along, but does not lean with them. The
+   * knees bend by as much as the feet are nearer. Nothing on a figure without legs.
+   */
+  hip: { x: number, y: number, z: number, yaw: number, roll: number, tilt: number }
+  leftFoot: VnextFootPose
+  rightFoot: VnextFootPose
   head: { yaw: number, roll: number, nod: number }
   /** 0 breathed out, 1 breathed in. */
   breath: number
@@ -41,7 +62,10 @@ export interface VnextPose {
 }
 
 /** Any of a pose's values, the rest left as they are. */
-export type VnextPosePatch = Partial<Omit<VnextPose, 'head' | 'left' | 'right'>> & {
+export type VnextPosePatch = Partial<Omit<VnextPose, 'head' | 'left' | 'right' | 'hip' | 'leftFoot' | 'rightFoot'>> & {
+  hip?: Partial<VnextPose['hip']>
+  leftFoot?: Partial<VnextFootPose>
+  rightFoot?: Partial<VnextFootPose>
   head?: Partial<VnextPose['head']>
   left?: Partial<VnextArmPose>
   right?: Partial<VnextArmPose>
@@ -59,14 +83,18 @@ export function hangingArm(): VnextArmPose {
   return { elbow: [0.1225, 0.9925, 0], forearm: [180, 0, -6.6], twist: 38, wrist: [0, 0], fingers: VNEXT_HAND_SHAPES.relaxed.map(f => [...f]) }
 }
 
+export function standingFoot(): VnextFootPose {
+  return { x: 0, y: 0, z: 0, pitch: 0, yaw: 0 }
+}
+
 /** Standing as drawn, both arms down. */
 export function standingPose(): VnextPose {
-  return { yaw: 0, side: 0, forward: 0, head: { yaw: 0, roll: 0, nod: 0 }, breath: 0, left: hangingArm(), right: hangingArm(), blood: 0, wind: 0 }
+  return { turn: 0, yaw: 0, side: 0, forward: 0, hip: { x: 0, y: 0, z: 0, yaw: 0, roll: 0, tilt: 0 }, leftFoot: standingFoot(), rightFoot: standingFoot(), head: { yaw: 0, roll: 0, nod: 0 }, breath: 0, left: hangingArm(), right: hangingArm(), blood: 0, wind: 0 }
 }
 
 /** `pose` with `patch`'s values in place of its own; neither is changed. */
 export function patchPose(pose: Readonly<VnextPose>, patch: VnextPosePatch): VnextPose {
-  const next = structuredClone({ ...pose, ...patch, head: { ...pose.head, ...patch.head }, left: { ...pose.left, ...patch.left }, right: { ...pose.right, ...patch.right } })
+  const next = structuredClone({ ...pose, ...patch, hip: { ...pose.hip, ...patch.hip }, leftFoot: { ...pose.leftFoot, ...patch.leftFoot }, rightFoot: { ...pose.rightFoot, ...patch.rightFoot }, head: { ...pose.head, ...patch.head }, left: { ...pose.left, ...patch.left }, right: { ...pose.right, ...patch.right } })
   checkPose(next)
   return next
 }
@@ -100,7 +128,13 @@ export function checkPose(pose: Readonly<VnextPose>): void {
   const numbers = (values: readonly number[], length: number, field: string) => {
     if (values.length < length || !values.every(Number.isFinite)) throw new VnextPackageError(field, 'This pose is malformed')
   }
-  numbers([pose.yaw, pose.side, pose.forward, pose.breath, pose.blood, pose.wind, pose.head.yaw, pose.head.roll, pose.head.nod], 9, 'pose')
+  const { hip } = pose
+  numbers([hip.x, hip.y, hip.z, hip.yaw, hip.roll, hip.tilt], 6, 'hip')
+  for (const side of ['leftFoot', 'rightFoot'] as const) {
+    const foot = pose[side]
+    numbers([foot.x, foot.y, foot.z, foot.pitch, foot.yaw], 5, side)
+  }
+  numbers([pose.turn, pose.yaw, pose.side, pose.forward, pose.breath, pose.blood, pose.wind, pose.head.yaw, pose.head.roll, pose.head.nod], 10, 'pose')
   for (const side of ['left', 'right'] as const) {
     const arm = pose[side]
     numbers(arm.elbow, 3, `${side}.elbow`)

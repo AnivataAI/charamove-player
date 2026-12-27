@@ -5,6 +5,7 @@
 import type { ArmBones, ResolvedArm } from './arm'
 import type { VnextManifest, VnextPart, VnextSide } from './format'
 import type { Frame, Vec3 } from './math'
+import { Lens } from './lens'
 import { clamp, compose, onLine, rotate, rotation, smoothstep, turnBetween } from './math'
 
 /** How much of the way between trunk and arm is drawn straight, the rest along the curve of the turn. */
@@ -242,15 +243,15 @@ export class WornOnArm {
 
 /** Where each vertex was drawn, in the shared arm's space: the arm at rest goes back exactly there. */
 function whereDrawn(manifest: VnextManifest, side: VnextSide, positions: Float32Array, drawn: Float32Array): Float32Array {
-  const { center: [cx, cy], distance, offsetX } = manifest.drawing
+  const { center: [cx], offsetX } = manifest.drawing
+  const lens = new Lens(manifest)
   const { shoulder, scale } = manifest.arms[side]
   const out = new Float32Array(positions.length)
   for (let o = 0; o < out.length; o += 3) {
     const z = -positions[o + 2]!
-    const size = distance / (distance - z * scale)
-    const x = cx + (drawn[o]! + offsetX - cx) / size
+    const [x, y] = lens.place(drawn[o]! + offsetX, drawn[o + 1]!, z * scale, z * scale + shoulder[2])
     out[o] = ((side === 0 ? x : 2 * cx - x) - shoulder[0]) / scale
-    out[o + 1] = (-(cy + (drawn[o + 1]! - cy) / size) - shoulder[1]) / scale
+    out[o + 1] = (y - shoulder[1]) / scale
     out[o + 2] = z
   }
   return out

@@ -11,8 +11,12 @@ export const DEPTH_RANGE = 2048
 /** What a tag calls a surface: its material, with a loose end of a band told apart from a band. */
 export const KIND = { skin: 1, cloth: 2, band: 3, garment: 4, ornament: 5, head: 6, hand: 7, lock: 11, looseBand: 12 } as const
 
-/** What the search for lines is told of a part besides its kind: that it is the trunk's skin, or worn on the trunk over what lies close to it. */
-export const TRAIT = { body: 1, worn: 2 } as const
+/**
+ * What the search for lines and shade is told of a part besides its kind: that it is the trunk's skin, or worn on the
+ * trunk over what lies close to it; that it goes on from the trunk below the waist, or is what of the trunk goes on
+ * there; that this is one cloth with it whatever its colour; that it is the pelvis.
+ */
+export const TRAIT = { body: 1, worn: 2, below: 4, above: 8, trousers: 16, pelvis: 32 } as const
 
 /** The part a painted head goes by in a tag: one more than a figure's own may be. */
 export const HEAD_PART = 255
@@ -62,6 +66,12 @@ void carry(inout vec3 p, inout vec3 normal) {
 }
 `
 
+/** Of the passes that go by the tags: what each part is. */
+const TRAITS = /* glsl */`
+uniform uvec4 u_traits[64];  // by a part's number: TRAIT
+bool is(int part, uint trait) { return (u_traits[part >> 2][part & 3] & trait) != 0u; }
+`
+
 export const SURFACE_VERTEX = /* glsl */`#version 300 es
 precision highp float;
 layout(location = 0) in vec3 a_point;
@@ -70,16 +80,21 @@ layout(location = 2) in vec3 a_drawn;
 layout(location = 3) in float a_restLight;
 layout(location = 4) in vec2 a_repaint;
 layout(location = 5) in vec3 a_normal;  // as drawn, for what the trunk carries
+layout(location = 6) in float a_side;
 ${CARRY}
 uniform bool u_carried;
 uniform vec3 u_eye;     // the middle of the view in figure x and drawing y, and the viewer's distance
 uniform vec4 u_view;    // the view's left and top in drawing units, and samples to a unit, across and down
 uniform vec2 u_size;    // samples across and down
 uniform float u_bias;
+uniform vec2 u_whole;   // the whole figure's turn, cosine and sine
+uniform vec2 u_lens;    // from which drawing y to which the perspective in height goes (lens.ts)
 out vec3 v_drawn;
 out vec2 v_light;
 out vec2 v_repaint;
 out float v_depth;
+out float v_side;
+vec3 whole(vec3 p) { return vec3(p.x * u_whole.x + p.z * u_whole.y, p.y, p.z * u_whole.x - p.x * u_whole.y); }
 void main() {
   vec3 point = a_point;
   float light = a_light;
@@ -87,10 +102,12 @@ void main() {
     vec3 normal = a_normal;
     carry(point, normal);
     float size = length(normal);
-    light = size > 0.0 ? dot(normal, vec3(${LIGHT.join(', ')})) / size : 0.0;
+    light = size > 0.0 ? dot(whole(normal), vec3(${LIGHT.join(', ')})) / size : 0.0;
   }
+  point = whole(point - vec3(u_middle, 0.0, 0.0)) + vec3(u_middle, 0.0, 0.0);
   float near = u_eye.z / (u_eye.z - point.z);
-  vec2 at = vec2((point.x - u_eye.x) * near + u_eye.x, (-point.y - u_eye.y) * near + u_eye.y);
+  float level = 1.0 - smoothstep(u_lens.x, u_lens.y, -point.y) * point.z / u_eye.z;
+  vec2 at = vec2((point.x - u_eye.x) * near + u_eye.x, (-point.y - u_eye.y) * level * near + u_eye.y);
   // Rows run down the picture here; the last pass turns them the canvas's way up. w stays 1: what is painted on was
   // read from the drawing flat, without perspective of its own.
   gl_Position = vec4((at - u_view.xy) * u_view.zw / u_size * 2.0 - 1.0, -(point.z + u_bias) / ${DEPTH_RANGE}.0, 1.0);
@@ -98,6 +115,7 @@ void main() {
   v_light = vec2(light, a_restLight);
   v_repaint = a_repaint;
   v_depth = point.z;
+  v_side = a_side;
 }
 `
 
@@ -126,6 +144,7 @@ in vec3 v_drawn;
 in vec2 v_light;
 in vec2 v_repaint;
 in float v_depth;
+in float v_side;         // of the legs: 0 where the front ends, 1 at the outline, from 10 on behind
 uniform Picture u_picture;
 uniform Picture u_plain;
 uniform Picture u_back;
@@ -134,9 +153,52 @@ uniform vec4 u_lifted;   // how far each arm is from hanging; the drawing x that
 uniform vec3 u_cut;      // the least alpha; below which alpha it gives way to what it lies on; how strongly light tells
 uniform bool u_frontOnly;
 uniform vec2 u_neck;     // how far the neck's sides are painted from within, and the drawing y it ends at
+uniform vec2 u_join;     // from which drawing y to which it takes to its light where two parts are one cloth; upward if the first is lower
 uniform ivec2 u_tag;     // part and kind
+uniform ivec3 u_low;     // of the legs and has sides to paint, a skirt, an open one
+uniform vec4 u_sides;    // how far they are to be painted anew; the least alpha there; the waist; how uneven a hem is still one line
+uniform sampler2D u_hem; // the drawing y of the skirt's lower edge at each column of its plain picture
 layout(location = 0) out vec4 o_color;
 layout(location = 1) out uint o_tag;
+float hem(float x) {
+  float at = clamp(x - u_plain.place.x, 0.0, u_plain.place.z - 1.001);
+  int i = int(at);
+  return mix(texelFetch(u_hem, ivec2(i, 0), 0).r, texelFetch(u_hem, ivec2(i + 1, 0), 0).r, at - float(i));
+}
+/**
+ * Round the side of a leg or a skirt there is no drawing: as it turns, its front is carried round, first at the outline.
+ * Cloth is only where it was drawn; its side takes the colour from elsewhere, never the length, but a notch at the
+ * outline with cloth under it is closed.
+ */
+vec3 sides(vec2 drawn, inout float alpha, vec3 color) {
+  bool skirt = u_low.y != 0, open = u_low.z != 0;
+  float away = u_sides.x, least = u_sides.y, rim = v_repaint.y;
+  if (open && rim < 0.5 && alpha < least) discard;
+  if (open && rim >= 1.5) {
+    vec4 inside = texel(u_plain, drawn);
+    alpha = inside.a;
+    color = inside.rgb;
+    if (alpha < least) discard;
+  }
+  float edge = skirt ? hem(drawn.x) : 0.0;
+  bool grows = skirt ? drawn.y < edge - 2.0 && (v_side >= 10.0 ? 11.0 - v_side : min(1.0, v_side)) > 1.1 - away
+    : v_side > 5.0 ? away > 0.5 : v_side > 1.1 - away;
+  bool grown = alpha < u_cut.x;
+  if (grown && !grows) discard;
+  if (grown) alpha = 1.0;
+  float share = rim >= 1.5 ? (open ? 0.0 : 1.0) : min(1.0, rim) * away;
+  if (share <= 0.004) return color;
+  vec2 at = vec2(v_repaint.x, drawn.y);
+  if (skirt && u_sides.w > 0.0) {
+    // Folds run down to the hem, so the lower the nearer to it.
+    float off = hem(at.x) - edge;
+    off *= 1.0 - smoothstep(0.5 * u_sides.w, u_sides.w, abs(off));
+    at.y += off * clamp((drawn.y - u_sides.z) / max(1.0, edge - u_sides.z), 0.0, 1.0);
+  }
+  vec4 round = u_has.x ? texel(u_plain, at) : texel(u_picture, at);
+  if (!skirt && (v_side > 5.0 || grows) && round.a < least) discard;
+  return round.a >= 200.0 / 255.0 ? mix(color, round.rgb, grown ? 1.0 : share) : color;
+}
 void main() {
   vec2 drawn = v_drawn.xy;
   if (u_neck.x > 0.0 && drawn.y < u_neck.y) {
@@ -149,9 +211,15 @@ void main() {
   vec2 into = drawn - u_picture.place.xy;
   if (any(lessThan(into, vec2(-1.0))) || any(greaterThan(into, u_picture.place.zw))) discard;
   vec4 own = texel(u_picture, drawn);
-  if (own.a < u_cut.x) discard;
-  vec3 color = bloodied(u_picture, drawn, own.rgb);
-  if (u_has.z) {
+  float alpha = own.a;
+  vec3 color = own.rgb;
+  if (u_low.x != 0) color = sides(drawn, alpha, color);
+  else if (alpha < u_cut.x) discard;
+  else color = bloodied(u_picture, drawn, color);
+  if (u_low.x != 0) {
+    // Painted already.
+  }
+  else if (u_has.z) {
     // Round the far side of a ring there is no drawing: what is drawn on its near side is carried round.
     float share = v_repaint.y >= 1.5 ? 1.0 : min(1.0, v_repaint.y) * u_lifted.w;
     if (share > 0.004) {
@@ -169,12 +237,16 @@ void main() {
   }
   float turned = max(-0.3, v_light.x) - max(-0.3, v_light.y);
   float light = clamp(1.0 + u_cut.z * turned, 0.62, 1.10);
+  if (u_join.x != u_join.y) {
+    float share = clamp((drawn.y - u_join.x) / (u_join.y - u_join.x), 0.0, 1.0);
+    light = mix(1.0, light, share * share * (3.0 - 2.0 * share));
+  }
   // Brighter runs up to white without reaching it.
   vec3 room = 1.0 - color + 0.01 / 255.0;
   color = light <= 1.0 ? color * light : color + room * (1.0 - exp(-color * (light - 1.0) / room));
   o_color = vec4(color, 1.0);
   o_tag = packTag(u_tag.x, u_tag.y, v_depth);
-  gl_FragDepth = gl_FragCoord.z + (own.a < u_cut.y ? 2.5 / ${DEPTH_RANGE}.0 : 0.0);
+  gl_FragDepth = gl_FragCoord.z + (alpha < u_cut.y ? 2.5 / ${DEPTH_RANGE}.0 : 0.0);
 }
 `
 
@@ -261,14 +333,20 @@ export const handFragment = HEAD + TAG + HAND_BODY
 export const headFragment = HEAD + TAG + HEAD_BODY
 
 /** Marks each sample in front of a neighbour far enough behind it: where a line is to go. */
-export const linesFragment = `${HEAD}${TAG}${/* glsl */`
+export const linesFragment = `${HEAD}${TAG}${TRAITS}${/* glsl */`
 uniform usampler2D u_tags;
-uniform uvec4 u_traits[64];  // what each part is, by its number: TRAIT
+uniform sampler2D u_colors;
 layout(location = 0) out vec4 o_line;
-bool is(int part, uint trait) { return (u_traits[part >> 2][part & 3] & trait) != 0u; }
+/** Whether cloth goes on here from above the waist to below it. */
+bool goesOn(int a, int b, ivec2 atA, ivec2 atB) {
+  if (!(is(a, ${TRAIT.below}u) && is(b, ${TRAIT.above}u)) && !(is(b, ${TRAIT.below}u) && is(a, ${TRAIT.above}u))) return false;
+  if (is(a, ${TRAIT.trousers}u) || is(b, ${TRAIT.trousers}u)) return true;
+  vec3 apart = abs(texelFetch(u_colors, atA, 0).rgb - texelFetch(u_colors, atB, 0).rgb);
+  return max(apart.r, max(apart.g, apart.b)) < 45.0 / 255.0;
+}
 bool pairOf(int a, int b, int x, int y) { return (a == x && b == y) || (a == y && b == x); }
 /** Whether there is a line between two neighbours, first the upper or left one, and it is on the sample asked for. */
-bool lineBetween(uint first, uint second, bool onFirst) {
+bool lineBetween(uint first, uint second, bool onFirst, ivec2 atFirst, ivec2 atSecond) {
   int a = partOf(first), b = partOf(second);
   int ka = kindOf(first), kb = kindOf(second);
   if (a == b && ka != ${KIND.hand}) return false;
@@ -279,6 +357,8 @@ bool lineBetween(uint first, uint second, bool onFirst) {
     : pairOf(ka, kb, ${KIND.skin}, ${KIND.hand}) ? 16.0 : 11.0;
   gap = abs(gap);
   if (gap <= least) return false;
+  if (gap < 140.0 && goesOn(a, b, atFirst, atSecond)) return false;
+  if (gap < 90.0 && ka == kb && a != 0 && b != 0 && (is(a, ${TRAIT.pelvis}u) || is(b, ${TRAIT.pelvis}u))) return false;
   int front = onFirst ? ka : kb;
   int behind = onFirst ? kb : ka;
   bool onSomething = (onFirst ? b : a) != 0;
@@ -297,17 +377,17 @@ void main() {
   uint here = texelFetch(u_tags, at, 0).r;
   bool line = false;
   if (partOf(here) != 0) {
-    line = (at.x < last.x && lineBetween(here, texelFetch(u_tags, at + ivec2(1, 0), 0).r, true))
-      || (at.y < last.y && lineBetween(here, texelFetch(u_tags, at + ivec2(0, 1), 0).r, true))
-      || (at.x > 0 && lineBetween(texelFetch(u_tags, at - ivec2(1, 0), 0).r, here, false))
-      || (at.y > 0 && lineBetween(texelFetch(u_tags, at - ivec2(0, 1), 0).r, here, false));
+    line = (at.x < last.x && lineBetween(here, texelFetch(u_tags, at + ivec2(1, 0), 0).r, true, at, at + ivec2(1, 0)))
+      || (at.y < last.y && lineBetween(here, texelFetch(u_tags, at + ivec2(0, 1), 0).r, true, at, at + ivec2(0, 1)))
+      || (at.x > 0 && lineBetween(texelFetch(u_tags, at - ivec2(1, 0), 0).r, here, false, at - ivec2(1, 0), at))
+      || (at.y > 0 && lineBetween(texelFetch(u_tags, at - ivec2(0, 1), 0).r, here, false, at - ivec2(0, 1), at));
   }
   o_line = vec4(line ? 1.0 : 0.0);
 }
 `}`
 
 /** Brings the samples down to the canvas: the lines inked, a little shade beside what lies on skin, cloth or bands. */
-export const finishFragment = `${HEAD}${TAG}${/* glsl */`
+export const finishFragment = `${HEAD}${TAG}${TRAITS}${/* glsl */`
 uniform sampler2D u_colors;
 uniform sampler2D u_lines;
 uniform usampler2D u_tags;
@@ -323,6 +403,8 @@ float shadeFrom(ivec2 at, ivec2 off, uint here, int kind) {
   uint tag = texelFetch(u_tags, from, 0).r;
   int k = kindOf(tag);
   if (partOf(tag) == 0 || k == ${KIND.skin} || k == ${KIND.head} || partOf(tag) == partOf(here)) return 0.0;
+  // Cloth that goes on from above the waist to below it throws no shade there, nor does the seat on the legs of its trousers.
+  if (is(partOf(tag), ${TRAIT.pelvis}u) && k == kind || is(partOf(here), ${TRAIT.below}u) && is(partOf(tag), ${TRAIT.above}u)) return 0.0;
   float gap = depthOf(tag) - depthOf(here);
   return gap > (kind == ${KIND.band} || kind == ${KIND.looseBand} ? 14.0 : 3.0) && gap < 90.0 ? 1.0 : 0.0;
 }

@@ -59,13 +59,14 @@ A surface has at most 65 536 vertices, and the hand too. More is refused.
 |---|---|
 | `format` | `"charamove-vnext"` |
 | `version` | `1` |
-| `drawing.height` | the drawing's height, at most 16 384 |
+| `drawing.height` | the drawing's height, at most 16 384; on a figure with legs that of the drawing the trunk was measured in, whose lower edge may be above the feet |
 | `drawing.offsetX` | added to a drawing x to give a figure x |
 | `drawing.center` | the point the viewer looks at: figure x, drawing y |
 | `drawing.distance` | how far away the viewer is: at least the drawing's height. Nothing on the trunk or head may be deeper than half of it. `vnext-pack` writes 2800, the pipeline's own, and so packs drawings up to that height |
 | `landmarks` | drawing y of the `chin`, `collar`, `shoulder`, `armpit` and `waist`, each below the one before |
 | `outline.trunk`, `outline.lower` | at least two rows `[y, left, right, depth]` each, in the drawing, every y below the one before: how wide and how deep the trunk is, and what is worn below the waist. Loose ends rest against it |
 | `arms` | two (§3.1), the picture's left first |
+| `legs` | what a figure drawn down to its feet has besides (§3.3); absent on one that ends below the waist |
 | `geometry` | `file`, and its length in `bytes` |
 | `atlas` | `file`, `width`, `height` |
 | `blood` | the same, with the atlas's width and height; or absent |
@@ -94,7 +95,7 @@ The second arm's drawing coordinates are mirrored onto the first's side.
 | `name` | all | for people and messages only: the player never decides by it |
 | `role` | all | what it goes with, below |
 | `material` | all | `skin`, `cloth`, `band`, `garment`, `ornament`, `head`, `hand` or `lock`: which edges get a line, which cast a little shade on what is behind, how strongly light tells |
-| `side` | on an arm, and a strand held by one | 0 the picture's left, 1 its right; refused on any other part |
+| `side` | on an arm, a leg or a foot, and a strand held by an arm | 0 the picture's left, 1 its right; refused on any other part |
 | `bias` | all | how far in front of where it lies it is drawn, so that layers that touch keep their order |
 | `positions` | all but `hand`, `palm` | accessor, 3 to a vertex: figure space on the trunk and head, the shared arm's space on an arm, between y −2048 and 1024; on a strand, across from its middle, 0, and depth |
 | `handVertices` | `palm` | accessor, 1 to a vertex: which of the shared hand's vertices it is |
@@ -103,7 +104,8 @@ The second arm's drawing coordinates are mirrored onto the first's side.
 | `picture` | all but `hand` | what is painted on it: `x`, `y`, `w`, `h`, where it lies in the drawing, and `u`, `v`, where its corner is in the atlas; one texel is one drawing pixel |
 | `plain` | optional | the same without the lines that belong to a hanging arm; shown as the arm lifts |
 | `back` | optional | what is seen from behind |
-| `ring` | `arm`, `sleeve`; optional on others | vertices to a ring, at least 3, for a surface built of rings round an arm, at most 1024 of them, one after another from the shoulder down. A ring's vertices all have one y and are evenly spaced round the arm, the first at its +x side, a quarter on the one nearest the viewer (−z), then −x, then the far side. As the arm lifts, a worn ring's far side is painted from its near side; the arm's own skin has its `back` for that |
+| `ring` | `arm`, `sleeve`; optional on others | vertices to a ring, at least 3, for a surface built of rings round an arm, at most 1024 of them, one after another from the shoulder down. A ring's vertices all have one y and are evenly spaced round the arm, the first at its +x side, a quarter on the one nearest the viewer (−z), then −x, then the far side. As the arm lifts, a worn ring's far side is painted from its near side; the arm's own skin has its `back` for that. Everything of the legs has it, §3.3 |
+| `open`, `gaps`, `hem`, `hemEven` | `skirt`, and `gaps` on any of the legs | §3.3 |
 | `frontOnly` | optional | only its front is drawn |
 | `split` | optional | drawing x that parts the picture between the arms: each half shows `plain` as its own arm lifts |
 | `neck` | optional, on the `body` | at least two rows `[y, left, right]` in the drawing, every y below the one before: where the neck's own colour is. What the drawing has beside it is outline and hair, so as the body or the head turns its sides are painted from within, down to the last row |
@@ -113,11 +115,48 @@ The second arm's drawing coordinates are mirrored onto the first's side.
 Roles: `body` (skin of trunk and neck), `trunk` (worn on it), `head`, `backHair`, `arm` (its skin; every figure has
 one a side), `band` (close round an arm), `sleeve`, `cape` (over the shoulder, following the arm later), `hand` (the
 shared one), `palm` (wound round the hand), `strand` (a loose end or a lock of hair, simulated), `charm` (a stiff
-ornament that swings).
+ornament that swings); and of the legs `leg`, `foot`, `onLeg`, `onFoot`, `pelvis`, `skirt` (§3.3).
 
 **A package shows the figure dressed.** The format has no switch that takes a garment or a band off, and the player
 offers none: what lies under a garment is only as finished as the layer over it needs. A maker keeps the pictures of
 covered skin plain, or keeps the garment on them.
+
+### 3.3 Legs
+
+`legs` says how the legs were drawn, in drawing pixels, standing at depth 0:
+
+| Field | Meaning |
+|---|---|
+| `height` | the height of the whole drawing, feet and all, at most 16 384 |
+| `waist`, `crotch` | drawing y, the one above the other |
+| `trousers` | whether the pelvis and both legs are one pair of trousers: one cloth, with no line and no jump in its light where they meet or at the waist |
+| `bones` | two legs, the picture's left first: `hip`, `knee`, `ankle` as `[x, y]`, each below the one before; `widths`, half the leg's width at those three; `thigh`, at least three of those, evenly spaced from the hip to the knee |
+
+Parts with these roles belong to them, and only a figure with `legs` has any:
+
+| Role | What it is |
+|---|---|
+| `leg` | a leg, bare or in its trousers; exactly one a side. It is bent on a curve at the knee |
+| `foot` | a foot or shoe; goes wherever the pose puts the foot |
+| `onLeg`, `onFoot` | lies on one of those and goes along: a bow, a belt's end, the lining of a trouser leg |
+| `pelvis` | what is seen between the legs and under the skirt; goes with the hips |
+| `skirt` | hangs from the waist and lies on the legs, simulated; at most one. What is worn over it with the material `garment` goes where it goes, below the waist |
+
+All of them are built of rings, `ring` vertices each, an even number, from the top down. The first vertex is at the ring's +x
+side, a quarter on the one nearest the viewer (+z), then −x, then the far side. Their positions are in figure space, but
+seen through a lens that gives up its perspective in height from the waist to a quarter of the way from waist to crotch
+below the crotch; so are the positions of the parts above that reach down there. `src/vnext/lens.ts` has both ways of it.
+Without it a sole, seen from the height of the chest, would lie lower than it was drawn.
+
+As a leg turns, its sides are painted from its front, out of `plain` if it has one. Their pictures therefore hold more
+than the drawing shows, and are not to be cut down to it. On a `skirt`, which must have a `plain`:
+
+| Field | Meaning |
+|---|---|
+| `hem` | accessor, a `u16` for each column of `plain`: the drawing y of the lower edge there. Its sides keep to it, and are not made longer than the cloth is |
+| `hemEven` | how far the hem's heights may differ and still be one line that the folds run down to; absent where it hangs in points |
+| `open` | it is open: its far side shows only where `plain` has cloth |
+| `gaps` | the drawing shows gaps between its folds, which close as it turns |
 
 ## 4. `hand.json`
 
@@ -154,6 +193,12 @@ draws exactly that pose. What hangs loose goes on in steps of 1/144 s whatever t
 in each frame; on a moving body it therefore comes out a little different at another rate, by a few pixels at most.
 `getPose()` gives a frame as data and `renderPose()` draws it again. The canvas is clear where the figure
 is not, colours premultiplied. `src/vnext/pose.ts` describes every value of a pose.
+
+On a figure with legs a pose also has `hip`, where the hips are from where they were drawn and how they are turned, and
+`leftFoot` and `rightFoot`, where the feet are. The feet stay where they are put and the knees bend by what is left:
+`{ hip: { y: -200 } }` is a squat. A foot out of reach comes only as far as the leg is long. `turn` turns the whole figure,
+feet and all, on any figure. Past some 45° there is nothing painted that would be seen, and nothing keeps a leg out of the
+other or a foot out of the ground.
 
 There is no package entry for this player yet: it is reached by its source path.
 
@@ -223,8 +268,8 @@ tsx scripts/vnext-preview.ts <packages dir> [--port N]
 tsx scripts/vnext-check-gl.ts [--software] [--engine chromium|firefox|webkit]
 ```
 
-`vnext-pack` converts what the offline pipeline makes; `vnext-compare` draws that pipeline's own test frames and tells
-how far apart the pictures are. The player follows that pipeline as frozen on 2026-12-27 (1227p). `vnext-preview` is a page with sliders; `vnext-check-gl` draws a made-up figure on a
+`vnext-pack` converts what the offline pipeline makes, legs included if the scene has them; `vnext-compare` draws that pipeline's own test frames and tells
+how far apart the pictures are. The player follows that pipeline as frozen on 2026-12-28 (1227q). `vnext-preview` is a page with sliders; `vnext-check-gl` draws a made-up figure on a
 real WebGL2.
 
 ## 8. Size and speed
@@ -239,6 +284,12 @@ shows no more than 60.
 | short jacket | 4.8 MB | 2.8 MB | 9–10 ms | 15–16 ms | 18–19 ms | 60 with a painted head |
 | jacket and skirt | 4.1 MB | 2.8 MB | 9–10 ms | 16–17 ms | 19 ms | 58–59 with a painted head |
 | bandages, long loose ends | 10.5 MB | 6.3 MB | 14 ms | 22 ms | 27 ms | 60 without one |
+
+With legs, on 2026-12-28 on the same machine at a load of 12 to 16, every part moving, the legs and hips too: a short
+jacket with trousers 6.1 MB as PNG and an open skirt of many points under a coat 8.0 MB; 7 to 8 ms more of the processor's
+for the latter than without its legs, and 49 frames a second played instead of 60. With its painted head it played 32,
+and 35 without legs; the jacket with its head 49. Legs that hold still are not worked out again, but a skirt is, and a coat
+that lies on one is carried by the processor.
 
 A painted head adds 8 to 12 ms to a whole frame, 5 to 6 of them the processor's, and its own package's playback and atlas.
 The hand adds 1.1 MB once. Most of a frame is the vertices. The card carries what is worn on the trunk; the

@@ -96,6 +96,7 @@ export class HeadRelief {
         at[2] = from[o + 2]!
         // What is worn may be left to the card (motion.ts), so the little of it that is here is carried again.
         if (worn) trunk.carry(at, 0)
+        trunk.turnWhole(at, 0)
         const z = at[2]!
         const near = distance / (distance - z)
         const column = Math.floor(((at[0]! - cx) * near + cx - place.x) / place.w * RELIEF_COLUMNS)
@@ -117,6 +118,7 @@ export class HeadRelief {
           point[1] = -(region.y + (row + 0.5) / RELIEF_ROWS * region.h)
           point[2] = rest[i + side]!
           trunk.carry(point, 0)
+          trunk.turnWhole(point, 0)
           depths[i + side] = point[2]!
         }
         let front = depths[i]!

@@ -11,6 +11,7 @@ import { deflateSync } from 'node:zlib'
 import { madeFigure } from '../src/vnext/figure.test-support'
 import { readVnextHandManifest, readVnextManifest } from '../src/vnext/format'
 import { headLayers, layersBehind, readVnextHeadManifest } from '../src/vnext/head'
+import { Lens } from '../src/vnext/lens'
 import { readHandMesh, readSurfaces } from '../src/vnext/load'
 import { paintedHead } from './vnext-align'
 import { readPng } from './vnext-pack'
@@ -80,6 +81,38 @@ function writeScene(dir: string): void {
     parts,
   }))
   writeFileSync(join(dir, 'scene.bin'), bin.bytes())
+}
+
+/**
+ * Below that trunk two legs, a foot with a bow on it, a pelvis and a skirt, each of two rings. The scene's own picture is
+ * a square of 12 by 10 at (500, 300) in all of them; the skirt's plain one has a hem that rises to the right.
+ */
+function writeLegs(dir: string): void {
+  const bin = new Bin()
+  const picture = (w: number, h: number, alpha: (x: number, y: number) => number) => bin.add(Uint8Array.from({ length: w * h * 4 }, (_, i) => i % 4 === 3 ? alpha((i >> 2) % w, Math.floor((i >> 2) / w)) : 90))
+  const rings = (count: number) => ({
+    nr: count,
+    nv: count * 48,
+    nt: 1,
+    v: bin.add(Float32Array.from({ length: count * 48 * 6 }, (_, i) => {
+      const [v, c] = [Math.floor(i / 6), i % 6]
+      const turn = 2 * Math.PI * (v % 48) / 48
+      return [500 + 40 * Math.cos(turn), 700 + 100 * Math.floor(v / 48), 40 * Math.sin(turn), 500 + 40 * Math.cos(turn), 700 + 100 * Math.floor(v / 48), turn > Math.PI ? 1 : 0][c]!
+    })),
+    t: bin.add(Uint32Array.of(0, 1, 2)),
+  })
+  const tex = { x: 480, y: 690, w: 20, h: 30, a: picture(20, 30, x => x > 5 && x < 9 ? 255 : 0) }
+  const parts = [
+    ...[0, 1].flatMap(side => [{ key: `leg${side}`, kind: `leg${side}`, cls: 1, tex, plain: tex }, { key: `foot${side}`, kind: `foot${side}`, cls: 2, tex, plain: tex }]),
+    { key: 'loop', kind: 'foot1', cls: 4, bow: 1, tex },
+    { key: 'pelvis', kind: 'pelvis', cls: 2, tex },
+    { key: 'skirt', kind: 'skirt', cls: 2, tex, open: 1, gaps: 1, plain: { x: 470, y: 690, w: 40, h: 100, a: picture(40, 100, (x, y) => x >= 4 && x < 30 && y < 90 - x ? 255 : 0) } },
+  ].map(p => ({ ...p, ...rings(2) }))
+  // Of the drawing the column at 505 is the skirt's.
+  const beside = { w: 1000, h: 1300, a: bin.add(Uint8Array.from({ length: 1000 * 1300 }, (_, i) => i % 1000 === 505 ? 0 : 1)) }
+  const bone = (x: number) => ({ hip: [x, 720, 0.9], knee: [x + 3, 900, 0.9], ankle: [x, 1100, 0.9], w: [40, 30, 20], thigh: [42, 40, 35, 30] })
+  writeFileSync(join(dir, 'legs.json'), JSON.stringify({ h: 1250, waist: 303, crotch: 760, trousers: false, bone: [bone(450), bone(550)], beside, parts }))
+  writeFileSync(join(dir, 'legs.bin'), bin.bytes())
 }
 
 /** An 8-bit RGBA PNG, its checksums left out. */
@@ -153,6 +186,63 @@ test('a scene of the pipeline becomes a package the player reads', (t) => {
   const again = pack('figure', join(dir, 'scene'), out)
   assert.notEqual(again.status, 0)
   assert.match(again.stderr, /already exists/)
+})
+
+test('a scene with legs is packed with them, and what is the skirt’s is cut out of the skin', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'vnext-pack-'))
+  t.after(() => rmSync(dir, { recursive: true }))
+  mkdirSync(join(dir, 'scene'))
+  writeScene(join(dir, 'scene'))
+  writeLegs(join(dir, 'scene'))
+  const out = join(dir, 'out')
+  const run = pack('figure', join(dir, 'scene'), out)
+  assert.equal(run.status, 0, run.stderr)
+
+  const manifest = readVnextManifest(JSON.parse(readFileSync(join(out, 'figure.json'), 'utf8')))
+  assert.deepEqual(manifest.parts.slice(0, 8).map(p => [p.name, p.role, p.side, p.bias, p.ring]), [
+    ['leg0', 'leg', 0, 0, 48],
+    ['foot0', 'foot', 0, 0, 48],
+    ['leg1', 'leg', 1, 0, 48],
+    ['foot1', 'foot', 1, 0, 48],
+    ['loop', 'onFoot', 1, 6, 48],
+    ['pelvis', 'pelvis', undefined, -130, 48],
+    ['skirt', 'skirt', undefined, 0, 48],
+    ['skin', 'body', undefined, 0, undefined],
+  ])
+  const legs = manifest.legs!
+  assert.deepEqual([legs.height, legs.waist, legs.crotch, legs.trousers, legs.bones[1]], [1250, 303, 760, false, { hip: [550, 720], knee: [553, 900], ankle: [550, 1100], widths: [40, 30, 20], thigh: [42, 40, 35, 30] }])
+  // The legs' pictures are kept whole, clear edges and all.
+  assert.deepEqual([0, 6].map(i => manifest.parts[i]!.picture).map(p => [p!.x, p!.y, p!.w, p!.h]), [[480, 690, 20, 30], [480, 690, 20, 30]])
+
+  const surfaces = readSurfaces(manifest, read(join(out, 'geometry.bin')))
+  const skirt = surfaces[6]!
+  assert.deepEqual([skirt.part.open, skirt.part.gaps], [true, true])
+  // Its lowest row by column: from (4, 85) up by one a column, and level past both ends.
+  const hem = skirt.hem!
+  ;[[0, 775], [4, 775], [10, 769], [29, 750], [39, 750]].forEach(([column, y]) => assert.ok(Math.abs(hem[column!]! - y!) < 0.01, `${column}: ${hem[column!]}`))
+  assert.ok(Math.abs(skirt.part.hemEven! - 0.12 * (775 - 303)) < 1e-6)
+
+  // Through the lens each vertex of a leg is seen where it was drawn.
+  const { center: [cx, cy], distance, offsetX } = manifest.drawing
+  const lens = new Lens(manifest)
+  const { positions, drawn } = surfaces[0]!
+  for (let o = 0; o < positions.length; o += 3) {
+    const [x, y] = lens.place(drawn[o]! + offsetX, drawn[o + 1]!, positions[o + 2]!)
+    assert.ok(Math.hypot(x - positions[o]!, y - positions[o + 1]!) < 0.05)
+    assert.ok(Math.abs(cx + (positions[o]! - cx) * distance / (distance - positions[o + 2]!) - offsetX - drawn[o]!) < 0.05)
+  }
+  assert.ok(cy < 700)
+
+  // The skin's picture, solid from (503, 302) to (509, 306): from two below the waist on the skirt's column is clear.
+  const atlas = readPng(join(out, 'atlas.png'))
+  const { x, y, w, h, u, v } = manifest.parts[7]!.picture!
+  for (let row = 0; row < h; row++) {
+    for (let column = 0; column < w; column++) {
+      const [ax, ay] = [x + column, y + row]
+      const solid = ax >= 503 && ax < 510 && ay >= 302 && ay < 307 && !(ax === 505 && ay >= 305)
+      assert.equal(atlas.rgba[((v + row) * atlas.width + u + column) * 4 + 3], solid ? 255 : 0, `${ax}, ${ay}`)
+    }
+  }
 })
 
 test('a head is put where it lies in the figure’s drawing, and one of another picture is refused', (t) => {

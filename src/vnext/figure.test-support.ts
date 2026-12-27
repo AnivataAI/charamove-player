@@ -1,10 +1,11 @@
 // A small made-up figure and hand, for tests and scripts/vnext-check-gl.ts: a trunk, a head, two arms with a sleeve
 // each, a band, loose ends, a lock of hair, a charm and a hand of six tubes. Every part shows one picture, as large as
-// the drawing (madePicture).
+// the drawing (madePicture). If asked for, it has legs too, in a skirt or in trousers.
 
-import type { VnextHandManifest, VnextManifest, VnextMaterial, VnextPart, VnextPicture, VnextSide } from './format'
+import type { VnextHandManifest, VnextLegs, VnextManifest, VnextMaterial, VnextPart, VnextPicture, VnextSide } from './format'
 import { VNEXT_FORMAT, VNEXT_HAND_FORMAT, VNEXT_VERSION } from './format'
 import { GeometryWriter } from './geometry'
+import { Lens } from './lens'
 
 const RING = 24
 
@@ -12,9 +13,11 @@ export interface MadeFigure { manifest: VnextManifest, geometry: Uint8Array<Arra
 export interface MadeHand { manifest: VnextHandManifest, geometry: Uint8Array<ArrayBuffer> }
 
 /** Everything about the figure that may differ from one to the next. */
-export interface Build { height: number, armScale: number, sleeveWidth: number, offsetX: number }
+export interface Build { height: number, armScale: number, sleeveWidth: number, offsetX: number, legs?: 'skirt' | 'trousers' }
 export const SLIGHT: Build = { height: 1200, armScale: 0.55, sleeveWidth: 1.15, offsetX: 40 }
 export const BROAD: Build = { height: 1500, armScale: 0.75, sleeveWidth: 2.4, offsetX: 0 }
+export const SKIRTED: Build = { ...SLIGHT, legs: 'skirt' }
+export const TROUSERED: Build = { ...BROAD, legs: 'trousers' }
 
 interface Mesh { points: number[], drawn: number[], triangles: number[] }
 
@@ -47,6 +50,8 @@ export function madePicture(manifest: VnextManifest, bloody: boolean): Uint8Clam
 
 export function madeFigure(build: Build = SLIGHT): MadeFigure {
   const { height, armScale, sleeveWidth, offsetX } = build
+  /** The height of the picture, down to the feet of a figure that has them. */
+  const whole = build.legs ? Math.round(1.9 * height) : height
   const middle = 600
   const distance = Math.max(2800, height)
   const eyeY = height / 2
@@ -63,7 +68,7 @@ export function madeFigure(build: Build = SLIGHT): MadeFigure {
 
   const geometry = new GeometryWriter()
   const parts: VnextPart[] = []
-  const picture = (): VnextPicture => ({ x: 0, y: 0, w: WIDTH, h: height, u: 0, v: 0 })
+  const picture = (): VnextPicture => ({ x: 0, y: 0, w: WIDTH, h: whole, u: 0, v: 0 })
   const add = (part: Omit<VnextPart, 'positions' | 'drawn' | 'triangles' | 'picture'>, mesh: Mesh) => {
     parts.push({ ...part, positions: geometry.floats(mesh.points, 3), drawn: geometry.floats(mesh.drawn, 3), triangles: geometry.indices(mesh.triangles, 3), picture: picture() })
   }
@@ -101,7 +106,7 @@ export function madeFigure(build: Build = SLIGHT): MadeFigure {
 
   const neck = [0, 1, 2, 3].map((i): [number, number, number] => [landmarks.chin + 5 + i * 10, middle - offsetX - half * 0.4, middle - offsetX + half * 0.4])
   add({ name: 'skin', role: 'body', material: 'skin', bias: 0, neck }, front(landmarks.chin - 10, landmarks.waist, half * 0.94, depth * 0.9))
-  add({ name: 'cloth', role: 'trunk', material: 'cloth', bias: 0 }, front(landmarks.waist - 20, height, half, depth))
+  add({ name: 'cloth', role: 'trunk', material: 'cloth', bias: 0 }, front(landmarks.waist - 20, build.legs ? landmarks.waist + 10 : height, half, depth))
   for (const side of [0, 1] as const) {
     add({ name: `arm${side}`, role: 'arm', material: 'skin', side, ring: RING, bias: 20 }, round(side, -950, 0, 42))
     parts.push({ name: `hand${side}`, role: 'hand', material: 'hand', side, bias: 20 })
@@ -133,6 +138,53 @@ export function madeFigure(build: Build = SLIGHT): MadeFigure {
   }
   add({ name: 'charm', role: 'charm', material: 'ornament', bias: 10, pin }, plate)
 
+  let legs: VnextLegs | undefined
+  if (build.legs) {
+    const { waist } = landmarks
+    const down = (share: number) => waist + share * (whole - waist)
+    const crotch = down(0.16)
+    const bones = ([-1, 1] as const).map(side => ({
+      hip: [middle - offsetX + side * half * 0.45, down(0.1)] as [number, number],
+      knee: [middle - offsetX + side * half * 0.5, down(0.52)] as [number, number],
+      ankle: [middle - offsetX + side * half * 0.48, down(0.9)] as [number, number],
+      widths: [half * 0.42, half * 0.26, half * 0.16] as [number, number, number],
+      thigh: [0.42, 0.38, 0.32, 0.26].map(v => v * half),
+    }))
+    legs = { height: whole, waist, crotch, trousers: build.legs === 'trousers', bones: bones as VnextLegs['bones'] }
+    const lens = new Lens({ drawing: { height, offsetX, center: [middle, eyeY], distance }, legs })
+    /** Rings from one drawing y down to another, each about `at`'s middle and as wide as it says, seen where they are drawn. */
+    const rings = (from: number, to: number, rows: number, at: (y: number) => [middle: number, wide: number, deep: number]): Mesh => {
+      const mesh: Mesh = { points: [], drawn: [], triangles: grid(rows, RING, true) }
+      for (let r = 0; r < rows; r++) {
+        const y = from + (to - from) * r / (rows - 1)
+        const [x, wide, deep] = at(y)
+        for (let i = 0; i < RING; i++) {
+          const turn = 2 * Math.PI * i / RING
+          const [across, z] = [x + wide * Math.cos(turn), deep * Math.sin(turn)]
+          mesh.points.push(...lens.place(across + offsetX, y, z), z)
+          mesh.drawn.push(across, y, z < -1e-9 ? 1 : 0)
+        }
+      }
+      return mesh
+    }
+    const between = (a: readonly number[], b: readonly number[], y: number) => a[0]! + (b[0]! - a[0]!) * (y - a[1]!) / (b[1]! - a[1]!)
+    const skirted = build.legs === 'skirt'
+    add({ name: 'pelvis', role: 'pelvis', material: 'cloth', ring: RING, bias: skirted ? -130 : 0 }, rings(waist, crotch, 8, () => [middle - offsetX, half * 0.88, depth * 0.8]))
+    for (const side of [0, 1] as const) {
+      const { hip, knee, ankle, widths: [atHip, atKnee, atAnkle] } = bones[side]!
+      add({ name: `leg${side}`, role: 'leg', material: skirted ? 'skin' : 'cloth', side, ring: RING, bias: 0 }, rings(hip[1] + 5, ankle[1] + 5, 40, (y) => {
+        const upper = y < knee[1]
+        const wide = upper ? between([atHip, hip[1]], [atKnee, knee[1]], y) : between([atKnee, knee[1]], [atAnkle, ankle[1]], y)
+        return [upper ? between(hip, knee, y) : between(knee, ankle, y), wide, wide]
+      }))
+      add({ name: `foot${side}`, role: 'foot', material: 'garment', side, ring: RING, bias: 6 }, rings(ankle[1] - 20, whole - 10, 8, () => [ankle[0], atAnkle * 1.3, atAnkle * 1.6]))
+    }
+    if (skirted) {
+      const hem = down(0.42)
+      add({ name: 'skirt', role: 'skirt', material: 'cloth', ring: RING, bias: 0, plain: picture(), hem: geometry.floats(Array.from({ length: WIDTH }).fill(hem) as number[], 1), hemEven: 40 }, rings(waist - 5, hem, 24, y => [middle - offsetX, half * between([1, waist], [1.4, hem], y), depth * between([1, waist], [2.4, hem], y)]))
+    }
+  }
+
   const bytes = geometry.bytes()
   const arm = { shoulder, elbow, wrist, scale: armScale, width: 84 * armScale, opening: [[shoulder[0] - offsetX + 30 * armScale, landmarks.shoulder - 10], [shoulder[0] - offsetX + 40 * armScale, landmarks.armpit]] as [number, number][], hang: 50, lean: [3, 2] as [number, number], hand: { length: 1.1, wrist: 0.95, breadth: 1, tone: [220, 180, 160] as [number, number, number], wristTone: [215, 175, 155] as [number, number, number] } }
   const outline = (wide: number, deep: number, from: number, to: number) => [from, to].map((y): [number, number, number, number] => [y, middle - offsetX - wide, middle - offsetX + wide, deep])
@@ -144,9 +196,10 @@ export function madeFigure(build: Build = SLIGHT): MadeFigure {
       landmarks,
       outline: { trunk: outline(half, depth, landmarks.chin, landmarks.waist), lower: outline(half, depth, landmarks.waist, height) },
       arms: [arm, structuredClone(arm)],
+      ...(legs && { legs }),
       geometry: { file: 'geometry.bin', bytes: bytes.length },
-      atlas: { file: 'atlas.png', width: WIDTH, height },
-      blood: { file: 'blood.png', width: WIDTH, height },
+      atlas: { file: 'atlas.png', width: WIDTH, height: whole },
+      blood: { file: 'blood.png', width: WIDTH, height: whole },
       parts,
     },
     geometry: bytes,

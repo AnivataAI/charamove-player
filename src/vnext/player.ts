@@ -277,9 +277,11 @@ export class VnextPlayer {
 
   private viewNow(): VnextView {
     if (this.view) return { ...this.view, scale: this.view.scale * this.pixelRatio }
-    const { arms, drawing: { height, offsetX, center: [x] } } = this.figure.manifest
-    // As high as the drawing, and as wide as the figure stands with its arms down.
-    const half = Math.max(...arms.map(arm => x - offsetX - arm.wrist[0] + 150 * arm.scale))
+    const { arms, legs, parts, drawing: { height: trunk, offsetX, center: [x] } } = this.figure.manifest
+    const height = legs?.height ?? trunk
+    // As high as the drawing, and as wide as the figure stands with its arms down, and its skirt.
+    const skirts = parts.flatMap(p => p.role === 'skirt' ? [x - offsetX - p.plain!.x, p.plain!.x + p.plain!.w + offsetX - x] : [])
+    const half = Math.max(...arms.map(arm => x - offsetX - arm.wrist[0] + 150 * arm.scale), ...skirts)
     return { x, y: height / 2, scale: Math.min(this.canvas.height / height, this.canvas.width / 2 / half) }
   }
 

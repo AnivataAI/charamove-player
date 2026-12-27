@@ -6,12 +6,12 @@
 //
 // <scene dir> holds the pipeline's scene.json and scene.bin; <hand dir> its hand.json, hand.v, hand.t, hand-front.png
 // and hand-back.png. Pictures are written as PNG, or as WebP with cwebp (which must be installed): a QUALITY of 100 is
-// lossless, less is not. <rig dir> holds a package of the player of src/index.ts, manifest.json and atlas.png, made from
+// lossless, less is not. A figure drawn down to its feet has legs.json and legs.bin there too. <rig dir> holds a package of the player of src/index.ts, manifest.json and atlas.png, made from
 // the same picture as the figure; its head is found in the figure's drawing (vnext-align.ts), and by how much the two
 // still differ is told.
 
 import type { Anime25DPlaybackDocument } from '../src/package/types'
-import type { VnextArm, VnextHandManifest, VnextManifest, VnextMaterial, VnextPart, VnextPicture, VnextRole, VnextSide } from '../src/vnext/format'
+import type { VnextArm, VnextHandManifest, VnextLeg, VnextManifest, VnextMaterial, VnextPart, VnextPicture, VnextRole, VnextSide } from '../src/vnext/format'
 import type { VnextHeadManifest } from '../src/vnext/head'
 import type { Pixels } from './vnext-align'
 import { Buffer } from 'node:buffer'
@@ -25,6 +25,7 @@ import { readAnime25DPlayback } from '../src/package/packageFormat'
 import { readVnextHandManifest, readVnextManifest, VNEXT_FORMAT, VNEXT_HAND_FORMAT, VNEXT_VERSION } from '../src/vnext/format'
 import { GeometryWriter } from '../src/vnext/geometry'
 import { layersBehind, readVnextHeadManifest, VNEXT_HEAD_FORMAT, VNEXT_HEAD_VERSION } from '../src/vnext/head'
+import { Lens } from '../src/vnext/lens'
 import { align, painted, paintedHead } from './vnext-align'
 
 const USAGE = 'usage: vnext-pack figure|hand <in dir> <out dir> [--webp QUALITY]\n       vnext-pack head <rig dir> <figure package> <out dir>'
@@ -54,6 +55,28 @@ interface ScenePart {
   nc?: number
   line?: [number, number, number][]
   on?: string
+  /** Of the legs, and lies on one. */
+  low?: boolean
+  bow?: number
+  open?: number
+  gaps?: number
+}
+/** A mask, or a picture, as large as the drawing. */
+interface Sheet { w: number, h: number, a: number }
+interface SceneLegs {
+  h: number
+  waist: number
+  crotch: number
+  trousers: boolean
+  /** The height a dress's own upper half is drawn down to, if it is one with the skirt. */
+  dress?: number | null
+  bone: { hip: number[], knee: number[], ankle: number[], w: [number, number, number], thigh: number[] }[]
+  /** Where the drawing shows something of the upper half's; where that is a coat's own; what is the end of a belt; the drawing itself. */
+  beside: Sheet
+  mine?: Sheet
+  ends?: Sheet
+  trim?: Sheet
+  parts: ScenePart[]
 }
 interface SceneArm { S: [number, number, number], k: number, E: [number, number], W: [number, number], wide: number, hole: [number, number][] }
 interface Scene {
@@ -199,6 +222,10 @@ function trimmed(image: SceneImage, clear: (x: number, y: number) => boolean): {
   return { x: left, y: top, w: Math.min(image.w, right + 2) - left, h: Math.min(image.h, bottom + 2) - top }
 }
 
+function whole({ w, h }: SceneImage): { x: number, y: number, w: number, h: number } {
+  return { x: 0, y: 0, w, h }
+}
+
 /** Every picture of a figure in one atlas, and again with its blood on in another of the same layout. */
 class Atlas {
   private readonly pictures: { place: VnextPicture, image: SceneImage, from: { x: number, y: number } }[] = []
@@ -244,9 +271,10 @@ class Atlas {
     let bloody = false
     for (const { place, image, from } of this.pictures) {
       const plainAt = (x: number, y: number) => image.a + ((from.y + y) * image.w + from.x + x) * 4
+      const bloodless = image.b < 0
       const bloodAt = (x: number, y: number) => image.b + ((from.y + y) * image.w + from.x + x) * 3
       const changed = (x: number, y: number) => {
-        if (x < 0 || y < 0 || x >= place.w || y >= place.h) return false
+        if (bloodless || x < 0 || y < 0 || x >= place.w || y >= place.h) return false
         const a = plainAt(x, y)
         const b = bloodAt(x, y)
         return this.file[a] !== this.file[b] || this.file[a + 1] !== this.file[b + 1] || this.file[a + 2] !== this.file[b + 2]
@@ -273,6 +301,7 @@ class Atlas {
 }
 
 function roleOf(p: ScenePart): VnextRole {
+  if (p.low) return p.kind.startsWith('leg') ? p.bow ? 'onLeg' : 'leg' : p.kind.startsWith('foot') ? p.bow ? 'onFoot' : 'foot' : p.kind as 'pelvis' | 'skirt'
   if (p.kind === 'strip') return 'strand'
   if (p.kind === 'charm') return 'charm'
   if (p.kind === 'trunk') return p.key === 'skin' ? 'body' : p.key === 'head' || p.key === 'beard' ? 'head' : p.key === 'hairback' ? 'backHair' : 'trunk'
@@ -282,7 +311,10 @@ function roleOf(p: ScenePart): VnextRole {
 }
 
 /** How far in front of where it lies a part is drawn: an arm before the trunk, and layer over layer. */
-function biasOf(p: ScenePart): number {
+function biasOf(p: ScenePart, legs: SceneLegs | null): number {
+  // What is under a skirt stays under it; and a belt's ends are of the legs, before which its cloth lies.
+  if (p.kind === 'pelvis') return !legs!.trousers && legs!.parts.some(each => each.kind === 'skirt') ? -130 : 0
+  if (p.key === 'cloth' && legs?.ends) return 30
   const layer = p.cls === 3 ? (p.order ?? 0) * 0.45 : p.cls === 4 ? 6 : p.cls === 5 ? 10 : 0
   return (p.kind.startsWith('arm') ? 20 : 0) + layer
 }
@@ -299,9 +331,147 @@ function handVertices(palm: Float32Array, stride: number, hand: Float32Array): n
   })
 }
 
+/** Vertices to a ring of the legs. */
+const LOW_RING = 48
+/** Cloth counts as such from this alpha on. */
+const CLOTH = 200
+
+/** The scene's file with the legs' behind it, and the legs with their offsets into that; null for a figure without. */
+function readLegs(from: string, scene: Buffer): { file: Uint8Array, legs: SceneLegs | null } {
+  if (!existsSync(join(from, 'legs.json'))) return { file: new Uint8Array(scene), legs: null }
+  const legs = JSON.parse(readFileSync(join(from, 'legs.json'), 'utf8')) as SceneLegs
+  const base = Math.ceil(scene.length / 4) * 4
+  const own = readFileSync(join(from, 'legs.bin'))
+  const file = new Uint8Array(base + own.length)
+  file.set(scene)
+  file.set(own, base)
+  for (const sheet of [legs.beside, legs.mine, legs.ends, legs.trim]) {
+    if (sheet) sheet.a += base
+  }
+  for (const p of legs.parts) {
+    p.low = true
+    p.ring = LOW_RING
+    p.v += base
+    p.t += base
+    for (const image of [p.tex, p.plain]) {
+      // There is no blood on them: with it on they are as without.
+      if (image) Object.assign(image, { a: image.a + base, b: -1 })
+    }
+  }
+  return { file, legs }
+}
+
+/**
+ * Of what the drawing shows below the waist each thing is to be there once: what the upper half's surfaces have of the
+ * skirt or the legs is cut out of them, and what the skirt has of the drawing is given the drawing's own colours.
+ */
+function partAtWaist(file: Uint8Array, scene: Scene, legs: SceneLegs): void {
+  const cloth = scene.parts.find(p => p.key === 'cloth')
+  const coat = scene.parts.find(p => p.key === 'coat')
+  const skirt = legs.parts.find(p => p.kind === 'skirt')
+  const { beside, mine, ends, trim } = legs
+  const pictures = (p: ScenePart) => [p.tex, p.plain, p.back].filter(t => t) as SceneImage[]
+  /** Clears what of a part's pictures is not to be there, told by its place in the drawing. */
+  const clear = (p: ScenePart, away: (x: number, y: number) => boolean): void => {
+    for (const t of pictures(p)) {
+      for (let y = 0; y < t.h; y++) {
+        for (let x = 0; x < t.w; x++) {
+          const at = t.a + (y * t.w + x) * 4 + 3
+          if (file[at] !== 0 && away(x + t.x, y + t.y)) file[at] = 0
+        }
+      }
+    }
+  }
+  /** What a sheet of the drawing says at a place; `beyond` for one past its edge. */
+  const says = (sheet: Sheet, x: number, y: number, beyond: boolean) => x < 0 || y < 0 || x >= sheet.w || y >= sheet.h ? beyond : file[sheet.a + y * sheet.w + x] !== 0
+  const cloaked = (x: number, y: number) => {
+    const t = coat!.tex!
+    const [across, down] = [x - t.x, y - t.y]
+    return across >= 0 && down >= 0 && across < t.w && down < t.h && file[t.a + (down * t.w + across) * 4 + 3]! > CLOTH
+  }
+
+  if (cloth && skirt && trim) {
+    // The upper half's cloth was cut out of the same drawing: where it shows that, it is the skirt's.
+    const same = new Uint8Array(trim.w * trim.h)
+    const t = cloth.tex!
+    for (let y = 1; y < trim.h - 1; y++) {
+      for (let x = 1; x < trim.w - 1; x++) {
+        const drawn = trim.a + (y * trim.w + x) * 4
+        const [across, down] = [x - t.x, y - t.y]
+        if (file[drawn + 3] === 0 || across < 0 || down < 0 || across >= t.w || down >= t.h) continue
+        const own = t.a + (down * t.w + across) * 4
+        if (file[own + 3]! > CLOTH && [0, 1, 2].every(z => Math.abs(file[own + z]! - file[drawn + z]!) < 25)) same[y * trim.w + x] = 1
+      }
+    }
+    for (const s of pictures(skirt)) {
+      for (let v = 0; v < s.h; v++) {
+        for (let u = 0; u < s.w; u++) {
+          const [x, y] = [u + s.x, v + s.y]
+          if (x < 1 || y < 1 || x >= trim.w - 1 || y >= trim.h - 1) continue
+          let near = 0
+          for (let j = -1; j <= 1; j++) {
+            for (let i = -1; i <= 1; i++) near += same[(y + j) * trim.w + x + i]!
+          }
+          const drawn = trim.a + (y * trim.w + x) * 4
+          if (near >= 5) file.copyWithin(s.a + (v * s.w + u) * 4, drawn, drawn + 3)
+        }
+      }
+    }
+  }
+  if (cloth) {
+    clear(cloth, (x, y) => !says(beside, x, y, true))
+    // A coat goes with the skirt; what the cloth still shows of it would stay behind.
+    if (coat) clear(cloth, (x, y) => cloaked(x, y) || cloaked(x - 3, y) || cloaked(x + 3, y) || cloaked(x, y - 3) || cloaked(x, y + 3))
+  }
+  if (skirt) {
+    // From the waist down the skirt alone shows what of the drawing is skirt.
+    for (const p of scene.parts) {
+      if (!/^(?:skin|coat|inner)/.test(p.key)) continue
+      const from = legs.waist + 2
+      if (p.key === 'coat') clear(p, (x, y) => y >= from && !!mine && says(mine, x, y, false))
+      else clear(p, (x, y) => y >= from && x >= 0 && x < beside.w && y < beside.h && (!says(beside, x, y, true) || (!!coat && cloaked(x, y))))
+    }
+  }
+  for (const p of scene.parts) {
+    if (p.kind !== 'trunk') continue
+    if (ends && p.cls !== 6) clear(p, (x, y) => says(ends, x, y, false))
+    if (legs.dress && /^(?:skin|coat|inner)/.test(p.key)) clear(p, (_, y) => y > legs.dress! + 3)
+  }
+}
+
+/** The drawing y of a skirt's lower edge at each column of its plain picture, and how uneven it may be to keep to it. */
+function hemOf(file: Uint8Array, { x, y, w, h, a }: SceneImage, waist: number): { heights: number[], even: number } {
+  const lowest = Array.from({ length: w }, (_, column) => {
+    for (let row = h - 1; row >= 0; row--) {
+      if (file[a + (row * w + column) * 4 + 3]! > 128) return row + y
+    }
+    return Number.NaN
+  })
+  const first = lowest.findIndex(v => !Number.isNaN(v))
+  if (first < 0) throw new Error(`a skirt at ${x}, ${y} has no cloth`)
+  const last = lowest.findLastIndex(v => !Number.isNaN(v))
+  const heights: number[] = []
+  for (let column = 0; column < w; column++) heights.push(column < first ? lowest[first]! : column > last ? lowest[last]! : Number.isNaN(lowest[column]) ? heights[column - 1]! : lowest[column]!)
+  const jumps = heights.slice(first + 1, last + 1).map((v, i) => Math.abs(v - heights[first + i]!))
+  const long = Math.max(...heights) - waist
+  // Where it hangs in points and tassels there is no one line to keep to.
+  return { heights, even: Math.max(0, ...jumps) < 0.05 * long ? 0.12 * long : 0 }
+}
+
 function packFigure(from: string, out: string, webp: number | null): void {
   const scene = JSON.parse(readFileSync(join(from, 'scene.json'), 'utf8')) as Scene
-  const file = new Uint8Array(readFileSync(join(from, 'scene.bin')))
+  const { file, legs: low } = readLegs(from, readFileSync(join(from, 'scene.bin')))
+  const point = (at: number[]) => at.slice(0, 2) as [number, number]
+  const legs = low && {
+    height: low.h,
+    waist: low.waist,
+    crotch: low.crotch,
+    trousers: low.trousers,
+    bones: low.bone.map((b): VnextLeg => ({ hip: point(b.hip), knee: point(b.knee), ankle: point(b.ankle), widths: b.w, thigh: b.thigh })) as [VnextLeg, VnextLeg],
+  }
+  const drawing: VnextManifest['drawing'] = { height: scene.lm.h, offsetX: scene.dx, center: [MIDDLE, scene.cy], distance: DISTANCE }
+  const lens = new Lens({ drawing, ...(legs && { legs }) })
+  if (low) partAtWaist(file, scene, low)
   const geometry = new GeometryWriter()
   const atlas = new Atlas(file)
   const floats = (at: number, count: number) => new Float32Array(file.buffer, file.byteOffset + at, count)
@@ -314,12 +484,12 @@ function packFigure(from: string, out: string, webp: number | null): void {
   }
   const hand = pick(floats(handPart.v, handPart.nv * 30), 30, [0, 1, 2])
 
-  const parts = scene.parts.map((p): VnextPart => {
+  const parts = [...low?.parts ?? [], ...scene.parts].map((p): VnextPart => {
     const role = roleOf(p)
     const material = MATERIALS[p.cls]
     if (!material) throw new Error(`${p.key}: no material ${p.cls}`)
-    const sided = p.kind.startsWith('arm') ? p.kind : p.on && p.on !== 'trunk' ? p.on : null
-    const part: VnextPart = { name: p.key, role, material, bias: biasOf(p) }
+    const sided = /^(?:arm|leg|foot)/.test(p.kind) ? p.kind : p.on && p.on !== 'trunk' ? p.on : null
+    const part: VnextPart = { name: p.key, role, material, bias: biasOf(p, low) }
     if (sided) part.side = Number(sided.at(-1)) as VnextSide
     if (role === 'hand') return part
     const stride = p.kind === 'strip' ? 4 : p.kind.startsWith('arm') ? 30 : 6
@@ -339,20 +509,38 @@ function packFigure(from: string, out: string, webp: number | null): void {
       part.drawn = geometry.floats(drawn, 3)
     }
     else {
+      const places = pick(vertices, stride, [0, 1, 2])
+      if (stride === 6) {
+        // Where a vertex is so that the lens shows it where it was drawn; the legs' are told by the drawing.
+        for (let o = 0; o < places.length; o += 3) {
+          if (p.low) places.set(lens.place(places[o]! + scene.dx, places[o + 1]!, places[o + 2]!), o)
+          else places[o + 1] = lens.height(places[o + 1]!, places[o + 2]!)
+        }
+      }
       if (role === 'palm') part.handVertices = geometry.indices(handVertices(vertices, stride, hand), 1)
-      else part.positions = geometry.floats(pick(vertices, stride, [0, 1, 2]), 3)
+      else part.positions = geometry.floats(places, 3)
       part.drawn = geometry.floats(pick(vertices, stride, stride === 30 ? [27, 28, 29] : [3, 4, 5]), 3)
     }
     part.triangles = geometry.indices(triangles, 3)
-    part.picture = atlas.add(p.tex!)
+    // The legs' are kept as they are: their sides are painted past where their own shows, as far as the picture goes.
+    part.picture = atlas.add(p.tex!, ...(p.low ? [whole(p.tex!)] : []))
     // A ring's plain picture is read elsewhere than its own, so it is kept whole; others only where their own shows.
-    if (p.plain) part.plain = p.ring ? atlas.add(p.plain) : atlas.addLike(p.plain, part.picture)
+    if (p.plain && role !== 'skirt') part.plain = p.ring ? atlas.add(p.plain) : atlas.addLike(p.plain, part.picture)
     if (p.back) part.back = atlas.addLike(p.back, part.picture)
-    if (p.ring || role === 'arm') part.ring = RING
+    if (p.low) part.ring = LOW_RING
+    else if (p.ring || role === 'arm') part.ring = RING
+    if (p.open) part.open = true
+    if (p.gaps) part.gaps = true
+    if (role === 'skirt') {
+      const { heights, even } = hemOf(file, p.plain!, low!.waist)
+      part.plain = atlas.add(p.plain!, whole(p.plain!))
+      part.hem = geometry.floats(heights, 1)
+      if (even > 0) part.hemEven = even
+    }
     if (p.front) part.frontOnly = true
     if (p.mid !== undefined) part.split = p.mid
     if (p.neck?.length) part.neck = p.neck
-    if (p.pin) part.pin = p.pin
+    if (p.pin) part.pin = [p.pin[0], lens.height(p.pin[1], p.pin[2]), p.pin[2]]
     return part
   })
   const arms = ([0, 1] as const).map((side): VnextArm => {
@@ -378,10 +566,11 @@ function packFigure(from: string, out: string, webp: number | null): void {
   const manifest: VnextManifest = {
     format: VNEXT_FORMAT,
     version: VNEXT_VERSION,
-    drawing: { height: scene.lm.h, offsetX: scene.dx, center: [MIDDLE, scene.cy], distance: DISTANCE },
+    drawing,
     landmarks: { chin: scene.lm.chin, collar: scene.lm.base, shoulder: scene.lm.sh, armpit: scene.lm.pit, waist: scene.lm.waist },
     outline: { trunk: scene.trunk.map(row), lower: scene.cloth.map(row) },
     arms,
+    ...(legs && { legs }),
     geometry: { file: 'geometry.bin', bytes: writeGeometry(out, geometry) },
     atlas: { file: writePicture(out, 'atlas', picture, webp), width: picture.width, height: picture.height },
     ...(blood && { blood: { file: writePicture(out, 'blood', blood, webp), width: blood.width, height: blood.height } }),

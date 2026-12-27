@@ -5,7 +5,7 @@ import type { Anime25DPlaybackDocument } from '../src/package/types'
 import type { HeadPainter } from '../src/vnext/face'
 import type { VnextPart } from '../src/vnext/format'
 import type { VnextFigure, VnextHand, VnextPosePatch } from '../src/vnext/index'
-import { BROAD, madeFigure, madeHand, madePicture, SLIGHT } from '../src/vnext/figure.test-support'
+import { BROAD, madeFigure, madeHand, madePicture, SKIRTED, SLIGHT, TROUSERED } from '../src/vnext/figure.test-support'
 import { layersBehind, makeVnextHead, VNEXT_HEAD_FORMAT, VNEXT_HEAD_VERSION } from '../src/vnext/head'
 import { patchPose, standingPose, VNEXT_HAND_SHAPES, VnextPlayer } from '../src/vnext/index'
 import { atlasBitmap, bloodBitmap, readHandMesh, readSurfaces } from '../src/vnext/load'
@@ -125,6 +125,11 @@ function cardAgrees(figures: VnextFigure[], hand: VnextHand, counts: Record<stri
     'leaning': { yaw: -14, side: 9, forward: 10, breath: 0.7 },
     'leaning back': { yaw: 10, side: -9, forward: -9 },
   }
+  const low: Record<string, VnextPosePatch> = {
+    'all turned': { turn: 35, yaw: -8 },
+    'on one leg': { turn: -15, hip: { x: 40, y: -20, roll: 6 }, rightFoot: { y: 200, z: 150 } },
+    'squatting': { hip: { y: -160, z: -30, tilt: 12, yaw: 15 }, breath: 0.5 },
+  }
   for (const [i, straight] of figures.entries()) {
     // Its clothes hang straight down: they are made to billow, so that their normals point up and down too.
     const figure = {
@@ -133,7 +138,8 @@ function cardAgrees(figures: VnextFigure[], hand: VnextHand, counts: Record<stri
         ? surface
         : { ...surface, positions: surface.positions.map((v, o, all) => o % 3 === 2 ? v * (1 + 0.4 * Math.sin(all[o - 1]! / 60)) : v) }),
     }
-    const { height, center: [x] } = figure.manifest.drawing
+    const { center: [x] } = figure.manifest.drawing
+    const { height } = figure.manifest.legs ?? figure.manifest.drawing
     const [card, processor] = [true, false].map((onCard) => {
       const canvas = document.createElement('canvas')
       canvas.width = WIDTH
@@ -152,7 +158,7 @@ function cardAgrees(figures: VnextFigure[], hand: VnextHand, counts: Record<stri
         },
       }
     }) as [Side, Side]
-    const drawn = Object.entries(poses).map(([name, pose]) => ({ name, on: card.draw(pose), off: processor.draw(pose) }))
+    const drawn = Object.entries({ ...poses, ...figure.manifest.legs && low }).map(([name, pose]) => ({ name, on: card.draw(pose), off: processor.draw(pose) }))
     for (const { name, on, off } of drawn) {
       const apart = differing(on, off, 2)
       counts[`${i}: ${name}, card and processor apart`] = apart
@@ -366,6 +372,74 @@ async function paintedHead(figures: VnextFigure[], hand: VnextHand, document_: A
   return failures
 }
 
+/** The legs' sides are painted from the front once they turn, and trousers have no line where the upper half goes over into them. */
+function legsAndWaist(skirted: VnextFigure, trousered: VnextFigure, hand: VnextHand, counts: Record<string, number>): string[] {
+  const failures: string[] = []
+  const tell = (what: string, count: number, right: boolean) => {
+    counts[what] = count
+    if (!right) failures.push(`${what}: ${count} pixels`)
+  }
+  const draw = (figure: VnextFigure, pose: VnextPosePatch, y: number, scale: number): Uint8Array => {
+    const canvas = document.createElement('canvas')
+    const player = new VnextPlayer(canvas, figure, hand, { samples: 2 })
+    player.setBreathing(false)
+    player.resize(WIDTH, HEIGHT, 1)
+    player.setView({ x: figure.manifest.drawing.center[0], y, scale })
+    player.drawPose(patchPose(standingPose(), pose), 0, { cut: true })
+    const gl = canvas.getContext('webgl2')!
+    const pixels = new Uint8Array(WIDTH * HEIGHT * 4)
+    gl.readPixels(0, 0, WIDTH, HEIGHT, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+    const error = gl.getError()
+    if (error !== gl.NO_ERROR) failures.push(`legs: the context reports ${error}`)
+    player.dispose()
+    gl.getExtension('WEBGL_lose_context')?.loseContext()
+    return pixels
+  }
+
+  // Nothing is drawn on the outer thirds of the legs: the picture is as if cut out too narrow there.
+  const { bones: [left, right] } = skirted.manifest.legs!
+  const bare = (figure: VnextFigure) => figure.surfaces.filter(s => s.part.role === 'leg' || s.part.role === 'arm')
+  const narrow = (figure: VnextFigure): VnextFigure => ({
+    ...figure,
+    surfaces: bare(figure).map((s) => {
+      const picture = s.part.picture!
+      const middle = (s.part.side === 0 ? left : right).knee[0]
+      const from = Math.round(middle - 22)
+      return s.part.role === 'leg' ? { ...s, part: { ...s.part, picture: { ...picture, x: from, u: from, w: 44 } } } : s
+    }),
+  })
+  const [kneeY, scale] = [(left.knee[1] + left.ankle[1]) / 2, 0.8]
+  const legsOnly = (pixels: Uint8Array): number => {
+    let count = 0
+    for (let i = 3; i < pixels.length; i += 4) count += Number(pixels[i] === 255)
+    return count
+  }
+  const full = { ...skirted, surfaces: bare(skirted) }
+  const [still, whole] = [legsOnly(draw(narrow(skirted), {}, kneeY, scale)), legsOnly(draw(full, {}, kneeY, scale))]
+  tell('legs drawn too narrow, standing, of their width', still, still < whole * 0.85 && still > whole * 0.2)
+  const [turned, all] = [legsOnly(draw(narrow(skirted), { turn: 40 }, kneeY, scale)), legsOnly(draw(full, { turn: 40 }, kneeY, scale))]
+  tell('legs drawn too narrow, turned, short of their width', all - turned, Math.abs(all - turned) < all * 0.06)
+
+  // How much ink there is about the waist's middle.
+  const { legs: { waist }, landmarks } = trousered.manifest as typeof trousered.manifest & { legs: { waist: number } }
+  const inks = (away: number): number => {
+    const surfaces = trousered.surfaces.filter(s => s.part.name !== 'coat' && s.part.name !== 'end' && s.part.name !== 'charm')
+      .map(s => s.part.role === 'pelvis' ? { ...s, positions: s.positions.map((v, o) => o % 3 === 2 ? v - away : v) } : s)
+    const pixels = draw({ ...trousered, surfaces }, {}, waist, 1.5)
+    let count = 0
+    for (let i = 0; i < pixels.length; i += 4) {
+      const [column, row] = [i / 4 % WIDTH, HEIGHT - Math.floor(i / 4 / WIDTH)]
+      if (Math.abs(column - WIDTH / 2) < 150 && Math.abs(row - HEIGHT / 2) < 40 && pixels[i + 3] === 255 && pixels[i]! < 70 && pixels[i + 2]! < 60) count++
+    }
+    return count
+  }
+  const [joined, apart] = [inks(0), inks(220)]
+  tell('a line where trousers begin', joined, joined < 20)
+  tell('a line where they are far behind', apart, apart > 150)
+  if (landmarks.waist !== waist) failures.push('the made-up figure’s waist is in two places')
+  return failures
+}
+
 /** The neck's sides are painted from within once the head turns; and no line is drawn where the trunk's skin comes before what it wears. */
 function neckAndCollar(slight: VnextFigure, hand: VnextHand, counts: Record<string, number>): string[] {
   const failures: string[] = []
@@ -419,10 +493,11 @@ function neckAndCollar(slight: VnextFigure, hand: VnextHand, counts: Record<stri
 }
 
 export async function run(playback: Anime25DPlaybackDocument, playbackAtlas: string): Promise<VnextGlReport> {
-  const [slight, broad, clear, hand] = await Promise.all([figureOf(SLIGHT), figureOf(BROAD), figureOf(SLIGHT, true), handOf()])
+  const [slight, broad, skirted, trousered, clear, hand] = await Promise.all([figureOf(SLIGHT), figureOf(BROAD), figureOf(SKIRTED), figureOf(TROUSERED), figureOf(SLIGHT, true), handOf()])
   const failures = wrongTurns(slight, broad, hand)
   const counts: Record<string, number> = {}
-  failures.push(...cardAgrees([slight, broad], hand, counts))
+  failures.push(...cardAgrees([slight, broad, skirted, trousered], hand, counts))
+  failures.push(...legsAndWaist(skirted, trousered, hand, counts))
   failures.push(...neckAndCollar(slight, hand, counts))
   failures.push(...await paintedHead([slight, broad], hand, playback, playbackAtlas, counts))
   let renderer = ''
@@ -494,6 +569,16 @@ export async function run(playback: Anime25DPlaybackDocument, playbackAtlas: str
       changed('blood that is clear', stand, draw('with clear blood', { blood: 1 }), false)
       player.replaceFigure(broad)
       changed('another figure', stand, draw('the broad figure', {}), true)
+      player.replaceFigure(skirted)
+      const down = draw('a figure in a skirt', {})
+      player.drawPose(patchPose(standingPose(), { turn: 20, leftFoot: { y: 200, z: 160 } }), 1 / 24)
+      const [kicking, kick] = [player.getPose()!, read('a foot lifted')]
+      changed('a foot lifted', down, kick, true)
+      changed('and put down', down, draw('put down', {}), true)
+      if (!player.renderPose(kicking)) failures.push('a stored frame of a skirt is refused')
+      changed('a stored frame of a skirt again', kick, read('stored skirt'), false)
+      player.replaceFigure(trousered)
+      changed('a figure in trousers', down, draw('in trousers', {}), true)
     }
     player.dispose()
     if (samples !== 2) gl.getExtension('WEBGL_lose_context')?.loseContext()

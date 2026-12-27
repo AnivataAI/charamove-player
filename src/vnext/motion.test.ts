@@ -3,7 +3,8 @@ import type { VnextPose } from './pose'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ArmBones, resolveArm } from './arm'
-import { BROAD, madeFigure, madeHand, SLIGHT } from './figure.test-support'
+import { BROAD, madeFigure, madeHand, SKIRTED, SLIGHT, TROUSERED } from './figure.test-support'
+import { Lens } from './lens'
 import { readHandMesh, readSurfaces } from './load'
 import { FigureMotion } from './motion'
 import { patchPose, standingPose, VNEXT_HAND_SHAPES } from './pose'
@@ -301,4 +302,127 @@ test('a stored frame is drawn again as it was, after any other', () => {
   motion.surfaces.forEach((s, i) => assert.ok(furthest(s.points, frame[i]!) < 1e-3, s.surface.part.name))
   assert.equal(motion.fits({ strands: loose.strands.slice(1), charms: loose.charms }), false)
   assert.equal(motion.fits({ strands: loose.strands.map(s => s.map((v, i) => i === 7 ? Number.NaN : v)), charms: loose.charms }), false)
+})
+
+const LEGGED = { skirted: SKIRTED, trousered: TROUSERED }
+/** Where a leg's middle is in ring `r` of its surface; the last with -1. */
+function ringMiddle(points: Float32Array, r: number): [number, number, number] {
+  return middle(points.slice(r < 0 ? points.length + r * 72 : r * 72, r === -1 ? undefined : (r + 1) * 72))
+}
+
+for (const [name, build] of Object.entries(LEGGED)) {
+  test(`${name}: standing, the legs show where they were drawn`, () => {
+    const { motion, manifest } = made(build)
+    motion.update(standingPose(), 0)
+    const lens = new Lens(manifest)
+    const { offsetX } = manifest.drawing
+    for (const { surface: { part, drawn }, points, away } of motion.surfaces) {
+      if (!/^(?:pelvis|leg|foot|skirt)/.test(part.name)) continue
+      let most = 0
+      for (let o = 0; o < points.length; o += 3) {
+        const [x, y] = lens.place(drawn[o]! + offsetX, drawn[o + 1]!, points[o + 2]!)
+        most = Math.max(most, Math.hypot(x - points[o]!, y - points[o + 1]!))
+      }
+      // The cloth of a skirt lies off the legs by a little.
+      assert.ok(most < (part.role === 'skirt' ? 4 : 0.1), `${part.name}: ${most}`)
+      assert.equal(away, 0, part.name)
+    }
+  })
+
+  test(`${name}: the feet stay where they are put while the hips move, and what is above goes along`, () => {
+    const { motion, points } = made(build)
+    motion.update(standingPose(), 0)
+    const before = Object.fromEntries(motion.surfaces.map(s => [s.surface.part.name, s.points.slice()]))
+    motion.settle()
+    motion.update(patchPose(standingPose(), { hip: { x: 30, y: -90 } }), 0)
+    for (const side of [0, 1]) {
+      assert.ok(furthest(points(`foot${side}`), before[`foot${side}`]!) < 1e-3)
+      assert.ok(furthest(ringMiddle(points(`leg${side}`), -1), ringMiddle(before[`leg${side}`]!, -1)) < 6)
+      // The knee comes forward.
+      const forward = Math.max(...Array.from({ length: 40 }, (_, r) => ringMiddle(points(`leg${side}`), r)[2]))
+      assert.ok(forward > 80, `the knee is ${forward} forward`)
+    }
+    const [from, to] = [middle(before.head!), middle(points('head'))]
+    assert.ok(Math.abs(to[0] - from[0] - 30) < 0.5 && Math.abs(to[1] - from[1] + 90) < 0.5, `the head went ${to[0] - from[0]}, ${to[1] - from[1]}`)
+  })
+
+  test(`${name}: a foot lifted takes its own leg only, and none is pulled longer than it is`, () => {
+    const { motion, points } = made(build)
+    motion.update(standingPose(), 0)
+    const [other, knee] = [points('leg0').slice(), ringMiddle(points('leg1'), 20)]
+    motion.update(patchPose(standingPose(), { rightFoot: { y: 200, z: 150, pitch: 20 } }), 0)
+    assert.equal(furthest(points('leg0'), other), 0)
+    assert.ok(ringMiddle(points('leg1'), 20)[2] > knee[2] + 60)
+    const long = (part: string) => {
+      let sum = 0
+      for (let r = 1; r < 40; r++) sum += Math.hypot(...ringMiddle(points(part), r).map((v, z) => v - ringMiddle(points(part), r - 1)[z]!))
+      return sum
+    }
+    const own = long('leg0')
+    assert.ok(Math.abs(long('leg1') / own - 1) < 0.06, `${long('leg1')} of ${own}`)
+    motion.update(patchPose(standingPose(), { rightFoot: { y: -900 } }), 0)
+    assert.ok(Math.abs(long('leg1') / own - 1) < 0.03, `${long('leg1')} of ${own}`)
+  })
+
+  test(`${name}: every number is one in poses far from standing`, () => {
+    const { motion } = made(build)
+    for (const sign of [-1, 0, 1]) {
+      for (const lifted of [0, 300, 900]) {
+        motion.update(patchPose(standingPose(), { turn: 60 * sign, yaw: 25 * sign, wind: sign, hip: { x: 80 * sign, y: -300, z: 40, yaw: 30 * sign, roll: 12, tilt: -15 }, leftFoot: { x: -200, y: lifted, z: 300 * sign, pitch: 40, yaw: 50 }, rightFoot: { y: lifted / 2, z: -200 } }), 6)
+        for (const { surface, points, light, away } of motion.surfaces) assert.ok(points.every(Number.isFinite) && light.every(Number.isFinite) && Number.isFinite(away), `${surface.part.name}, ${sign}, ${lifted}`)
+      }
+    }
+  })
+}
+
+test('a skirt lies on a leg that is lifted, comes after the hips and to rest again', () => {
+  const { motion, points } = made(SKIRTED)
+  const stand = standingPose()
+  motion.update(stand, 0)
+  const still = points('skirt').slice()
+  motion.update(stand, 6)
+  assert.ok(furthest(points('skirt'), still) < 0.5, 'still air')
+  const lifted = patchPose(stand, { leftFoot: { y: 380, z: 260 } })
+  for (let i = 0; i < 40; i++) motion.update(lifted, 6)
+  // No vertex of the skirt is inside the thigh: nearer to its middle line than the leg is thick there.
+  const [leg, skirt] = [points('leg0'), points('skirt')]
+  for (let r = 4; r < 14; r++) {
+    const at = ringMiddle(leg, r)
+    const thick = Math.hypot(...at.map((v, z) => v - leg[r * 72 + z]!))
+    for (let o = 0; o < skirt.length; o += 3) {
+      const far = Math.hypot(skirt[o]! - at[0], skirt[o + 1]! - at[1], skirt[o + 2]! - at[2])
+      assert.ok(far > thick * 0.85, `${o / 3} is ${far} from the middle of a thigh ${thick} thick`)
+    }
+  }
+  for (let i = 0; i < 240; i++) motion.update(stand, 6)
+  assert.ok(furthest(points('skirt'), still) < 3, `back at rest: ${furthest(points('skirt'), still)}`)
+  for (let i = 0; i < 24; i++) motion.update({ ...stand, wind: 1 }, 6)
+  assert.ok(middle(points('skirt'))[0] > middle(still)[0] + 1, 'blown to the right')
+})
+
+test('a stored frame of a skirt is drawn again as it was, and one of another figure is not', () => {
+  const { motion } = made(SKIRTED)
+  const pose = patchPose(standingPose(), { turn: 15, hip: { x: 20 }, leftFoot: { y: 200, z: 100 } })
+  motion.update(standingPose(), 0)
+  for (let i = 0; i < 5; i++) motion.update(pose, 6)
+  const loose = motion.looseState()
+  const frame = motion.surfaces.map(s => ({ points: s.points.slice(), light: s.light.slice(), away: s.away }))
+  motion.update(patchPose(pose, { hip: { x: -40 } }), 6)
+  assert.ok(motion.fits(loose))
+  motion.restore(pose, loose)
+  motion.surfaces.forEach((s, i) => {
+    assert.ok(furthest(s.points, frame[i]!.points) < 1e-3 && furthest(s.light, frame[i]!.light) < 1e-3, s.surface.part.name)
+    assert.ok(Math.abs(s.away - frame[i]!.away) < 1e-6, s.surface.part.name)
+  })
+  const { skirt, ...without } = loose
+  assert.equal(motion.fits(without), false)
+  assert.equal(motion.fits({ ...loose, skirt: [...skirt!.slice(1), Number.NaN] }), false)
+  assert.equal(made(TROUSERED).motion.fits(loose), false)
+})
+
+test('a figure without legs is as it was whatever the pose says of them, but for its turn', () => {
+  const [plain, asked] = [made(SLIGHT), made(SLIGHT)]
+  plain.motion.update(patchPose(standingPose(), { yaw: 10 }), 0)
+  asked.motion.update(patchPose(standingPose(), { yaw: 10, leftFoot: { y: 100 } }), 0)
+  asked.motion.surfaces.forEach((s, i) => assert.equal(furthest(s.points, plain.motion.surfaces[i]!.points), 0, s.surface.part.name))
 })
