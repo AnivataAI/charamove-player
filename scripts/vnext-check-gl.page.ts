@@ -4,7 +4,7 @@
 import type { Anime25DPlaybackDocument } from '../src/package/types'
 import type { HeadPainter } from '../src/vnext/face'
 import type { VnextPart } from '../src/vnext/format'
-import type { VnextFigure, VnextHand, VnextPosePatch } from '../src/vnext/index'
+import type { VnextFigure, VnextHand, VnextPosePatch, VnextView } from '../src/vnext/index'
 import { BROAD, madeFigure, madeHand, madePicture, SKIRTED, SLIGHT, TROUSERED } from '../src/vnext/figure.test-support'
 import { layersBehind, makeVnextHead, VNEXT_HEAD_FORMAT, VNEXT_HEAD_VERSION } from '../src/vnext/head'
 import { patchPose, standingPose, VNEXT_HAND_SHAPES, VnextPlayer } from '../src/vnext/index'
@@ -116,7 +116,7 @@ function wrongTurns(slight: VnextFigure, broad: VnextFigure, hand: VnextHand): s
 const HAND_UP = { elbow: [0.55, 0.75, -0.35] as [number, number, number], forearm: [28, 0, -3] as [number, number, number], twist: 0, fingers: VNEXT_HAND_SHAPES.open.map(f => [...f]) }
 
 /** What the trunk carries, carried by the card as the player has it, looks as it does carried by the processor. */
-function cardAgrees(figures: VnextFigure[], hand: VnextHand, counts: Record<string, number>): string[] {
+function cardAgrees(straight: VnextFigure, hand: VnextHand, counts: Record<string, number>): string[] {
   const failures: string[] = []
   const poses: Record<string, VnextPosePatch> = {
     'standing': {},
@@ -130,47 +130,49 @@ function cardAgrees(figures: VnextFigure[], hand: VnextHand, counts: Record<stri
     'on one leg': { turn: -15, hip: { x: 40, y: -20, roll: 6 }, rightFoot: { y: 200, z: 150 } },
     'squatting': { hip: { y: -160, z: -30, tilt: 12, yaw: 15 }, breath: 0.5 },
   }
-  for (const [i, straight] of figures.entries()) {
-    // Its clothes hang straight down: they are made to billow, so that their normals point up and down too.
-    const figure = {
-      ...straight,
-      surfaces: straight.surfaces.map(surface => surface.part.role !== 'trunk'
-        ? surface
-        : { ...surface, positions: surface.positions.map((v, o, all) => o % 3 === 2 ? v * (1 + 0.4 * Math.sin(all[o - 1]! / 60)) : v) }),
-    }
-    const { center: [x] } = figure.manifest.drawing
-    const { height } = figure.manifest.legs ?? figure.manifest.drawing
-    const [card, processor] = [true, false].map((onCard) => {
-      const canvas = document.createElement('canvas')
-      canvas.width = WIDTH
-      canvas.height = HEIGHT
-      const gl = canvas.getContext('webgl2', { antialias: false, depth: false })!
-      const motion = new FigureMotion(figure.manifest, figure.surfaces, hand, onCard)
-      const renderer = new VnextRenderer(gl, figure, hand, motion)
-      return {
-        renderer,
-        draw: (pose: VnextPosePatch) => {
-          motion.update(patchPose(standingPose(), pose), 0)
-          renderer.draw(motion, { x, y: height / 2, scale: HEIGHT / height }, 0, 2)
-          const pixels = new Uint8Array(WIDTH * HEIGHT * 4)
-          gl.readPixels(0, 0, WIDTH, HEIGHT, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
-          return pixels
-        },
-      }
-    }) as [Side, Side]
-    const drawn = Object.entries({ ...poses, ...figure.manifest.legs && low }).map(([name, pose]) => ({ name, on: card.draw(pose), off: processor.draw(pose) }))
-    for (const { name, on, off } of drawn) {
-      const apart = differing(on, off, 2)
-      counts[`${i}: ${name}, card and processor apart`] = apart
-      if (apart > 10) failures.push(`${name}: what the card carries is off the processor's in ${apart} pixels`)
-      // Or both stand still.
-      if (name !== 'standing' && differing(on, drawn[0]!.on, 8) < 500) failures.push(`${name}: the card does not carry the figure`)
-    }
-    for (const { renderer } of [card, processor]) renderer.dispose()
+  const named = [straight.manifest.drawing.height, ...straight.manifest.legs ? [straight.manifest.legs.trousers ? 'in trousers' : 'in a skirt'] : []].join(' ')
+  // Its clothes hang straight down: they are made to billow, so that their normals point up and down too.
+  const figure = {
+    ...straight,
+    surfaces: straight.surfaces.map(surface => surface.part.role !== 'trunk'
+      ? surface
+      : { ...surface, positions: surface.positions.map((v, o, all) => o % 3 === 2 ? v * (1 + 0.4 * Math.sin(all[o - 1]! / 60)) : v) }),
   }
+  const { center: [x] } = figure.manifest.drawing
+  const { height } = figure.manifest.legs ?? figure.manifest.drawing
+  const [card, processor] = [true, false].map((onCard) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = WIDTH
+    canvas.height = HEIGHT
+    const gl = canvas.getContext('webgl2', { antialias: false, depth: false })!
+    const motion = new FigureMotion(figure.manifest, figure.surfaces, hand, onCard)
+    const renderer = new VnextRenderer(gl, figure, hand, motion)
+    return {
+      letGo: () => {
+        renderer.dispose()
+        gl.getExtension('WEBGL_lose_context')?.loseContext()
+      },
+      draw: (pose: VnextPosePatch) => {
+        motion.update(patchPose(standingPose(), pose), 0)
+        renderer.draw(motion, { x, y: height / 2, scale: HEIGHT / height }, 0, 2)
+        const pixels = new Uint8Array(WIDTH * HEIGHT * 4)
+        gl.readPixels(0, 0, WIDTH, HEIGHT, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+        return pixels
+      },
+    }
+  }) as [Side, Side]
+  const drawn = Object.entries({ ...poses, ...figure.manifest.legs && low }).map(([name, pose]) => ({ name, on: card.draw(pose), off: processor.draw(pose) }))
+  for (const { name, on, off } of drawn) {
+    const apart = differing(on, off, 2)
+    counts[`${named}: ${name}, card and processor apart`] = apart
+    if (apart > 10) failures.push(`${name}: what the card carries is off the processor's in ${apart} pixels`)
+    // Or both stand still.
+    if (name !== 'standing' && differing(on, drawn[0]!.on, 8) < 500) failures.push(`${name}: the card does not carry the figure`)
+  }
+  for (const { letGo } of [card, processor]) letGo()
   return failures
 }
-interface Side { renderer: VnextRenderer, draw: (pose: VnextPosePatch) => Uint8Array }
+interface Side { letGo: () => void, draw: (pose: VnextPosePatch) => Uint8Array }
 
 /** How many pixels have a channel further apart than `by`. */
 function differing(a: Uint8Array, b: Uint8Array, by: number): number {
@@ -334,7 +336,7 @@ async function paintedHead(figures: VnextFigure[], hand: VnextHand, document_: A
         setTimeout(() => lose.restoreContext(), 0)
         await back
         // The head reads its atlas once more.
-        for (let tries = 0; tries < 100 && !painter.ready(); tries++) await new Promise(resolve => setTimeout(resolve, 20))
+        for (let tries = 0; tries < 100 && !painter.ready(); tries++) await new Promise(resolve => setTimeout(resolve, 100))
         differ(`after ${what} context came back`, seen, still ? read('back') : draw('restored', {}), 0, 0)
       }
 
@@ -372,6 +374,31 @@ async function paintedHead(figures: VnextFigure[], hand: VnextHand, document_: A
   return failures
 }
 
+/** One canvas for one figure after another, each drawn anew: a browser keeps no more than 16 contexts at a time. */
+function drawing(first: VnextFigure, hand: VnextHand, failures: string[]) {
+  const canvas = document.createElement('canvas')
+  const player = new VnextPlayer(canvas, first, hand, { samples: 2 })
+  const gl = canvas.getContext('webgl2')!
+  player.setBreathing(false)
+  player.resize(WIDTH, HEIGHT, 1)
+  return {
+    draw: (figure: VnextFigure, pose: VnextPosePatch, view: VnextView): Uint8Array => {
+      player.replaceFigure(figure)
+      player.setView(view)
+      player.drawPose(patchPose(standingPose(), pose), 0, { cut: true })
+      const pixels = new Uint8Array(WIDTH * HEIGHT * 4)
+      gl.readPixels(0, 0, WIDTH, HEIGHT, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+      const error = gl.getError()
+      if (error !== gl.NO_ERROR) failures.push(`the context reports ${error}`)
+      return pixels
+    },
+    letGo: () => {
+      player.dispose()
+      gl.getExtension('WEBGL_lose_context')?.loseContext()
+    },
+  }
+}
+
 /** The legs' sides are painted from the front once they turn, and trousers have no line where the upper half goes over into them. */
 function legsAndWaist(skirted: VnextFigure, trousered: VnextFigure, hand: VnextHand, counts: Record<string, number>): string[] {
   const failures: string[] = []
@@ -379,22 +406,8 @@ function legsAndWaist(skirted: VnextFigure, trousered: VnextFigure, hand: VnextH
     counts[what] = count
     if (!right) failures.push(`${what}: ${count} pixels`)
   }
-  const draw = (figure: VnextFigure, pose: VnextPosePatch, y: number, scale: number): Uint8Array => {
-    const canvas = document.createElement('canvas')
-    const player = new VnextPlayer(canvas, figure, hand, { samples: 2 })
-    player.setBreathing(false)
-    player.resize(WIDTH, HEIGHT, 1)
-    player.setView({ x: figure.manifest.drawing.center[0], y, scale })
-    player.drawPose(patchPose(standingPose(), pose), 0, { cut: true })
-    const gl = canvas.getContext('webgl2')!
-    const pixels = new Uint8Array(WIDTH * HEIGHT * 4)
-    gl.readPixels(0, 0, WIDTH, HEIGHT, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
-    const error = gl.getError()
-    if (error !== gl.NO_ERROR) failures.push(`legs: the context reports ${error}`)
-    player.dispose()
-    gl.getExtension('WEBGL_lose_context')?.loseContext()
-    return pixels
-  }
+  const { draw: drawAt, letGo } = drawing(skirted, hand, failures)
+  const draw = (figure: VnextFigure, pose: VnextPosePatch, y: number, scale: number) => drawAt(figure, pose, { x: figure.manifest.drawing.center[0], y, scale })
 
   // Nothing is drawn on the outer thirds of the legs: the picture is as if cut out too narrow there.
   const { bones: [left, right] } = skirted.manifest.legs!
@@ -437,6 +450,7 @@ function legsAndWaist(skirted: VnextFigure, trousered: VnextFigure, hand: VnextH
   tell('a line where trousers begin', joined, joined < 20)
   tell('a line where they are far behind', apart, apart > 150)
   if (landmarks.waist !== waist) failures.push('the made-up figure’s waist is in two places')
+  letGo()
   return failures
 }
 
@@ -445,20 +459,8 @@ function neckAndCollar(slight: VnextFigure, hand: VnextHand, counts: Record<stri
   const failures: string[] = []
   const { center: [x], offsetX } = slight.manifest.drawing
   const { chin, collar } = slight.manifest.landmarks
-  const draw = (figure: VnextFigure, pose: VnextPosePatch): Uint8Array => {
-    const canvas = document.createElement('canvas')
-    const player = new VnextPlayer(canvas, figure, hand, { samples: 2 })
-    player.setBreathing(false)
-    player.resize(WIDTH, HEIGHT, 1)
-    player.setView({ x, y: (chin + collar) / 2, scale: 1.2 })
-    player.drawPose(patchPose(standingPose(), pose), 0, { cut: true })
-    const gl = canvas.getContext('webgl2')!
-    const pixels = new Uint8Array(WIDTH * HEIGHT * 4)
-    gl.readPixels(0, 0, WIDTH, HEIGHT, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
-    player.dispose()
-    gl.getExtension('WEBGL_lose_context')?.loseContext()
-    return pixels
-  }
+  const { draw: drawAt, letGo } = drawing(slight, hand, failures)
+  const draw = (figure: VnextFigure, pose: VnextPosePatch) => drawAt(figure, pose, { x, y: (chin + collar) / 2, scale: 1.2 })
   const tell = (what: string, count: number, right: boolean) => {
     counts[what] = count
     if (!right) failures.push(`${what}: ${count} pixels`)
@@ -489,6 +491,7 @@ function neckAndCollar(slight: VnextFigure, hand: VnextHand, counts: Record<stri
   const [skin, cloth] = [inks('body'), inks('trunk')]
   tell('a line about skin over the coat', skin, skin < 20)
   tell('a line about cloth over the coat', cloth, cloth > 150)
+  letGo()
   return failures
 }
 
@@ -496,9 +499,16 @@ export async function run(playback: Anime25DPlaybackDocument, playbackAtlas: str
   const [slight, broad, skirted, trousered, clear, hand] = await Promise.all([figureOf(SLIGHT), figureOf(BROAD), figureOf(SKIRTED), figureOf(TROUSERED), figureOf(SLIGHT, true), handOf()])
   const failures = wrongTurns(slight, broad, hand)
   const counts: Record<string, number> = {}
-  failures.push(...cardAgrees([slight, broad, skirted, trousered], hand, counts))
+  // A context given up is only gone once the page has had a turn, and a browser keeps no more than 16 at a time.
+  const turn = () => new Promise(resolve => setTimeout(resolve, 100))
+  for (const figure of [slight, broad, skirted, trousered]) {
+    failures.push(...cardAgrees(figure, hand, counts))
+    await turn()
+  }
   failures.push(...legsAndWaist(skirted, trousered, hand, counts))
+  await turn()
   failures.push(...neckAndCollar(slight, hand, counts))
+  await turn()
   failures.push(...await paintedHead([slight, broad], hand, playback, playbackAtlas, counts))
   let renderer = ''
   const canvas = document.createElement('canvas')
