@@ -52,6 +52,9 @@ export interface HairChain {
   hanging: number
 }
 
+/** Half a lock's width, as a share of its length, for turning its width with its bend. */
+export const LOCK_HALF_WIDTH_SHARE = 0.15
+
 const MAX_STEP_SECONDS = 1 / 240
 const MAX_ELAPSED_SECONDS = 0.05
 /** A root that jumps this share of the lock's length in one frame was moved, not swung. */
