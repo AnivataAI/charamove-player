@@ -37,6 +37,8 @@ pub mod attach;
 #[doc(hidden)]
 #[path = "motion/blink.rs"]
 pub mod blink;
+#[path = "face/brow_order.rs"]
+mod brow_order;
 #[doc(hidden)]
 #[path = "package/capability.rs"]
 pub mod capability;

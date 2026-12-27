@@ -48,6 +48,7 @@ import { checkAdditions, holdsPieces, placeAddedLayers } from '../edit/editAddit
 import { checkPreviewedChains, placeChains } from '../edit/editChains'
 import { checkMarks, EditMarks } from '../edit/editMarks'
 import { applyEditPreview, checkTints, packageLayerOf } from '../edit/editPreview'
+import { browsOverFace } from '../face/browsOverFace'
 import { Anime25DFaceFrames } from '../face/faceFrames'
 import { SpinnerSticker } from '../face/spinnerSticker'
 import { bindPoseCorrections, isPoseCorrections } from '../head/poseCorrections'
@@ -196,7 +197,7 @@ export class Anime25DStage<Measured = unknown> {
     private readonly driving: Anime25DDriving<Measured>,
     shared: Anime25DStageShared,
   ) {
-    const held = playPieces(readAnime25DPlayback(playback))
+    const held = browsOverFace(playPieces(readAnime25DPlayback(playback)))
     this.holdsPieces = holdsPieces(playback)
     this.current = shared.current
     this.irisRebound = shared.irisRebound
@@ -273,7 +274,7 @@ export class Anime25DStage<Measured = unknown> {
     atlasUrl: string,
     pieces: boolean,
   ): Promise<void> {
-    const held = playPieces(readAnime25DPlayback(playback))
+    const held = browsOverFace(playPieces(readAnime25DPlayback(playback)))
     this.atlasAbort?.abort()
     const atlasAbort = new AbortController()
     const { signal } = atlasAbort

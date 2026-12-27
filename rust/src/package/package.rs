@@ -1659,6 +1659,7 @@ impl Rig {
     pub fn read(manifest: &[u8], atlas_png: &[u8]) -> Result<Rig, RigError> {
         let mut playback = Playback::read(manifest)?;
         crate::pose_key::keep(&mut playback, manifest);
+        crate::brow_order::brows_over_face(&mut playback);
         let (width, height, rgba) = Atlas::straight(atlas_png)?;
         playback.atlas_read_height = Some(height as usize);
         playback.atlas_alpha = Some(AtlasAlpha { width: width as usize, height: height as usize, alpha: std::sync::Arc::new(rgba.iter().skip(3).step_by(4).copied().collect()) });

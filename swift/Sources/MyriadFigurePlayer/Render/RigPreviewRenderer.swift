@@ -13,9 +13,12 @@ import Metal
     private struct Mesh { let vertices: MTLBuffer; let indices: MTLBuffer; let count: Int }
     private let meshes: [Mesh]
     private var mask: MTLTexture?
+    /// The document's layers in the order they are drawn.
+    private let order: [Int]
 
     public init(asset: RigPreviewAsset, device: MTLDevice) throws {
         self.device = device; document = asset.document
+        order = RigBrowOrder.drawn(document.layers.map { ($0.role, $0.group) })
         guard let queue = device.makeCommandQueue() else { throw FigureError.invalid(String(localized: "rigAsset.error.metalQueue", defaultValue: "Metal 命令队列不可用")) }
         self.queue = queue
         let library = try device.makeLibrary(source: Self.shader, options: nil)
@@ -81,7 +84,8 @@ import Metal
             encoder.setVertexBytes(&canvas, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
             var bend = SIMD4<Float>(Float(document.anchors?.bodyPivot.x ?? 0), Float(document.anchors?.bodyPivot.y ?? 0), Float(document.anchors?.bendHeight ?? 0), Float(bodyLean * 0.05))
             encoder.setVertexBytes(&bend, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
-            for (index, layer) in document.layers.enumerated() {
+            for index in order {
+                let layer = document.layers[index]
                 if maskPass {
                     guard layer.isWhite, layer.side != nil, layer.neutralOpacity >= 0.004 || layer.retainedWhite else { continue }
                     encoder.setRenderPipelineState(layer.side == "L" ? maskLeft : maskRight)

@@ -442,6 +442,10 @@ before it. On a standing figure the player may swap the order of the two legs fr
 package may move layers to another place as the head turns (§5.15.1); the array is their order with the head at rest. A
 layer's `z` (§5.3) does not reorder drawing.
 
+One order is not drawn as written: a head layer of role `eyebrow` before the head's first `face` layer would lie behind
+the skin and never be seen. The player draws such layers just after that `face`, in their own order. A writer still puts
+the brows after the face: earlier players draw the array as it is.
+
 ### 5.3 `layers`
 
 An array of 1 to 128 layers. The maximum is the rig contract's `limits.maxParts` (`MAX_RIG_PARTS`, 128 in

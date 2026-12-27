@@ -33,6 +33,13 @@ function at(p: Json, name: string): Json {
 }
 function without(p: Json, keep: (layer: Json) => boolean): void { p.layers = p.layers.filter(keep) }
 const numbered = (p: Json): void => p.layers.forEach((layer: Json, z: number) => { layer.z = z })
+/** The layers `names` ordered just under the face. */
+function underFace(p: Json, ...names: string[]): void {
+  const moved = names.map(name => at(p, name))
+  without(p, layer => !moved.includes(layer))
+  p.layers.splice(p.layers.indexOf(at(p, 'face')), 0, ...moved)
+  numbered(p)
+}
 
 const REPO = fileURLToPath(new URL('..', import.meta.url))
 const FIGURE = join(REPO, 'src/fixtures/test-figure')
@@ -257,6 +264,10 @@ export const VARIANTS: Record<string, (p: Json) => void> = {
   'no-right-eye': (p) => { delete p.anchors.eyeR },
   'no-eyes': (p) => { delete p.anchors.eyeL; delete p.anchors.eyeR },
   'brows-of-no-side': (p) => { at(p, 'eyebrow-L').side = null; at(p, 'eyebrow-R').side = null },
+  // An import may order a brow under the face, one or both: drawn over it all the same (§5.2).
+  'brow-under-face': p => underFace(p, 'eyebrow-R'),
+  'brows-under-face': p => underFace(p, 'eyebrow-L', 'eyebrow-R'),
+  'brow-under-face-no-z': (p) => { underFace(p, 'eyebrow-R'); for (const layer of p.layers) delete layer.z },
   'legs-of-no-side': (p) => { for (const name of ['legwear-L', 'legwear-R', 'footwear-L', 'footwear-R']) at(p, name).side = null },
   // Places no import measures.
   'neck-above-her': (p) => { p.anchors.neckTop = -60; p.anchors.neckBottom = -20 },
