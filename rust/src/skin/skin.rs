@@ -5,8 +5,8 @@
 //! - Without a neck turn key, her neck goes on up behind her face as a neck: its sides, read where
 //!   it shows whole below her chin, carried straight up, and the rest of what her face hides cleared.
 //! - Without turn keys, her back hair behind her head is the inside of her hair in its own shadow:
-//!   what her face, ears and neck cover takes one dark tone read from what shows, blending into the
-//!   drawn hair at its edge.
+//!   what her face, ears and neck cover takes the dark tone of what shows at its height, blending
+//!   into the drawn hair at its edge.
 //! - Either way, what her front hair and headwear cover of her face takes a colour plane fitted on
 //!   the skin that shows near it (its darkest tenth left out), feathered at the edge where that is
 //!   lighter (the hair's shadow there goes at once).
@@ -205,6 +205,13 @@ fn fit_line(points: impl Iterator<Item = (f64, f64)>) -> impl Fn(f64) -> f64 {
     move |t| intercept + slope * t
 }
 
+/// The back hair's shadow is read by height, in this many bands down the hair, each from the hair
+/// that shows within `REACH` bands of it, or further where that is less than `ENOUGH` of all that
+/// shows, or 200 pixels (hiddenHair.ts).
+const BANDS: usize = 48;
+const REACH: usize = 3;
+const ENOUGH: f64 = 0.02;
+
 /// `shadeBackHair`: none when nothing of the back hair is covered or too little of it shows.
 fn shade_back_hair(hair: Bounds, image: &Art, head: &[(Bounds, Art)]) -> Option<Art> {
     let (width, height, pixels) = (image.width, image.height, &image.pixels);
@@ -214,32 +221,86 @@ fn shade_back_hair(hair: Bounds, image: &Art, head: &[(Bounds, Art)]) -> Option<
     let pixel_x = hair[2] / width as f64;
     let count = width * height;
     let covered = covered(hair, width, height, head, 230);
-    let (mut shows, mut hidden) = (Vec::new(), 0);
+    // By band and lightness: how many pixels show, and the sums of their channels.
+    let mut tones = vec![[[0.0f64; 4]; 256]; BANDS];
+    let (mut shows, mut hidden) = ([0.0f64; BANDS], 0);
     for p in (0..count).filter(|p| pixels[p * 4 + 3] >= 250) {
         if covered[p] != 0 {
             hidden += 1;
-        } else {
-            shows.push(p);
+            continue;
         }
+        let band = p / width * BANDS / height;
+        let tone = &mut tones[band][light(pixels, p).floor() as usize];
+        tone[0] += 1.0;
+        for c in 0..3 {
+            tone[c + 1] += pixels[p * 4 + c] as f64;
+        }
+        shows[band] += 1.0;
     }
-    if hidden == 0 || shows.len() < 200 {
+    let all: f64 = shows.iter().sum();
+    if hidden == 0 || all < 200.0 {
         return None;
     }
-    // A stable sort, as `Array.prototype.sort` is: equal tones keep pixel order.
-    let mut order = shows.clone();
-    order.sort_by(|a, b| light(pixels, *a).total_cmp(&light(pixels, *b)));
-    let shadow = &order[(order.len() as f64 * 0.05).floor() as usize..(order.len() as f64 * 0.15).ceil() as usize];
-    let inner: Vec<f64> = (0..3).map(|c| shadow.iter().map(|p| pixels[p * 4 + c] as f64).sum::<f64>() / shadow.len() as f64).collect();
+    let read: Vec<[f64; 3]> = (0..BANDS).map(|band| shadow_near(&tones, &shows, band, (all * ENOUGH).max(200.0))).collect();
+    // Each band's tone with its neighbours', so that no step shows where one reaches further than the next.
+    let shadows: Vec<[f64; 3]> = (0..BANDS)
+        .map(|band| {
+            let (above, under) = (read[band.saturating_sub(1)], read[(band + 1).min(BANDS - 1)]);
+            std::array::from_fn(|c| (above[c] + read[band][c] * 2.0 + under[c]) / 4.0)
+        })
+        .collect();
     let distance = inside_distance(&covered, width, height);
     let feather = (8.0 / pixel_x).max(1.0);
     let mut out = pixels.clone();
-    for p in (0..count).filter(|p| covered[*p] != 0 && pixels[p * 4 + 3] != 0) {
-        let weight = (distance[p] as f64 / feather).min(1.0);
-        for (c, tone) in inner.iter().enumerate() {
-            out[p * 4 + c] = byte(pixels[p * 4 + c] as f64 * (1.0 - weight) + tone * weight);
+    for y in 0..height {
+        // Between the middles of two bands, between their tones.
+        let at = (((y as f64 + 0.5) * BANDS as f64) / height as f64 - 0.5).clamp(0.0, (BANDS - 1) as f64);
+        let above = (at.floor() as usize).min(BANDS - 2);
+        let inner: [f64; 3] = std::array::from_fn(|c| shadows[above][c] + (shadows[above + 1][c] - shadows[above][c]) * (at - above as f64));
+        for p in (y * width..(y + 1) * width).filter(|p| covered[*p] != 0 && pixels[p * 4 + 3] != 0) {
+            let weight = (distance[p] as f64 / feather).min(1.0);
+            for (c, tone) in inner.iter().enumerate() {
+                out[p * 4 + c] = byte(pixels[p * 4 + c] as f64 * (1.0 - weight) + tone * weight);
+            }
         }
     }
     Some(Art { width, height, pixels: out })
+}
+
+/// `shadowNear`: the mean colour of the hair's shadow near a band, of the hair that shows within
+/// reach of it, the darkest but for the very darkest.
+fn shadow_near(tones: &[[[f64; 4]; 256]], shows: &[f64; BANDS], band: usize, enough: f64) -> [f64; 3] {
+    let (mut from, mut to, mut count) = (band, band, 0.0);
+    for reach in REACH..BANDS * 2 {
+        (from, to) = (band.saturating_sub(reach), (band + reach).min(BANDS - 1));
+        count = shows[from..=to].iter().sum();
+        if count >= enough {
+            break;
+        }
+    }
+    let (mut sums, mut below, mut taken) = ([0.0; 3], 0.0f64, 0.0);
+    for tone in 0..256 {
+        let mut here = [0.0; 4];
+        for near in &tones[from..=to] {
+            for (sum, value) in here.iter_mut().zip(near[tone]) {
+                *sum += value;
+            }
+        }
+        if here[0] == 0.0 {
+            continue;
+        }
+        // The share of these pixels that lies in the shadow's part of the order.
+        let part = (below + here[0]).min(count * 0.15) - below.max(count * 0.05);
+        below += here[0];
+        if part <= 0.0 {
+            continue;
+        }
+        for (c, sum) in sums.iter_mut().enumerate() {
+            *sum += here[c + 1] / here[0] * part;
+        }
+        taken += part;
+    }
+    sums.map(|sum| sum / taken)
 }
 
 /// `fillSkin`: none when nothing of the face is covered or too little skin shows near it.
@@ -545,6 +606,21 @@ mod tests {
         // At the edge, mostly as drawn; what shows, untouched.
         assert!(at(&shaded, 10, 20)[0] > 105);
         assert_eq!(at(&shaded, 35, 5), at(&hair, 35, 5));
+    }
+
+    #[test]
+    fn her_back_hair_takes_the_shadow_the_reference_gives_it() {
+        let all: serde_json::Value = serde_json::from_str(include_str!("../../fixtures/figure-oracle.json")).unwrap();
+        let art = |v: &serde_json::Value| Art { width: v["width"].as_u64().unwrap() as usize, height: v["height"].as_u64().unwrap() as usize, pixels: crate::tests_support::base64(v["pixels"].as_str().unwrap()) };
+        let bounds = |v: &serde_json::Value| ["x", "y", "w", "h"].map(|k| v[k].as_f64().unwrap());
+        let cases = all["backHair"].as_array().unwrap();
+        assert_eq!(cases.len(), 5);
+        for (n, c) in cases.iter().enumerate() {
+            let head: Vec<(Bounds, Art)> = c["head"].as_array().unwrap().iter().map(|v| (bounds(&v["layer"]), art(v))).collect();
+            let got = shade_back_hair(bounds(&c["hair"]), &art(&c["image"]), &head);
+            let want = c["out"].as_str().map(crate::tests_support::base64);
+            assert_eq!(got.map(|a| a.pixels), want, "case {n}");
+        }
     }
 
     #[test]

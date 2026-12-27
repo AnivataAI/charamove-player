@@ -15,6 +15,7 @@ import { Anime25DFaceFrames, browOverHair } from './face/faceFrames'
 import { makeFigureLightAtlas } from './light/lightAtlas'
 import { Anime25DAccessoryGlints, glintEnvelope, glintStarPixels } from './clothes/accessoryGlint'
 import { findAccessoryGlintSpots, placeInMesh } from './clothes/accessoryGlintSpots'
+import { shadeHiddenBackHair } from './skin/hiddenHair'
 import { clearHiddenTemples } from './skin/hiddenSkin'
 import { isPieceId, layerMount } from './clothes/layerMount'
 
@@ -349,6 +350,44 @@ for (const [name, colour] of [['skirt', [180, 40, 60]], ['seat', skin]] as const
     }
   }
   out.temples = cases
+}
+{
+  // shadeHiddenBackHair: hair of one colour, dyed dark above and light below, short of the neck it is behind, showing
+  // only at its top, and showing too little to read.
+  let seed = 11
+  const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648)
+  const picture = (width: number, height: number, tone: (v: number) => number[], alpha: (u: number, v: number) => number) => {
+    const pixels = new Uint8ClampedArray(width * height * 4)
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const [p, shade] = [(y * width + x) * 4, Math.floor(random() * 60)]
+      tone((y + 0.5) / height).forEach((value, c) => { pixels[p + c] = value - shade })
+      pixels[p + 3] = alpha((x + 0.5) / width, (y + 0.5) / height)
+    }
+    return { width, height, pixels }
+  }
+  const one = () => [220, 170, 190]
+  const dyed = (v: number) => [60 + 190 * v, 70 + 110 * v, 190 + 20 * v]
+  const whole = () => 255
+  const cases: unknown[] = []
+  for (const [width, height, tone, alpha, across] of [
+    [60, 80, one, whole, 0.6], [60, 80, dyed, whole, 0.6], [37, 101, dyed, (u: number, v: number) => (v < 0.7 ? 255 : 0), 0.7],
+    [50, 70, dyed, (u: number, v: number) => (v < 0.2 || (u > 0.2 && u < 0.8) ? 255 : 120), 0.7], [30, 30, one, whole, 0.95],
+  ] as const) {
+    const hair = { x: 20, y: 30, w: 120, h: 180 }
+    const image = picture(width, height, tone, alpha)
+    const head = [
+      { layer: { x: 80 - 60 * across, y: across > 0.9 ? 30 : 70, w: 120 * across, h: across > 0.9 ? 170 : 80 }, image: picture(23, 19, one, (u, v) => ((u - 0.5) ** 2 + (v - 0.4) ** 2 < 0.36 ? 255 : 90)) },
+      { layer: { x: 65, y: 140, w: 30, h: 70 }, image: picture(9, 13, one, whole) },
+    ]
+    const got = shadeHiddenBackHair(hair, image, head)
+    cases.push({
+      hair,
+      image: { width, height, pixels: Buffer.from(image.pixels).toString('base64') },
+      head: head.map(({ layer, image }) => ({ layer, width: image.width, height: image.height, pixels: Buffer.from(image.pixels).toString('base64') })),
+      out: got ? Buffer.from(got.pixels).toString('base64') : null,
+    })
+  }
+  out.backHair = cases
 }
 
 // What a piece is worn on (layerMount.ts): which values it reads on which layers, and which layers each holds.

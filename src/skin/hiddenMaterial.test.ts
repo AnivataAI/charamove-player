@@ -77,6 +77,21 @@ test('behind the head the back hair is the hair in its own shadow', () => {
   assert.deepEqual(at(out, 15, 10), [240, 170, 200, 255])
 })
 
+test('hair dyed dark above and light below is light behind the neck, with no step down it', () => {
+  const box = { x: 0, y: 0, w: 100, h: 200 }
+  const dyed = (y: number, shade: number): [number, number, number, number] => [60 + y - shade, 70 + y * 0.5 - shade, 200 - shade, 255]
+  // It shows on both sides, and not at all beside the head from y 90 to 110.
+  const hair = image(100, 200, (x, y) => (y >= 90 && y < 110 && (x < 30 || x >= 70) ? [0, 0, 0, 0] : dyed(y, x % 10 < 2 ? 30 : 0)))
+  const head = image(100, 200, (x, y) => [0, 0, 0, x >= 30 && x < 70 && y >= 40 ? 255 : 0])
+  const out = shadeHiddenBackHair(box, hair, [{ layer: box, image: head }])!
+  for (const y of [60, 100, 150, 185]) {
+    const [r, g, b] = at(out, 50, y)
+    const [wr, wg, wb] = dyed(y, 30)
+    assert.ok(Math.abs(r - wr) < 16 && Math.abs(g - wg) < 16 && Math.abs(b - wb) < 16, `at ${y}: ${[r, g, b]}, not ${[wr, wg, wb]}`)
+  }
+  for (let y = 50; y < 199; y++) assert.ok(Math.abs(at(out, 50, y + 1)[0] - at(out, 50, y)[0]) <= 3, `a step at ${y}`)
+})
+
 test('behind the neck the top is the cloth it shows around the neck, strokes and holes gone', () => {
   const box = { x: 0, y: 0, w: 100, h: 100 }
   // A white collar; behind the neck (x 40..60, y 0..60) skin with dark strokes and a hole.
