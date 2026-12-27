@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { BROAD, madeFigure, madeHand, SLIGHT } from './figure.test-support'
 import { isOfHead } from './format'
-import { headLayers, headRegion, layersBehind, readVnextHeadManifest, VNEXT_HEAD_FORMAT, VNEXT_HEAD_VERSION } from './head'
+import { headLayers, headRegion, layersBehind, readVnextHeadManifest, stagedLayers, VNEXT_HEAD_FORMAT, VNEXT_HEAD_VERSION } from './head'
 import { readHandMesh, readSurfaces } from './load'
 import { FigureMotion } from './motion'
 import { headPlace, headTurnOn } from './neck'
@@ -48,6 +48,16 @@ test('only what lies under the whole body hangs behind the figure', () => {
   assert.deepEqual(layersBehind({ layers: headLayers(p) }), [])
   const region = headRegion(p, { scale: 2, x: 10, y: 20 })
   for (const l of headLayers(p)) assert.ok(l.x * 2 + 10 >= region.x && (l.x + l.w) * 2 + 10 <= region.x + region.w && l.y * 2 + 20 >= region.y && (l.y + l.h) * 2 + 20 <= region.y + region.h)
+})
+
+test('the other player is given the neck with the head, and no other layer of the body', () => {
+  const p = playback()
+  const [first] = p.layers
+  const layers = [...p.layers, ...(['neck', 'collar-front', 'collar-back', 'topwear'] as const).map(role => ({ ...first!, name: `a ${role}`, role, group: 'body' as const }))]
+  const given = stagedLayers({ layers }).filter(layer => layer.group !== 'head')
+  assert.ok(given.some(layer => layer.name === 'a neck'))
+  assert.ok(given.every(layer => layer.role === 'neck'))
+  assert.equal(stagedLayers({ layers }).length - given.length, headLayers({ layers }).length)
 })
 
 for (const [name, build] of [['slight', SLIGHT], ['broad', BROAD]] as const) {

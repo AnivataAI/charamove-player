@@ -73,6 +73,14 @@ export function headLayers(playback: Pick<Anime25DPlayback, 'layers'>): Anime25D
   return playback.layers.filter(layer => layer.group === 'head')
 }
 
+/**
+ * What the other player's stage is given: the head, and the neck, which is never drawn but by which that player
+ * shades the hair behind it. A collar is left out, since with one it would turn part of a nod into a lean of its body.
+ */
+export function stagedLayers(playback: Pick<Anime25DPlayback, 'layers'>): Anime25DPlaybackLayer[] {
+  return playback.layers.filter(layer => layer.group === 'head' || layer.role === 'neck')
+}
+
 /** Of a package's head, the layers that lie under all of its body. */
 export function layersBehind(playback: Pick<Anime25DPlayback, 'layers'>): string[] {
   const body = playback.layers.findIndex(layer => layer.group !== 'head' && (layer.role === 'neck' || layer.role === 'topwear'))
@@ -126,10 +134,11 @@ class StagePainter implements HeadPainter {
   private readonly fullTurn: number
 
   constructor(private readonly manifest: VnextHeadManifest, private readonly playback: Anime25DPlayback, private readonly atlas: string, private readonly again: () => void) {
-    const names = playback.layers.map(layer => layer.name)
+    const names = headLayers(playback).map(layer => layer.name)
+    const never = playback.layers.filter(layer => layer.group !== 'head').map(layer => layer.name)
     const behind = new Set(manifest.back)
-    this.hidden = { front: names.filter(name => behind.has(name)) }
-    if (behind.size > 0) Object.assign(this.hidden, { back: names.filter(name => !behind.has(name)), whole: [] })
+    this.hidden = { front: [...never, ...names.filter(name => behind.has(name))] }
+    if (behind.size > 0) Object.assign(this.hidden, { back: [...never, ...names.filter(name => !behind.has(name))], whole: never })
     const { neckPivot } = playback.anchors
     this.pivot = [neckPivot.x * manifest.place.scale + manifest.place.x, neckPivot.y * manifest.place.scale + manifest.place.y]
     this.fullTurn = headTurnRadians(Boolean(playback.turnKeyforms))
@@ -265,7 +274,7 @@ function bounded(face: Partial<VnextFace>): Partial<VnextFace> {
 /** A head from its manifest, the package it names, and where that package's atlas is. */
 export function makeVnextHead(manifest: VnextHeadManifest, document: Anime25DPlaybackDocument, atlas: string): VnextHead {
   const whole = readAnime25DPlayback(document)
-  const playback = { ...whole, layers: headLayers(whole) }
+  const playback = { ...whole, layers: stagedLayers(whole) }
   if (!playback.layers.some(layer => layer.role === 'face')) throw new VnextPackageError('playback', 'This head package has no face')
   return {
     async open(again) {

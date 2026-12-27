@@ -181,6 +181,8 @@ drawn as ever, and a page that does not import `src/vnext/head.ts` does not carr
 - **Turning.** The pose alone turns the head: `head`, and on top of it the trunk's yaw and lean. The head's own reach is
   that of its package, about 30° either way with turn keys and 11° without, 11° up and down, and 24° to the side; past
   that it stays there while the body goes on. The point it turns about is held on the neck.
+- **A collar** in the other package does not hold the head back: that player gives part of a deep nod to its own body
+  there, and here the pose alone moves the body.
 - **The face.** `setFace()` takes the values of [driver.json](driver.json) but for those that move the head and the body.
   They ease as in the other player, which also blinks (`autoBlink`) and swings the hair (`physics`, `hairWind`).
   `drawPose(pose, seconds, { face })` writes them for one frame; the jaw and the hair still have that player's own give,
@@ -221,5 +223,6 @@ side. 800 × 960 pixels, two samples a pixel each way, every value of the pose c
 | jacket and skirt | 4.1 MB | 2.8 MB | 13 ms | 18 ms | 26 ms |
 | bandages, long loose ends | 10.5 MB | 6.3 MB | 22 ms | 32 ms | 42 ms |
 
+A painted head adds about 5 ms to a whole frame, 1 of them the processor's, and its own package's playback and atlas.
 The hand adds 1.1 MB once. Most of a frame is the vertices, which the processor works out; an arm that holds still is
 not worked out again. Most of a WebP package is geometry, which a server's brotli takes to under a third.
