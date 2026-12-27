@@ -53,13 +53,23 @@ export function rotation(o: Readonly<Vec3>, k: Readonly<Vec3>, angle: number): A
   const c = Math.cos(angle)
   const s = Math.sin(angle)
   const u = 1 - c
-  const [x, y, z] = k
-  const m = Float64Array.of(
-    c + x * x * u, x * y * u - z * s, x * z * u + y * s, 0,
-    y * x * u + z * s, c + y * y * u, y * z * u - x * s, 0,
-    z * x * u - y * s, z * y * u + x * s, c + z * z * u, 0,
-  )
-  for (let r = 0; r < 3; r++) m[r * 4 + 3] = o[r]! - (m[r * 4]! * o[0] + m[r * 4 + 1]! * o[1] + m[r * 4 + 2]! * o[2])
+  const x = k[0]
+  const y = k[1]
+  const z = k[2]
+  // Hundreds of these are made a frame: set one by one, which is quicker than Float64Array.of().
+  const m = new Float64Array(12)
+  m[0] = c + x * x * u
+  m[1] = x * y * u - z * s
+  m[2] = x * z * u + y * s
+  m[3] = o[0] - (m[0] * o[0] + m[1] * o[1] + m[2] * o[2])
+  m[4] = y * x * u + z * s
+  m[5] = c + y * y * u
+  m[6] = y * z * u - x * s
+  m[7] = o[1] - (m[4] * o[0] + m[5] * o[1] + m[6] * o[2])
+  m[8] = z * x * u - y * s
+  m[9] = z * y * u + x * s
+  m[10] = c + z * z * u
+  m[11] = o[2] - (m[8] * o[0] + m[9] * o[1] + m[10] * o[2])
   return m
 }
 

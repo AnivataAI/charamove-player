@@ -57,6 +57,9 @@ export function resolveArm(manifest: VnextManifest, side: VnextSide, pose: Reado
   }
 }
 
+/** An arm's turn at one height: before the elbow's bend, how far its point stands out, and the bend and after; and how far along each is there. */
+interface BoneTurn { before: Affine, bulge: number, after: Affine, twisted: number, wrist: number, bent: number }
+
 /** Numbers to a height in an ArmBones' table: the turn before the bend, the elbow's bulge, the turn of the bend and after. */
 const ROW = 25
 /** Heights between a table's rows; between two it is read on the line. */
@@ -78,6 +81,9 @@ export class ArmBones {
   /** The table read at one height: a whole ring lies at the same. */
   private readonly here = new Float64Array(ROW)
   private hereAt = Number.NaN
+  /** Each row's run of rows that are all turned the same, but for the bulge, or −1 where the next is turned otherwise; and the run `here` is of. */
+  private runs = new Int32Array(0)
+  private hereRun = -1
 
   constructor(private readonly pose: ResolvedArm, private readonly what: 'worn' | 'hand') {
     const [x, y, z] = pose.forearm
@@ -96,18 +102,24 @@ export class ArmBones {
     this.last = inOrder(rotation(ELBOW, X, x * DEG), rotation(ELBOW, Y, y * DEG), rotation(ELBOW, Z, z * DEG), place)
   }
 
-  /** The bones' turn at one height of the arm. */
-  private at(y: number): { before: Affine, bulge: number, after: Affine } {
-    let before = rotation(ORIGIN, FOREARM_AXIS, (this.what === 'worn' ? this.pose.wornTwist : this.pose.twist) * DEG * smoothstep(-420, -30, y))
-    if (this.what === 'hand') {
-      const bent = smoothstep(-30, 26, y)
-      before = inOrder(rotation(ORIGIN, X, this.pose.wrist[0] * DEG * bent), rotation(ORIGIN, Z, this.pose.wrist[1] * DEG * bent), before)
+  /** The bones' turn at one height of the arm; `near` is that at another, whose parts are taken where they are the same. */
+  private at(y: number, near?: BoneTurn): BoneTurn {
+    const twisted = smoothstep(-420, -30, y)
+    const wrist = this.what === 'hand' ? smoothstep(-30, 26, y) : 0
+    const bent = 1 - smoothstep(ELBOW[1] - BEND_REACH, ELBOW[1] + BEND_REACH, y)
+    let before = near?.before
+    if (!before || near!.twisted !== twisted || near!.wrist !== wrist) {
+      before = rotation(ORIGIN, FOREARM_AXIS, (this.what === 'worn' ? this.pose.wornTwist : this.pose.twist) * DEG * twisted)
+      if (this.what === 'hand') before = inOrder(rotation(ORIGIN, X, this.pose.wrist[0] * DEG * wrist), rotation(ORIGIN, Z, this.pose.wrist[1] * DEG * wrist), before)
     }
     return {
+      twisted,
+      wrist,
+      bent,
       before,
       // The elbow's point stands out as it bends.
       bulge: Math.exp(-(((y - ELBOW[1]) / 27) ** 2)) * 27 * Math.sin(this.angle / 2),
-      after: compose(this.last, rotation(ELBOW, this.axis, this.angle * (1 - smoothstep(ELBOW[1] - BEND_REACH, ELBOW[1] + BEND_REACH, y)))),
+      after: near?.bent === bent ? near.after : compose(this.last, rotation(ELBOW, this.axis, this.angle * bent)),
     }
   }
 
@@ -134,11 +146,16 @@ export class ArmBones {
     this.from = Math.floor(low)
     this.rows = Math.ceil((high - this.from) / ROW_STEP) + 2
     this.table = new Float64Array(this.rows * ROW)
-    for (let r = 0; r < this.rows; r++) {
-      const { before, bulge, after } = this.at(this.from + r * ROW_STEP)
-      this.table.set(before, r * ROW)
-      this.table[r * ROW + 12] = bulge
-      this.table.set(after, r * ROW + 13)
+    this.runs = new Int32Array(this.rows).fill(-1)
+    let turn: BoneTurn | undefined
+    for (let r = 0, run = 0; r < this.rows; r++) {
+      const last = turn
+      turn = this.at(this.from + r * ROW_STEP, last)
+      if (last && turn.before === last.before && turn.after === last.after) this.runs[r - 1] = run
+      else run++
+      this.table.set(turn.before, r * ROW)
+      this.table[r * ROW + 12] = turn.bulge
+      this.table.set(turn.after, r * ROW + 13)
     }
     return this
   }
@@ -149,6 +166,12 @@ export class ArmBones {
     const at = Math.min(this.rows - 1 - 1e-6, Math.max(0, (y - this.from) / ROW_STEP))
     const row = Math.floor(at)
     const a = row * ROW
+    const run = this.runs[row]!
+    if (run >= 0 && run === this.hereRun) {
+      here[12] = table[a + 12]! + (table[a + ROW + 12]! - table[a + 12]!) * (at - row)
+      return
+    }
+    this.hereRun = run
     for (let i = 0; i < ROW; i++) here[i] = table[a + i]! + (table[a + ROW + i]! - table[a + i]!) * (at - row)
   }
 

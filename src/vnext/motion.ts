@@ -32,7 +32,10 @@ const NECK_LEAN = 0.35
 /** How the arm was drawn, for telling how its light has changed: hanging, the fingers easy. */
 const DRAWN_FINGERS = [[16, 24, 12, -1], [22, 28, 14, -5], [27, 32, 16, -11], [31, 32, 16, -20], [12, 10, 14, 22, 0, 0]]
 
-/** A surface as posed. The arrays are the same ones each frame. */
+/**
+ * A surface as posed. The arrays are the same ones each frame. Under a painted head those of the figure's own head and
+ * back hair, which are not drawn then, stay as they were last without one.
+ */
 export interface PosedSurface {
   readonly surface: VnextSurface
   /** Three to a vertex, in figure space: y up, z toward the viewer. */
@@ -74,6 +77,7 @@ export class FigureMotion {
   /** What carries the trunk and the head, as in the pose last placed. */
   readonly trunk: TrunkMotion
   private readonly rig: HandRig
+  private underHead = false
   private readonly bent: Float32Array
   private readonly normal: Float32Array
   private readonly placement: [Affine, Affine]
@@ -185,8 +189,17 @@ export class FigureMotion {
     this.shade()
   }
 
-  /** Has the neck go on up behind the jaw, from the next pose on, or end where the figure's own head hides it. */
+  /** A figure under a painted head does not show its own. */
+  private hidden({ part }: Moving): boolean {
+    return this.underHead && (part.role === 'head' || part.role === 'backHair')
+  }
+
+  /**
+   * From the next pose on, whether there is a painted head on the neck: it goes on up behind the jaw then, and the
+   * figure's own head, which hides its end without one, is left where it is with the hair behind it.
+   */
   raiseNeck(on: boolean): void {
+    this.underHead = on
     const { chin } = this.manifest.landmarks
     for (const m of this.moving) {
       if (m.part.role !== 'body') continue
@@ -228,7 +241,7 @@ export class FigureMotion {
   private shade(): void {
     for (const m of this.moving) {
       // A strand turns every way as it swings: it keeps the light it was drawn in.
-      if (m.strand) continue
+      if (m.strand || this.hidden(m)) continue
       normals(m.points, m.triangles, this.normal)
       facingLight(this.normal, m.facing, m.light)
     }
@@ -246,6 +259,7 @@ export class FigureMotion {
     let strands = 0
     let charms = 0
     for (const m of this.moving) {
+      if (this.hidden(m)) continue
       const { part, points } = m
       const { positions } = m.surface
       switch (part.role) {
@@ -254,11 +268,13 @@ export class FigureMotion {
         case 'body':
         case 'backHair':
           points.set(m.raised ?? positions)
-          for (let o = 0; o < points.length; o += 3) {
-            const share = part.role === 'head' ? 1 : m.headShare ? m.headShare[o / 3]! : 0
-            if (share > 0) trunk.turnHead(points, o, share)
-            trunk.carry(points, o)
+          if (part.role !== 'trunk') {
+            for (let v = 0; v < points.length / 3; v++) {
+              const share = m.headShare ? m.headShare[v]! : 1
+              if (share > 0) trunk.turnHead(points, v * 3, share)
+            }
           }
+          trunk.carryAll(points)
           break
         case 'charm':
           this.swing(m, steps, loose?.charms[charms++], carryCharm)
@@ -285,7 +301,7 @@ export class FigureMotion {
             m.posedOn = arm
           }
           points.set(onArm)
-          for (let o = 0; o < points.length; o += 3) carryArm(points, o, this.placement[part.side!])
+          carryArm(points, this.placement[part.side!])
         }
       }
     }
@@ -332,7 +348,7 @@ export class FigureMotion {
     else charm.advance(at[0]!, at[2]!, steps)
     const hung = inOrder(rotation(pin, [0, 0, 1], charm.across), rotation(pin, [1, 0, 0], -Math.min(0.5, Math.max(0, charm.out))))
     m.points.set(m.surface.positions)
-    for (let o = 0; o < m.points.length; o += 3) carry(m.points, o, hung)
+    carry(m.points, hung)
   }
 
   /** What takes a strand's points, as drawn, to where it is held now. */
@@ -350,7 +366,7 @@ export class FigureMotion {
     const side = part.side!
     const held = this.heldOnArm(side, line[0]!)
     const at = Float64Array.from(arms[side].worn.point(...held.onArm))
-    carryArm(at, 0, this.placement[side])
+    carryArm(at, this.placement[side])
     const turn = rotation([0, 0, 0], [0, 1, 0], pose.yaw * DEG)
     const [x0, y0, z0] = held.drawn
     return (out, o) => {

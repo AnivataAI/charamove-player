@@ -2,6 +2,7 @@ import type { Build } from './figure.test-support'
 import type { VnextPose } from './pose'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { ArmBones, resolveArm } from './arm'
 import { BROAD, madeFigure, madeHand, SLIGHT } from './figure.test-support'
 import { readHandMesh, readSurfaces } from './load'
 import { FigureMotion } from './motion'
@@ -206,9 +207,74 @@ test('a tall drawing is carried by the trunk down to its foot', () => {
   trunk.setPose(pose)
   for (let o = 0; o < before.length; o += 3) {
     const at = before.slice(o, o + 3)
-    trunk.carrierAt(trunk.level(-at[1]!))(at, 0)
+    trunk.carrierAt(trunk.level(-at[1]!))(at)
     assert.ok(Math.hypot(at[0]! - points('cloth')[o]!, at[2]! - points('cloth')[o + 2]!) < 0.05, `at ${-before[o + 1]!}`)
   }
+})
+
+test('a whole mesh is carried as each of its points is, at every height and past both ends', () => {
+  const { manifest } = made(BROAD)
+  const trunk = new TrunkMotion(manifest)
+  const points = Float32Array.from({ length: 3 * 4000 }, (_, i) => i % 3 === 1 ? 700 - i / 3 * 0.77 : Math.sin(i * 1.7) * 160 + (i % 3 === 0 ? trunk.middle : 0))
+  for (const patch of [{ yaw: 25, side: 6, forward: -8, breath: 0.6 }, { yaw: -25, breath: 0 }]) {
+    trunk.setPose(patchPose(standingPose(), patch))
+    const [one, all] = [points.slice(), points.slice()]
+    for (let o = 0; o < one.length; o += 3) trunk.carry(one, o)
+    trunk.carryAll(all)
+    assert.ok(furthest(one, points) > 20)
+    assert.equal(furthest(one, all), 0)
+    // And as at each point's own level, which is worked out without the table the two share.
+    for (let o = 0; o < points.length; o += 3) {
+      if (points[o + 1]! > 60 || points[o + 1]! < -manifest.drawing.height) continue
+      const at = points.slice(o, o + 3)
+      trunk.carrierAt(trunk.level(-at[1]!))(at)
+      assert.ok(furthest(at, all.subarray(o, o + 3)) < 0.1, `at ${-points[o + 1]!}: ${furthest(at, all.subarray(o, o + 3))}`)
+    }
+  }
+})
+
+test('an arm\'s bones turn a mesh as they turn a point, whatever order its heights come in', () => {
+  const { manifest } = made(BROAD)
+  const pose = resolveArm(manifest, 0, { elbow: [0.7, -0.6, 0.4], forearm: [110, 12, -50], twist: 130, wrist: [28, -18], fingers: VNEXT_HAND_SHAPES.open })
+  const [low, high] = [-930, 200]
+  const count = 1200
+  const orders = {
+    rising: (i: number) => i / count,
+    falling: (i: number) => 1 - i / count,
+    jumping: (i: number) => i * 0.618 % 1,
+  }
+  for (const what of ['worn', 'hand'] as const) {
+    const bones = new ArmBones(pose, what).prepare(low, high)
+    for (const [order, share] of Object.entries(orders)) {
+      const out = Float32Array.from({ length: count * 3 }, (_, i) => i % 3 === 1 ? low + (high - low) * share((i - 1) / 3) : Math.sin(i) * 45)
+      const at = out.slice()
+      for (let o = 0; o < out.length; o += 3) {
+        bones.apply(out, o, at[o + 1]!)
+        const off = furthest(out.subarray(o, o + 3), bones.point(at[o]!, at[o + 1]!, at[o + 2]!))
+        assert.ok(off < 0.25, `${what}, ${order}, at ${at[o + 1]!}: ${off}`)
+      }
+    }
+  }
+})
+
+test('its own head is left alone under a painted one, and is where it belongs once that is off', () => {
+  const [under, own] = [made(SLIGHT), made(SLIGHT)]
+  const [before, after] = [patchPose(standingPose(), { yaw: -10 }), patchPose(standingPose(), { yaw: 20, head: { yaw: 15 } })]
+  under.motion.update(before, 0)
+  const [still, coat] = [under.points('head').slice(), under.points('coat').slice()]
+  under.motion.raiseNeck(true)
+  under.motion.update(after, 0)
+  assert.equal(furthest(under.points('head'), still), 0)
+  assert.ok(furthest(under.points('coat'), coat) > 5)
+  under.motion.raiseNeck(false)
+  for (const { motion } of [under, own]) {
+    motion.settle()
+    motion.update(after, 0)
+  }
+  under.motion.surfaces.forEach((s, i) => {
+    assert.equal(furthest(s.points, own.motion.surfaces[i]!.points), 0, s.surface.part.name)
+    assert.equal(furthest(s.light, own.motion.surfaces[i]!.light), 0, s.surface.part.name)
+  })
 })
 
 test('a frame of six steps is six frames of one, on a pose that holds', () => {

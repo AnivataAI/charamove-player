@@ -47,9 +47,12 @@ export function facingLight(normal: Float32Array, facing: number, out: Float32Ar
 /** Moves every vertex out along its normal. */
 export function inflate(points: Float32Array, normal: Float32Array, by: number): void {
   for (let i = 0; i < points.length; i += 3) {
-    const l = Math.sqrt(normal[i]! ** 2 + normal[i + 1]! ** 2 + normal[i + 2]! ** 2) || 1
-    points[i]! += normal[i]! / l * by
-    points[i + 1]! += normal[i + 1]! / l * by
-    points[i + 2]! += normal[i + 2]! / l * by
+    const x = normal[i]!
+    const y = normal[i + 1]!
+    const z = normal[i + 2]!
+    const l = Math.sqrt(x * x + y * y + z * z) || 1
+    points[i]! += x / l * by
+    points[i + 1]! += y / l * by
+    points[i + 2]! += z / l * by
   }
 }

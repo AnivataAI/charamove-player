@@ -224,16 +224,17 @@ real WebGL2.
 
 ## 8. Size and speed
 
-Measured on 2026-12-27 on an Apple M4 whose other work kept the load between 25 and 40, so the times are on the slow
-side. 800 × 960 pixels, two samples a pixel each way, every value of the pose changing in every frame.
+Measured on 2026-12-27 on an Apple M4 whose other work kept the load between 8 and 17; the
+ranges are two runs, and mostly show how busy the machine was. 800 × 960 pixels, two samples a pixel each way, every value of the pose
+changing in every frame. A whole frame here is the processor's part and then the wait for the card's; in playback the
+two overlap, and the screen shows no more than 60.
 
-| Figure | PNG | WebP, quality 90 | Processor, middle | Whole frame, middle | One in twenty over |
-|---|---|---|---|---|---|
-| short jacket | 4.8 MB | 2.8 MB | 12 ms | 18 ms | 26 ms |
-| jacket and skirt | 4.1 MB | 2.8 MB | 13 ms | 18 ms | 26 ms |
-| bandages, long loose ends | 10.5 MB | 6.3 MB | 22 ms | 32 ms | 42 ms |
+| Figure | PNG | WebP, quality 90 | Processor, middle | Whole frame, middle | One in twenty over | Played, frames a second |
+|---|---|---|---|---|---|---|
+| short jacket | 4.8 MB | 2.8 MB | 9–13 ms | 17 ms | 19–24 ms | 60 with a painted head |
+| jacket and skirt | 4.1 MB | 2.8 MB | 9–13 ms | 13–18 ms | 18–22 ms | 60 with a painted head |
+| bandages, long loose ends | 10.5 MB | 6.3 MB | 18–21 ms | 23–31 ms | 32–35 ms | 49–60 without one |
 
-A painted head adds 7 to 14 ms to a whole frame on a busy machine, 3 to 5 of them the processor's, and its own package's
-playback and atlas.
+A painted head adds 4 to 11 ms to a whole frame, 1 to 5 of them the processor's, and its own package's playback and atlas.
 The hand adds 1.1 MB once. Most of a frame is the vertices, which the processor works out; an arm that holds still is
 not worked out again. Most of a WebP package is geometry, which a server's brotli takes to under a third.

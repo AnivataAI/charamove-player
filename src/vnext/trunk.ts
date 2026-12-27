@@ -5,7 +5,7 @@
 import type { VnextManifest } from './format'
 import type { Affine, Vec3 } from './math'
 import type { VnextPose } from './pose'
-import { DEG, inOrder, onLine, rotation, smoothstep } from './math'
+import { DEG, identity, inOrder, onLine, rotation, smoothstep } from './math'
 
 /** The landmarks' heights on the figure the numbers were set on: 364 above the chin's own, then chin … foot of the drawing. */
 const LEVELS = [0, 364, 420, 550, 780, 1008, 1536]
@@ -28,6 +28,10 @@ export class TrunkMotion {
   private readonly chin: number
   private readonly rows: number
   private readonly table: Float64Array
+  /** What the table is made from at each of its rows: how much of the lean, and of the yaw, is taken there, how much of the breath and how far that lifts. */
+  private readonly shares: Float64Array
+  /** For each row whether the turn is the same at the next. */
+  private readonly flat: Uint8Array
   /** The table read at one height: whole rows of a mesh lie at the same. */
   private readonly here = new Float64Array(TABLE_WIDTH)
   private hereAt = Number.NaN
@@ -42,6 +46,8 @@ export class TrunkMotion {
     this.chin = chin
     this.rows = Math.ceil((manifest.drawing.height + TABLE_BELOW - TABLE_FROM) / TABLE_STEP) + 1
     this.table = new Float64Array(this.rows * TABLE_WIDTH)
+    this.shares = Float64Array.from({ length: this.rows * 4 }, (_, i) => this.sharesAt(this.level(TABLE_FROM + (i >> 2) * TABLE_STEP))[i & 3]!)
+    this.flat = Uint8Array.from({ length: this.rows }, (_, row) => Number(this.shares[row * 4] === this.shares[row * 4 + 4] && this.shares[row * 4 + 1] === this.shares[row * 4 + 5]))
   }
 
   /** A height of this drawing as a height of the figure the numbers were set on. */
@@ -60,31 +66,32 @@ export class TrunkMotion {
     return hold === 'neck' ? 0.8 * (1 - smoothstep(345, 425, level)) : 1 - smoothstep(290, 430, level)
   }
 
-  /** The turn and breath at one level. */
-  private at(level: number): { turn: Affine, breath: number, lift: number } {
-    const { yaw, side, forward, breath } = this.pose
-    const up = 1 - smoothstep(700, 1080, level)
+  /** At one level: how much of the lean and of the yaw is taken, how much of the breath reaches there, and how far that lifts. */
+  private sharesAt(level: number): [number, number, number, number] {
+    return [1 - smoothstep(700, 1080, level), this.yawShare(level), Math.exp(-(((level - 640) / 170) ** 2)), 3 * (1 - smoothstep(520, 900, level))]
+  }
+
+  private turn(up: number, yawShare: number): Affine {
+    const { yaw, side, forward } = this.pose
     const hip: Vec3 = [this.middle, this.hip, 0]
-    return {
-      turn: inOrder(
-        rotation(hip, [0, 0, 1], side * DEG * up),
-        rotation(hip, [1, 0, 0], forward * DEG * up),
-        rotation([this.middle, 0, 0], [0, 1, 0], yaw * this.yawShare(level) * DEG),
-      ),
-      breath: breath * Math.exp(-(((level - 640) / 170) ** 2)),
-      lift: 3 * (1 - smoothstep(520, 900, level)),
-    }
+    return inOrder(
+      rotation(hip, [0, 0, 1], side * DEG * up),
+      rotation(hip, [1, 0, 0], forward * DEG * up),
+      rotation([this.middle, 0, 0], [0, 1, 0], yaw * yawShare * DEG),
+    )
   }
 
   /** Takes the frame's pose; every point asked for after is carried by it. */
   setPose(pose: Readonly<VnextPose>): void {
     this.pose = pose
     this.hereAt = Number.NaN
+    let turn: Affine | null = null
     for (let row = 0, o = 0; row < this.rows; row++, o += TABLE_WIDTH) {
-      const { turn, breath, lift } = this.at(this.level(TABLE_FROM + row * TABLE_STEP))
-      this.table.set(turn, o)
-      this.table[o + 12] = breath
-      this.table[o + 13] = lift
+      const at = row * 4
+      if (row === 0 || !this.flat[row - 1]) turn = this.turn(this.shares[at]!, this.shares[at + 1]!)
+      this.table.set(turn!, o)
+      this.table[o + 12] = pose.breath * this.shares[at + 2]!
+      this.table[o + 13] = this.shares[at + 3]!
     }
     const pivot: Vec3 = [this.middle, -(this.chin + 30), 10]
     this.headTurn = inOrder(
@@ -121,27 +128,64 @@ export class TrunkMotion {
     out[o + 2] = m[8]! * x + m[9]! * y + m[10]! * z + m[11]!
   }
 
-  /** What carries every point as the trunk is carried at one level: an arm goes with the shoulder. */
-  carrierAt(level: number): (out: Float32Array | Float64Array, o: number, before?: Affine) => void {
-    const { turn, breath, lift } = this.at(level)
-    return (out, o, before) => {
-      let x = out[o]!
-      let y = out[o + 1]!
-      let z = out[o + 2]!
-      if (before) {
-        const px = x
-        const py = y
-        const pz = z
-        x = before[0]! * px + before[1]! * py + before[2]! * pz + before[3]!
-        y = before[4]! * px + before[5]! * py + before[6]! * pz + before[7]!
-        z = before[8]! * px + before[9]! * py + before[10]! * pz + before[11]!
+  /** carry() for a whole mesh, whose heights go up and down from one vertex to the next. */
+  carryAll(points: Float32Array): void {
+    const { table, flat, middle } = this
+    const last = this.rows - 1 - 1e-6
+    for (let o = 0; o < points.length; o += 3) {
+      let x = points[o]!
+      let y = points[o + 1]!
+      let z = points[o + 2]!
+      const at = Math.min(last, Math.max(0, (-y - TABLE_FROM) / TABLE_STEP))
+      const row = Math.floor(at)
+      const t = at - row
+      const a = row * TABLE_WIDTH
+      const b = a + TABLE_WIDTH
+      const breath = table[a + 12]! + (table[b + 12]! - table[a + 12]!) * t
+      if (breath !== 0) {
+        z += breath * 7 * (z > 0 ? Math.min(1, z / 70 + 0.1) : 0.2 * 0.1)
+        x += breath * (x - middle) * 0.012
+        y += breath * (table[a + 13]! + (table[b + 13]! - table[a + 13]!) * t)
       }
-      z += breath * 7 * (z > 0 ? Math.min(1, z / 70 + 0.1) : 0.2 * 0.1)
-      x += breath * (x - this.middle) * 0.012
-      y += breath * lift
-      out[o] = turn[0]! * x + turn[1]! * y + turn[2]! * z + turn[3]!
-      out[o + 1] = turn[4]! * x + turn[5]! * y + turn[6]! * z + turn[7]!
-      out[o + 2] = turn[8]! * x + turn[9]! * y + turn[10]! * z + turn[11]!
+      if (flat[row]) {
+        points[o] = table[a]! * x + table[a + 1]! * y + table[a + 2]! * z + table[a + 3]!
+        points[o + 1] = table[a + 4]! * x + table[a + 5]! * y + table[a + 6]! * z + table[a + 7]!
+        points[o + 2] = table[a + 8]! * x + table[a + 9]! * y + table[a + 10]! * z + table[a + 11]!
+        continue
+      }
+      points[o] = (table[a]! + (table[b]! - table[a]!) * t) * x + (table[a + 1]! + (table[b + 1]! - table[a + 1]!) * t) * y + (table[a + 2]! + (table[b + 2]! - table[a + 2]!) * t) * z + (table[a + 3]! + (table[b + 3]! - table[a + 3]!) * t)
+      points[o + 1] = (table[a + 4]! + (table[b + 4]! - table[a + 4]!) * t) * x + (table[a + 5]! + (table[b + 5]! - table[a + 5]!) * t) * y + (table[a + 6]! + (table[b + 6]! - table[a + 6]!) * t) * z + (table[a + 7]! + (table[b + 7]! - table[a + 7]!) * t)
+      points[o + 2] = (table[a + 8]! + (table[b + 8]! - table[a + 8]!) * t) * x + (table[a + 9]! + (table[b + 9]! - table[a + 9]!) * t) * y + (table[a + 10]! + (table[b + 10]! - table[a + 10]!) * t) * z + (table[a + 11]! + (table[b + 11]! - table[a + 11]!) * t)
+    }
+  }
+
+  /** What carries points as the trunk is carried at one level: an arm goes with the shoulder. */
+  carrierAt(level: number): (points: Float32Array | Float64Array, before?: Affine) => void {
+    const [up, yawShare, breathShare, lift] = this.sharesAt(level)
+    const [a, b, c, d, e, f, g, h, i, j, k, l] = this.turn(up, yawShare)
+    const breath = this.pose.breath * breathShare
+    const { middle } = this
+    return (points, before) => {
+      const [ba, bb, bc, bd, be, bf, bg, bh, bi, bj, bk, bl] = before ?? identity()
+      for (let o = 0; o < points.length; o += 3) {
+        let x = points[o]!
+        let y = points[o + 1]!
+        let z = points[o + 2]!
+        if (before) {
+          const px = x
+          const py = y
+          const pz = z
+          x = ba! * px + bb! * py + bc! * pz + bd!
+          y = be! * px + bf! * py + bg! * pz + bh!
+          z = bi! * px + bj! * py + bk! * pz + bl!
+        }
+        z += breath * 7 * (z > 0 ? Math.min(1, z / 70 + 0.1) : 0.2 * 0.1)
+        x += breath * (x - middle) * 0.012
+        y += breath * lift
+        points[o] = a! * x + b! * y + c! * z + d!
+        points[o + 1] = e! * x + f! * y + g! * z + h!
+        points[o + 2] = i! * x + j! * y + k! * z + l!
+      }
     }
   }
 
