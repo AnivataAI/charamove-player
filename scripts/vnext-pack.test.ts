@@ -216,3 +216,12 @@ test('the pipeline’s hand is cut off above the wrist and its vertices numbered
   assert.deepEqual([mesh.count, [...mesh.triangles], [...mesh.tone]], [4, [0, 1, 2, 1, 2, 3], [255, 255, 255]])
   assert.ok(mesh.painted.every(v => v >= 0 && v <= 1))
 })
+
+test('the shared hand in the repository is whole', () => {
+  const folder = fileURLToPath(new URL('../assets/vnext-hand', import.meta.url))
+  const manifest = readVnextHandManifest(JSON.parse(readFileSync(join(folder, 'hand.json'), 'utf8')))
+  const { count } = readHandMesh(manifest, read(join(folder, manifest.geometry.file)))
+  assert.equal(count, manifest.positions.count)
+  const [front, back] = [manifest.front, manifest.back].map(file => readPng(join(folder, file)))
+  assert.deepEqual([front!.width, front!.height], [back!.width, back!.height])
+})

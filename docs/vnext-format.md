@@ -20,7 +20,8 @@ A figure is a folder:
 | `atlas.png` or `.webp` | every picture, straight (not premultiplied) alpha, with the colours under clear texels kept |
 | `blood.png` or `.webp` | optional: what changes with blood on, straight alpha, of the atlas's size and laid out as it is, clear where nothing changes; the colour under a clear texel does not matter |
 
-The hand is a folder of its own, one for all figures: `hand.json` (§4), `geometry.bin`, and its two pictures. The
+The hand is a folder of its own, one for all figures: `hand.json` (§4), `geometry.bin`, and its two pictures. It is in
+this repository as [assets/vnext-hand](../assets/vnext-hand), and is not part of the npm package. The
 manifest names the other files. They lie beside it: a name is letters, digits, `_`, `-` and `.`, and does not start with
 `-` or `.`; anything else, a path or an address, is refused.
 
@@ -132,6 +133,7 @@ covered skin plain, or keeps the garment on them.
 | `front`, `back` | the two pictures' files |
 
 A `palm` numbers the vertices of the hand it was made on, so a figure and a hand are packed from the same source.
+A new hand in `assets/vnext-hand` means packing the figures again.
 
 ## 5. Playing one
 
