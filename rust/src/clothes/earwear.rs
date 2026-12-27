@@ -145,7 +145,7 @@ impl Pendulum {
                 self.pitch += self.pitch_velocity * h;
                 // Its foot goes against the roll, and with the pitch.
                 if self.settles {
-                    self.brake.step(h, [host_roll * 0.15 - self.roll, self.pitch], [-self.roll_velocity, self.pitch_velocity]);
+                    self.brake.step(h, [host_roll * 0.15 - self.roll, self.pitch], [-self.roll_velocity, self.pitch_velocity], false);
                 }
                 if self.roll.abs() > roll_limit {
                     self.roll = self.roll.clamp(-roll_limit, roll_limit);

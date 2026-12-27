@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use crate::frame::FigureCore;
 use crate::loop_rate::Air;
 use crate::package::{Layer, PartProfile};
-use crate::piece_swing::{PieceKind, PiecePhysics, for_layer, kind_of, material_of, soft_limit};
+use crate::piece_swing::{PieceKind, PiecePhysics, Settles, for_layer, kind_of, material_of, soft_limit};
 
 /// How far a vertex may stand from where the TypeScript player put it, in canvas pixels.
 const PLACE: f32 = 1e-3;
@@ -472,7 +472,7 @@ fn a_piece_with_its_physics_off_goes_as_its_garment_carries_it_and_settles_from_
     let drawn: Vec<usize> = (0..rest.len()).collect();
     let given = json!({"name": "x", "layer": "t", "separate": true, "box": [40, 0, 60, 200], "anchor": [50, 0], "motion": "dangle", "material": "silk", "stiffness": 0.3, "weight": 0.3});
     let part = part(&given);
-    let mut physics = PiecePhysics::new(PieceKind::Rope, material_of(&part, PieceKind::Rope), &rest, &drawn, [50.0, 0.0], 300.0, true, None);
+    let mut physics = PiecePhysics::new(PieceKind::Rope, material_of(&part, PieceKind::Rope), &rest, &drawn, [50.0, 0.0], 300.0, Settles::Back, None);
     let identity = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
     for f in 0..10 {
         let mut deformed: Vec<[f32; 2]> = rest.iter().map(|r| [r[0] + f as f32 * 10.0, r[1]]).collect();

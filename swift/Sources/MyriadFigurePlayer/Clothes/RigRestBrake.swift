@@ -2,7 +2,8 @@ import Foundation
 
 /// restBrake.ts (docs/format.md §5.10.1): what brings a hanging thing to rest once what carries it is still. A thing swings
 /// as its own spring says for as long as its support moves, and is thrown past as far when the support stops; only on its
-/// way back from there, with the support still, is it braked: sprung harder and all but critically damped. Still is told by
+/// way back from there, with the support still, is it braked: sprung harder and all but critically damped. What is tied close
+/// to the body is caught sooner, from when it passes where it rests on its way out, and so is thrown less far. Still is told by
 /// share: the support moves slower than `stillShare` of how fast it did in the last second.
 struct RigRestBrake: Codable, Sendable {
     /// STILL, HOLD, MEMORY, HEADING, ON, OFF, LASTS, BRAKED_RATE, BRAKED_DAMPING.
@@ -40,10 +41,11 @@ struct RigRestBrake: Codable, Sendable {
     }
 
     /// step: one step of the thing's motion, how far it is from where it rests, and its velocity, on the axes of `carry`.
-    mutating func step(_ h: Double, x: Double, y: Double, vx: Double, vy: Double) {
+    /// `caught`: braked on its way out already, not only on its way back.
+    mutating func step(_ h: Double, x: Double, y: Double, vx: Double, vy: Double, caught: Bool = false) {
         let returning = x * vx + y * vy < 0
         if paused && !returning && x * headingX + y * headingY > 0 { thrown = true }
-        let on = still && braked < Self.lasts && (braked > 0 || (thrown && returning))
+        let on = still && braked < Self.lasts && (braked > 0 || (thrown && (returning || caught)))
         if on { braked += h }
         amount += ((on ? 1 : 0) - amount) * (1 - exp(-h / (on ? Self.onset : Self.offset)))
     }

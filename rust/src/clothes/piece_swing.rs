@@ -260,15 +260,39 @@ fn pendulum_frequency(length: f64, face_height: f64) -> f64 {
     (9.81 / metres).sqrt() / (2.0 * std::f64::consts::PI)
 }
 
-/// `CHEST_DROP`, `BELOW_CHEST`: how far below the chin a bow is tied to hang on the chest, in face heights, and what a bow
-/// on the hips or a limb is carried by.
+/// `CHEST_DROP`, `WAIST`, `LIMB`: how far below the chin a bow is tied to hang on the chest, in face heights, and what a bow
+/// on the waist or on a limb is carried by.
 const CHEST_DROP: f64 = 0.45;
-const BELOW_CHEST: [&str; 13] = ["pelvis", "hip", "waist", "thigh", "knee", "leg", "shin", "ankle", "foot", "arm", "elbow", "wrist", "hand"];
+const WAIST: [&str; 3] = ["pelvis", "hip", "waist"];
+const LIMB: [&str; 10] = ["thigh", "knee", "leg", "shin", "ankle", "foot", "arm", "elbow", "wrist", "hand"];
 
-/// Whether a piece is brought to rest once its body is still (`pieceSettles`, `rest_brake`): all but a bow at the throat or
-/// on the waist, told by where it is tied (`y`), which rings out as its spring does. `face`: her face's top and bottom.
-pub fn settles(kind: PieceKind, y: f64, bone: &str, face: [f64; 2]) -> bool {
-    kind != PieceKind::Bow || (!says(bone, &BELOW_CHEST) && y - face[1] >= CHEST_DROP * (face[1] - face[0]))
+/// How a piece is brought to rest once its body is still (`rest_brake`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Settles {
+    /// Not at all: it rings out as its spring does.
+    Rings,
+    /// On its way back from where it is thrown.
+    Back,
+    /// On its way out already (`'caught'`).
+    Caught,
+}
+
+/// `pieceSettles`: a bow at the throat or on the waist is caught, one on a limb or in the hair rings out, told by where it is
+/// tied (`y`); all else is braked on its way back. `face`: her face's top and bottom.
+pub fn settles(kind: PieceKind, y: f64, bone: &str, face: [f64; 2]) -> Settles {
+    if kind != PieceKind::Bow {
+        Settles::Back
+    } else if says(bone, &WAIST) {
+        Settles::Caught
+    } else if says(bone, &LIMB) {
+        Settles::Rings
+    } else if y - face[1] >= CHEST_DROP * (face[1] - face[0]) {
+        Settles::Back
+    } else if says(bone, &["head", "hair"]) {
+        Settles::Rings
+    } else {
+        Settles::Caught
+    }
 }
 
 fn clamp01(value: f64) -> f64 {
@@ -341,16 +365,16 @@ pub struct PiecePhysics {
     /// The screen's linear map at rest (the first frame): which way is down as drawn.
     rest_map: Option<[f64; 4]>,
     face_height: f64,
-    /// Whether it is brought to rest once its body is still (`rest_brake`), or rings out as its spring does.
-    settles: bool,
+    /// How it is brought to rest once its body is still.
+    settles: Settles,
 }
 
 impl PiecePhysics {
     /// A piece of `kind` and `material` whose vertices at rest are `rest` (the layer's px), `drawn` of them its own,
-    /// tied at `anchor`, on a figure whose face is `face_height` px high; `settles`, brought to rest once its body is
-    /// still; `given`, the chains the package gives it.
+    /// tied at `anchor`, on a figure whose face is `face_height` px high; `settles`, how it is brought to rest
+    /// once its body is still; `given`, the chains the package gives it.
     #[allow(clippy::too_many_arguments)]
-    pub fn new(kind: PieceKind, material: PieceMaterial, rest: &[[f32; 2]], drawn: &[usize], anchor: [f64; 2], face_height: f64, settles: bool, given: Option<&[Vec<Joint>]>) -> PiecePhysics {
+    pub fn new(kind: PieceKind, material: PieceMaterial, rest: &[[f32; 2]], drawn: &[usize], anchor: [f64; 2], face_height: f64, settles: Settles, given: Option<&[Vec<Joint>]>) -> PiecePhysics {
         let phase = (anchor[0] * 0.013 + anchor[1] * 0.007) % (2.0 * std::f64::consts::PI);
         let points: Vec<Joint> = drawn.iter().map(|&v| [rest[v][0] as f64, rest[v][1] as f64]).collect();
         // (A charm on one straight link turns whole about it, as the player's own does; by any other chains it is given
@@ -475,7 +499,7 @@ impl PiecePhysics {
                     }
                     pushed = js_max(pushed, size);
                 }
-                if self.settles {
+                if self.settles != Settles::Rings {
                     chain.brake.carry(dt, led[0], led[1], pushed / (2.0 * std::f64::consts::PI * chain.frequency[chain.count - 1] as f64));
                 }
                 chain.last_carried.clone_from(&chain.carried);
@@ -582,10 +606,10 @@ impl PiecePhysics {
             chain.offset[i * 2] = (ux + chain.velocity[i * 2] as f64 * h) as f32;
             chain.offset[i * 2 + 1] = (uy + chain.velocity[i * 2 + 1] as f64 * h) as f32;
         }
-        if settles {
+        if settles != Settles::Rings {
             let tip = chain.count * 2 - 2;
             let off = [chain.offset[tip] as f64 - hung_x, chain.offset[tip + 1] as f64 - hung_y];
-            chain.brake.step(h, off, [chain.velocity[tip] as f64, chain.velocity[tip + 1] as f64]);
+            chain.brake.step(h, off, [chain.velocity[tip] as f64, chain.velocity[tip + 1] as f64], settles == Settles::Caught);
         }
     }
 }

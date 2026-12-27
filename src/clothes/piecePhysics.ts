@@ -202,14 +202,20 @@ function pendulumFrequency(length: number, faceHeight: number): number {
 /** How far below the chin a bow is tied to hang on the chest, in face heights: at the throat it is 0.2–0.3, a sailor's 0.6–0.9. */
 const CHEST_DROP = 0.45
 /** What a bow on the hips or a limb is carried by. */
-const BELOW_CHEST = /pelvis|hip|waist|thigh|knee|leg|shin|ankle|foot|arm|elbow|wrist|hand/i
+const WAIST = /pelvis|hip|waist/i
+const LIMB = /thigh|knee|leg|shin|ankle|foot|arm|elbow|wrist|hand/i
 
 /**
- * Whether a piece is brought to rest once its body is still (restBrake.ts). All but a bow at the throat or on the
- * waist, which rings out as its spring does. Told by where it is tied: a sailor's bow is often named a neck bow.
+ * How a piece is brought to rest once its body is still (restBrake.ts): true, on its way back from where it is thrown;
+ * a bow at the throat or on the waist, on its way out already ('caught'); a bow on a limb or in the hair not at all, it
+ * rings out as its spring does. Told by where it is tied: a sailor's bow is often named a neck bow.
  */
-export function pieceSettles(kind: PieceKind, part: Readonly<Pick<Anime25DPart, 'anchor' | 'bone'>>, face: Readonly<{ y0: number, y1: number }>): boolean {
-  return kind !== 'bow' || (!BELOW_CHEST.test(part.bone) && part.anchor[1] - face.y1 >= CHEST_DROP * (face.y1 - face.y0))
+export function pieceSettles(kind: PieceKind, part: Readonly<Pick<Anime25DPart, 'anchor' | 'bone'>>, face: Readonly<{ y0: number, y1: number }>): boolean | 'caught' {
+  if (kind !== 'bow') return true
+  if (WAIST.test(part.bone)) return 'caught'
+  if (LIMB.test(part.bone)) return false
+  if (part.anchor[1] - face.y1 >= CHEST_DROP * (face.y1 - face.y0)) return true
+  return /head|hair/i.test(part.bone) ? false : 'caught'
 }
 
 interface Chain {
@@ -268,10 +274,10 @@ export class PiecePhysics {
   /** The screen's linear map at rest (the first frame): which way is down as drawn. */
   private restMap: [number, number, number, number] | null = null
   private readonly faceHeight: number
-  /** Whether it is brought to rest once its body is still (restBrake.ts), or rings out as its spring does. */
-  private readonly settles: boolean
+  /** How it is brought to rest once its body is still (pieceSettles); false, it rings out as its spring does. */
+  private readonly settles: boolean | 'caught'
 
-  constructor(kind: PieceKind, material: PieceMaterial, rest: Float32Array, drawn: readonly number[], anchor: readonly [number, number], faceHeight: number, settles = true, given: GivenChains | null = null) {
+  constructor(kind: PieceKind, material: PieceMaterial, rest: Float32Array, drawn: readonly number[], anchor: readonly [number, number], faceHeight: number, settles: boolean | 'caught' = true, given: GivenChains | null = null) {
     this.settles = settles
     this.kind = kind
     this.material = material
@@ -288,7 +294,7 @@ export class PiecePhysics {
     this.given = given !== null
     this.faceHeight = faceHeight
     this.chains = chains.map((joints, index) => {
-      const chain = makeChain(joints, rest, drawn)
+      const chain = makeChain(joints, rest, drawn, settles === 'caught')
       chain.reach = reaches?.[index] ?? 1
       const tip = joints[joints.length - 1]!
       // (A chain given may wind: it is as long as its line is, and its joints as far along it.)
@@ -623,7 +629,7 @@ function carry(chain: Chain, rest: Float32Array, deformed: Float32Array, a: numb
   }
 }
 
-function makeChain(joints: ReadonlyArray<[number, number]>, rest: Float32Array, drawn: readonly number[]): Chain {
+function makeChain(joints: ReadonlyArray<[number, number]>, rest: Float32Array, drawn: readonly number[], caught: boolean): Chain {
   const count = joints.length
   const chain: Chain = {
     rest: new Float32Array(joints.flat()),
@@ -641,7 +647,7 @@ function makeChain(joints: ReadonlyArray<[number, number]>, rest: Float32Array, 
     quickest: 0,
     reach: 1,
     along: new Float32Array(count),
-    brake: new RestBrake(),
+    brake: new RestBrake(caught),
   }
   joints.forEach(([x, y], i) => {
     const best: Array<[number, number]> = []

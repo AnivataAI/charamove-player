@@ -2,8 +2,9 @@
 //!
 //! A thing swings as its own spring says for as long as its support moves, and is thrown past as far when the support
 //! stops; only on its way back from there, with the support still, is it braked: sprung harder and all but critically
-//! damped. Still is told by share: the support moves slower than `STILL` of how fast it did in the last second. All of it
-//! is kept in `f64`, as the reference player keeps it.
+//! damped. What is tied close to the body is caught sooner, from when it passes where it rests on its way out, and so is
+//! thrown less far. Still is told by share: the support moves slower than `STILL` of how fast it did in the last second.
+//! All of it is kept in `f64`, as the reference player keeps it.
 
 use crate::glint::js_hypot;
 
@@ -69,12 +70,13 @@ impl RestBrake {
     }
 
     /// One step of the thing's motion: how far it is from where it rests, and its velocity, on the axes of `carry`.
-    pub fn step(&mut self, h: f64, [x, y]: [f64; 2], [vx, vy]: [f64; 2]) {
+    /// `caught`: braked on its way out already, not only on its way back.
+    pub fn step(&mut self, h: f64, [x, y]: [f64; 2], [vx, vy]: [f64; 2], caught: bool) {
         let returning = x * vx + y * vy < 0.0;
         if self.paused && !returning && x * self.heading[0] + y * self.heading[1] > 0.0 {
             self.thrown = true;
         }
-        let on = self.still && self.braked < LASTS && (self.braked > 0.0 || (self.thrown && returning));
+        let on = self.still && self.braked < LASTS && (self.braked > 0.0 || (self.thrown && (returning || caught)));
         if on {
             self.braked += h;
         }

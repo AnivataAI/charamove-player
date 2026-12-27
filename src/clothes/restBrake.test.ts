@@ -10,7 +10,7 @@ import { pieceMaterialOf, PiecePhysics, pieceSettles } from './piecePhysics'
 const SATIN: Anime25DPart = { name: 'bow', layer: 'topwear:bow', separate: true, box: [0, 0, 400, 300], anchor: [200, 100], bone: 'chest', motion: 'flutter', material: 'satin', stiffness: 0.3, weight: 0.2 }
 
 /** A piece's hem's corner (a bow's tail tip), how far from where it is carried, each sixtieth, its garment at `x(t)`. */
-function swingOf(kind: PieceKind, x: (t: number) => number, seconds: number, settles: boolean): number[] {
+function swingOf(kind: PieceKind, x: (t: number) => number, seconds: number, settles: boolean | 'caught'): number[] {
   const points: number[] = []
   for (let y = 0; y <= 300; y += 20) {
     for (let px = 0; px <= 400; px += 20) points.push(px, y)
@@ -25,7 +25,7 @@ function swingOf(kind: PieceKind, x: (t: number) => number, seconds: number, set
   })
 }
 
-const bowSwing = (x: (t: number) => number, seconds: number, settles: boolean): number[] => swingOf('bow', x, seconds, settles)
+const bowSwing = (x: (t: number) => number, seconds: number, settles: boolean | 'caught'): number[] => swingOf('bow', x, seconds, settles)
 
 /** An earring's foot, the same. */
 function earringSwing(x: (t: number) => number, seconds: number, settles: boolean): number[] {
@@ -108,7 +108,7 @@ test('no piece runs away under the brake: of any stuff, short or long, at any fr
           }
           const rest = new Float32Array(points)
           const part: Anime25DPart = { ...SATIN, material, stiffness: 1, weight: 1, box: [0, 0, h / 3, h], anchor: [h / 6, 0] }
-          const furthestOff = [true, false].map((settles) => {
+          const furthestOff = (['caught', true, false] as const).map((settles) => {
             const physics = new PiecePhysics(kind, pieceMaterialOf(part, kind), rest, Array.from({ length: points.length / 2 }, (_, i) => i), [h / 6, 0], 480, settles)
             const { chains } = physics as unknown as { chains: Array<{ offset: Float32Array }> }
             let far = 0
@@ -119,7 +119,8 @@ test('no piece runs away under the brake: of any stuff, short or long, at any fr
             }
             return far
           })
-          if (!(furthestOff[0]! <= 1.1 * furthestOff[1]! + 1)) runaway.push(`${kind} ${material} ${length} at ${rate}: ${furthestOff[0]!.toPrecision(3)} vs ${furthestOff[1]!.toPrecision(3)}`)
+          const [caught, braked, free] = furthestOff
+          if (!(Math.max(caught!, braked!) <= 1.1 * free! + 1)) runaway.push(`${kind} ${material} ${length} at ${rate}: ${caught!.toPrecision(3)}, ${braked!.toPrecision(3)} vs ${free!.toPrecision(3)}`)
         }
       }
     }
@@ -150,13 +151,35 @@ test('how far a bow, an earring, a skirt and a front swing is held to what it wa
     assert.ok(Math.abs(is / was - 1) < 0.1, `${name}: ${is.toFixed(2)}, tuned to ${was}`)
   }
 })
-test('a bow is brought to rest by where it is tied, not by its name; one at the throat or on the waist rings out', () => {
+test('a bow that is caught is thrown less far and is still sooner, swings with a sway as before, and slows without a jerk', () => {
+  const [caught, braked] = [bowSwing(stop, 6, 'caught'), bowSwing(stop, 6, true)]
+  const thrown = furthest(caught.slice(42)) / furthest(braked.slice(42))
+  assert.ok(thrown > 0.5 && thrown < 0.95, `${thrown}`)
+  assert.ok(stillAfter(caught) < stillAfter(braked) - 0.05, `${stillAfter(caught)} vs ${stillAfter(braked)}`)
+  // It goes out once and comes back once.
+  const after = caught.slice(42)
+  const out = after.findIndex(s => s === Math.max(...after))
+  assert.ok(Math.min(...after.slice(out)) > -2, `${Math.min(...after.slice(out))}`)
+  // No sixtieth of a second takes more off its speed than the stop itself gave it.
+  const jerk = (swing: number[]): number[] => swing.slice(2).map((s, f) => Math.abs(s - 2 * swing[f + 1]! + swing[f]!))
+  assert.ok(furthest(jerk(caught).slice(46)) < furthest(jerk(caught).slice(28, 46)), `${furthest(jerk(caught).slice(46))}`)
+  for (const period of [0.4, 0.7, 1, 1.5, 3]) {
+    const x = (t: number): number => 12 * Math.sin(2 * Math.PI * t / period)
+    const [as, free] = (['caught', false] as const).map(settles => furthest(bowSwing(x, 9, settles).slice(-Math.round(2 * period * 60))))
+    assert.ok(Math.abs(as! / free! - 1) < 0.03, `every ${period} s: ${as} vs ${free}`)
+  }
+})
+
+test('a bow is brought to rest by where it is tied, not by its name; one at the throat or on the waist is caught sooner', () => {
   const face = { y0: 200, y1: 700 }
-  const settles = (y: number, bone = 'chest', kind: 'bow' | 'collar' = 'bow'): boolean => pieceSettles(kind, { anchor: [0, y], bone }, face)
+  const settles = (y: number, bone = 'chest', kind: 'bow' | 'collar' = 'bow'): boolean | 'caught' => pieceSettles(kind, { anchor: [0, y], bone }, face)
   assert.equal(settles(1030), true)
   for (const bone of ['spine', 'neck', 'torso']) assert.equal(settles(1030, bone), true, bone)
-  for (const bone of ['hips', 'pelvis', 'waist', 'thighR']) assert.equal(settles(1300, bone), false, bone)
-  assert.equal(settles(840), false)
+  for (const bone of ['hips', 'pelvis', 'waist']) assert.equal(settles(1300, bone), 'caught', bone)
+  // One on a limb or in the hair rings out.
+  for (const bone of ['thighR', 'wristL', 'forearm']) assert.equal(settles(1300, bone), false, bone)
+  assert.equal(settles(300, 'head'), false)
+  assert.equal(settles(840), 'caught')
   assert.equal(settles(840, 'chest', 'collar'), true)
 })
 
