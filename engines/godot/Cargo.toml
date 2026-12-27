@@ -5,7 +5,7 @@ description = "Charamove Player for Godot 4: the MyriadFigure node, drawing what
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
-repository = "https://github.com/Myriad-You/myriad-figure-player"
+repository = "https://github.com/Myriad-You/charamove-player"
 publish = false
 
 [lib]

@@ -511,7 +511,7 @@ fn readme(frames: bool) -> String {
          - `LICENSE.txt`, `NOTICE.txt`: the license of the player and its engine plugins (MIT) and the work they follow.\n  \
          They cover the player's code, not the figure's artwork, which stays its owner's.\n\n\
          How to set the bundle up in Godot, Unity, Unreal or on the web:\n\
-         https://github.com/Myriad-You/myriad-figure-player/blob/main/docs/engine-export.md\n"
+         https://github.com/Myriad-You/charamove-player/blob/main/docs/engine-export.md\n"
     )
 }
 
