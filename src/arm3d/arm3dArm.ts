@@ -21,7 +21,7 @@ import { readLayerPixels } from '../render/webglRuntime'
 import { ARM3D_ELBOW_FROM } from './arm3dBake'
 import { arm3DBoneAt, arm3DCarried, arm3DFolded, arm3DOnUpperArm, arm3DWornAt, arm3DWornHanging, arm3DWornNow, arm3DWornOn } from './arm3dCarry'
 import { Arm3DClothLayer } from './arm3dClothLayer'
-import { arm3DHungSleeve } from './arm3dHung'
+import { arm3DHungSleeve, arm3DRestCorners } from './arm3dHung'
 import { ARM3D_BUST_LIFTED, arm3DInLook, arm3DMixedWear, arm3DOneLook, arm3DPlainLifted, arm3DTurnWear, arm3DWearDrawn } from './arm3dLook'
 import { add, handExactness, mul, norm, smoothstep, sub } from './arm3dMath'
 import { arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DSameFace, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh, sleeveAside } from './arm3dMesh'
@@ -320,9 +320,6 @@ export class Arm3DSide {
   cloths: Arm3DClothLayer[] = []
   private pose: Arm3DPose | null = null
   private restNear = 1
-  /** How near the whole arm is to hanging as drawn, its elbow too (1 there). */
-  private restWhole = 1
-  private restStayed = 1
   /** How far the sleeve's own line is still held off as the hand first lifts (1 hanging, gone over a moment). */
   private unlined = 1
   /** How far a bust's gesture layers are faded out from under an arm put off its drawing (`arm3DBared`), as of the last frame. */
@@ -1142,15 +1139,6 @@ export class Arm3DSide {
     // body. The portrait's arm kept under it that long instead would stand beside a bending arm as a dark wedge.
     this.unlined = sleeveLineHeldOff(this.unlined, this.restNear, this.dt)
     if (g.bound.shape.restFore === undefined) this.bared = arm3DBared(this.bared, pose.e, hang.e, g.motion.restPose(anchor).e, g.bound.shape.upper, this.aiming || !!g.held, Math.min(1 / 30, this.dt))
-    // A standing figure's arm is the portrait's only with its elbow there too: its hand near hanging on an arm bent
-    // another way, the portrait's arm fitted to it would stand beside it a frame or two, sheared.
-    const upper = g.bound.shape.upper
-    this.restWhole = this.oneLook
-      ? this.restNear * (1 - smoothstep(0.03 * upper, 0.25 * upper, Math.hypot(pose.e[0] - hang.e[0], pose.e[1] - hang.e[1], pose.e[2] - hang.e[2])))
-      : this.restNear
-    // And only once it has stayed there: an arm let fall swings through where it hangs and a little past, and the
-    // portrait's arm would show for the frame it passes.
-    this.restStayed = this.oneLook && this.restWhole < 0.85 ? 0 : Math.min(1, this.restStayed + this.dt / STAYED)
     // Held as drawn: its elbow where the gesture has it, its hand near (a wave swings the hand, not the elbow).
     // (An arm of one look is the modelled one wherever it is: a gesture's drawn pieces, laid on as it comes to rest
     // where that gesture draws it, would be another sleeve of another cut coming up over this one, and gone as it leaves.)
@@ -1304,9 +1292,8 @@ export class Arm3DSide {
     const foot = pts.length <= 16 ? pts : Array.from({ length: 16 }, (_, k) => pts[Math.round(k * (pts.length - 1) / 15)])
     const sides: [number, number] = [arm3DCutSide(this.sides[0], -1), arm3DCutSide(this.sides[1], 1)]
     // Gone soon as it lifts: a still copy of the hanging arm beside the moving one.
-    const to = this.restWhole > 0.85 && !this.oneLook ? affineFit(g.bound.restArm.at, armPoints(this.pose)) : null
-    const [x, y, w, h] = g.bound.restArm.rect
-    const rest = to && { corners: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].flatMap(([cx, cy]) => [to[0] * cx + to[1] * cy + to[2], to[3] * cx + to[4] * cy + to[5]]), alpha: smoothstep(0.85, 1, this.restWhole) * (this.oneLook ? smoothstep(0.55, 1, this.restStayed) : 1) }
+    const { rect, at } = g.bound.restArm
+    const rest = this.restNear > 0.85 && !this.oneLook ? { corners: arm3DRestCorners(rect, at, this.pose.e, this.pose.w), alpha: smoothstep(0.85, 1, this.restNear) } : null
     // The portrait's own hand comes onto a hand turning into it over the middle of the turn only: half on, the
     // lines of its curled fingers would lie across the back of an open hand for as long as the arm takes to fall.
     const handRest = this.oneLook ? smoothstep(0.3, 0.7, stance.handRest) : stance.handRest
@@ -1528,9 +1515,6 @@ export function arm3DOnBody(q: V3, body: Arm3DBodyFrame): V3 {
   applyBodyLift(point, body.bodyLift)
   return [point.x, point.y, q[2]]
 }
-
-/** How long an arm has hung before the portrait's own arm is all there again (seconds). */
-const STAYED = 0.3
 
 /**
  * How far the sleeve's own line is still held off (1 hanging): let go over a fifth of a second from when the hand

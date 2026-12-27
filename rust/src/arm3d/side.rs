@@ -9,7 +9,7 @@ mod pose;
 use std::sync::{Arc, Mutex};
 
 use super::bake::{self, Pass, Pictures};
-use super::hung::hung_point;
+use super::hung::{hung_point, rest_corners};
 use super::look::{self, BUST_LIFTED, Wear};
 use super::math::{V3, add, hand_exactness, hypot3, mul, norm, smoothstep, sub};
 use super::mesh::{cap_reach, hand_mesh, keep_whole, palm_as_modelled, same_face, shoulder_is_bare, sleeve_aside, sleeve_mesh, wrist_mesh};
@@ -22,12 +22,10 @@ use super::reach::{Aim, HeldOff, Stance, Transit, aim_bones, aim_hand, aim_of, b
 /// `CUFF`, `WEAR`: a bust's sleeve slides to the gesture turned to's cuff, and turns into its
 /// sleeve, in about this long. `HANDOVER`: a standing figure's modelled arm comes in over its
 /// drawn one, and goes, in this long. `SWITCH`: one gesture's picture gives way to another's.
-/// `STAYED`: how long an arm has hung before the portrait's arm is all there again.
 const CUFF: f64 = 0.1;
 const WEAR: f64 = 0.35;
 const HANDOVER: f64 = 0.12;
 const SWITCH: f64 = 0.14;
-const STAYED: f64 = 0.3;
 
 /// What of her a side is bound from: her layers as they rest, their meshes, her atlas.
 pub(crate) struct Figure<'a> {
@@ -325,8 +323,6 @@ pub struct Side {
     pub(crate) carrying: Vec<(usize, [f32; 9])>,
     pose: Option<Pose>,
     rest_near: f64,
-    rest_whole: f64,
-    rest_stayed: f64,
     unlined: f64,
     /// How far a bust's gesture layers are faded out from under an arm put off its drawing (`bared`), as of the last frame.
     bared: f64,
@@ -434,8 +430,6 @@ impl Side {
             carrying: Vec::new(),
             pose: None,
             rest_near: 1.0,
-            rest_whole: 1.0,
-            rest_stayed: 1.0,
             unlined: 1.0,
             bared: 0.0,
             faced: [0.0; 2],
@@ -1215,8 +1209,6 @@ impl Side {
             let g = &self.gestures[gi];
             self.bared = bared(self.bared, pose.e, [hang.e, g.motion.rest_pose(anchor).e], upper, self.aiming || g.held.is_some(), self.dt.min(1.0 / 30.0));
         }
-        self.rest_whole = if self.one_look { self.rest_near * (1.0 - smoothstep(0.03 * upper, 0.25 * upper, hypot3(pose.e[0] - hang.e[0], pose.e[1] - hang.e[1], pose.e[2] - hang.e[2]))) } else { self.rest_near };
-        self.rest_stayed = if self.one_look && self.rest_whole < 0.85 { 0.0 } else { (self.rest_stayed + self.dt / STAYED).min(1.0) };
         // Held as drawn: its elbow where the gesture has it, its hand near.
         let mut near_of: Vec<usize> = Vec::new();
         if !self.one_look {
@@ -1398,12 +1390,7 @@ impl Side {
         let side = |on: &[Followed], sign: f64| if on.is_empty() { sign * f64::INFINITY } else { sign * on.iter().filter_map(at).map(|p| sign * p[0]).fold(f64::NEG_INFINITY, f64::max) };
         let sides = [side(&self.sides[0], -1.0), side(&self.sides[1], 1.0)];
         let g = &self.gestures[gi];
-        let to = if self.rest_whole > 0.85 && !self.one_look { affine_fit(&g.bound.rest_arm.2, &look::arm_points(&pose)) } else { None };
-        let [x, y, w, h] = g.bound.rest_arm.1;
-        let rest = to.map(|to| {
-            let corners: Vec<f64> = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].iter().flat_map(|[cx, cy]| [to[0] * cx + to[1] * cy + to[2], to[3] * cx + to[4] * cy + to[5]]).collect();
-            (corners, smoothstep(0.85, 1.0, self.rest_whole) * if self.one_look { smoothstep(0.55, 1.0, self.rest_stayed) } else { 1.0 })
-        });
+        let rest = (self.rest_near > 0.85 && !self.one_look).then(|| (rest_corners(g.bound.rest_arm.1, &g.bound.rest_arm.2, pose.e, pose.w), smoothstep(0.85, 1.0, self.rest_near)));
         let hand_rest = if self.one_look { smoothstep(0.3, 0.7, stance.hand_rest) } else { stance.hand_rest };
         let held = self.held_mesh(gi, placed);
         let bound = self.gestures[gi].bound.clone();

@@ -27,6 +27,18 @@ extension Arm3D {
         return P2(c.x + vx * along - vy * off, c.y + vy * along + vx * off)
     }
 
+    /// `arm3DRestCorners`: the corners (x, y each, clockwise from the top left) of the portrait's hanging forearm
+    /// (its `rect`, the arm's points hanging `at`) where the forearm runs from `elbow` to `wrist` now. By the forearm
+    /// alone: fitted to the whole arm, an arm that bends as she sways would shear it, and it would come out beside
+    /// the modelled one.
+    static func restCorners(_ rect: SIMD4<Double>, _ at: [Double], _ elbow: V3, _ wrist: V3) -> [Double] {
+        let x = rect[0], y = rect[1], w = rect[2], h = rect[3]
+        return [P2(x, y), P2(x + w, y), P2(x + w, y + h), P2(x, y + h)].flatMap { (p: P2) -> [Double] in
+            let q = boneBorne(V3(at[2], at[3], 0), V3(at[4], at[5], 0), elbow, wrist, p)
+            return [q.x, q.y]
+        }
+    }
+
     /// `arm3DUpperSide`: which side of the elbow's middle a point of the canvas lies, `n·p + c` over 0 on the upper arm's,
     /// under on the forearm's, as (nx, ny, c). Of an arm folded onto itself, neither.
     static func upperSide(_ s: V3, _ e: V3, _ w: V3) -> V3 {

@@ -1299,6 +1299,18 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
     #expect(abs(Arm3D.lineHeldOff(0.9, 0.925, 0.02) - 0.8) < 1e-12)
 }
 
+/// `arm3DRestCorners`: the portrait's forearm under a bending arm goes with the forearm alone, as wide as drawn.
+@Test func thePortraitsForearmUnderABendingArmGoesWithTheForearmAlone() {
+    let at = [90.0, 100, 100, 200, 100, 300, 104, 310]
+    func near(_ elbow: Arm3D.V3, _ wrist: Arm3D.V3, _ want: [Double]) {
+        let got = Arm3D.restCorners([70, 200, 60, 120], at, elbow, wrist)
+        #expect(got.count == want.count && zip(got, want).allSatisfy { abs($0 - $1) < 1e-9 }, "\(got)")
+    }
+    // Hanging as drawn, its own rectangle; swung off to the side and seen shorter, 0.8 as long, and as wide.
+    near([100, 200, 0], [100, 300, 0], [70, 200, 130, 200, 130, 320, 70, 320])
+    near([110, 190, 5], [158, 254, 9], [86, 208, 134, 172, 191.6, 248.8, 143.6, 284.8])
+}
+
 /// `affineFit`, worked by hand: an exact map recovered, a least-squares one on a square, none on a line.
 @Test func anAffineMapIsFitByLeastSquaresAndNoneOnALine() throws {
     let square = [0.0, 0, 1, 0, 0, 1, 1, 1]

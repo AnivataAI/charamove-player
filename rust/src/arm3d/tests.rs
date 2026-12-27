@@ -2224,3 +2224,15 @@ fn a_busts_foot_is_her_bodys_with_her_arms_outermost_while_a_swinging_piece_rest
     // An arm within her body's width gives it nothing.
     assert_eq!(foot(&[5, 1, 2]), at(&[[1, 2], [1, 3]]));
 }
+
+#[test]
+fn the_portraits_forearm_under_a_bending_arm_goes_with_the_forearm_alone_as_wide_as_drawn() {
+    let at = [90.0, 100.0, 100.0, 200.0, 100.0, 300.0, 104.0, 310.0];
+    let near = |elbow: V3, wrist: V3, want: [f64; 8]| {
+        let got = super::hung::rest_corners([70.0, 200.0, 60.0, 120.0], &at, elbow, wrist);
+        assert!(got.len() == 8 && got.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-9), "{got:?}");
+    };
+    // Hanging as drawn, its own rectangle; swung off to the side and seen shorter, 0.8 as long, and as wide.
+    near([100.0, 200.0, 0.0], [100.0, 300.0, 0.0], [70.0, 200.0, 130.0, 200.0, 130.0, 320.0, 70.0, 320.0]);
+    near([110.0, 190.0, 5.0], [158.0, 254.0, 9.0], [86.0, 208.0, 134.0, 172.0, 191.6, 248.8, 143.6, 284.8]);
+}
