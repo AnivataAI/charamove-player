@@ -353,7 +353,7 @@ for (const [name, colour] of [['skirt', [180, 40, 60]], ['seat', skin]] as const
 }
 {
   // shadeHiddenBackHair: hair of one colour, dyed dark above and light below, short of the neck it is behind, showing
-  // only at its top, and showing too little to read.
+  // only at its top, showing too little to read, ending in thin locks, and fewer rows than bands.
   let seed = 11
   const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648)
   const picture = (width: number, height: number, tone: (v: number) => number[], alpha: (u: number, v: number) => number) => {
@@ -372,6 +372,8 @@ for (const [name, colour] of [['skirt', [180, 40, 60]], ['seat', skin]] as const
   for (const [width, height, tone, alpha, across] of [
     [60, 80, one, whole, 0.6], [60, 80, dyed, whole, 0.6], [37, 101, dyed, (u: number, v: number) => (v < 0.7 ? 255 : 0), 0.7],
     [50, 70, dyed, (u: number, v: number) => (v < 0.2 || (u > 0.2 && u < 0.8) ? 255 : 120), 0.7], [30, 30, one, whole, 0.95],
+    [120, 160, dyed, (u: number, v: number) => (v < 0.5 || Math.abs(u - 0.5) < 0.3 || Math.abs(Math.abs(u - 0.5) - 0.4) < 0.06 ? 255 : 0), 0.6],
+    [44, 31, dyed, whole, 0.5],
   ] as const) {
     const hair = { x: 20, y: 30, w: 120, h: 180 }
     const image = picture(width, height, tone, alpha)

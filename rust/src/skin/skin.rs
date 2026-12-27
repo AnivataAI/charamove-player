@@ -211,6 +211,8 @@ fn fit_line(points: impl Iterator<Item = (f64, f64)>) -> impl Fn(f64) -> f64 {
 const BANDS: usize = 48;
 const REACH: usize = 3;
 const ENOUGH: f64 = 0.02;
+/// What lies within this many canvas pixels of where the hair ends is its outline, not its shadow.
+const OUTLINE: f64 = 4.0;
 
 /// `shadeBackHair`: none when nothing of the back hair is covered or too little of it shows.
 fn shade_back_hair(hair: Bounds, image: &Art, head: &[(Bounds, Art)]) -> Option<Art> {
@@ -223,12 +225,19 @@ fn shade_back_hair(hair: Bounds, image: &Art, head: &[(Bounds, Art)]) -> Option<
     let covered = covered(hair, width, height, head, 230);
     // By band and lightness: how many pixels show, and the sums of their channels.
     let mut tones = vec![[[0.0f64; 4]; 256]; BANDS];
-    let (mut shows, mut hidden) = ([0.0f64; BANDS], 0);
-    for p in (0..count).filter(|p| pixels[p * 4 + 3] >= 250) {
-        if covered[p] != 0 {
-            hidden += 1;
-            continue;
-        }
+    let mut shows = [0.0f64; BANDS];
+    let solid: Vec<u8> = (0..count).map(|p| (pixels[p * 4 + 3] >= 250) as u8).collect();
+    let inside = inside_distance(&solid, width, height);
+    let shown = |p: &usize| solid[*p] != 0 && covered[*p] == 0;
+    let hidden = (0..count).any(|p| solid[p] != 0 && covered[p] != 0);
+    let all = (0..count).filter(shown).count();
+    if !hidden || all < 200 {
+        return None;
+    }
+    let within = (0..count).filter(shown).filter(|p| inside[*p] as f64 > OUTLINE / pixel_x).count();
+    // Hair that is thin all over is read outline and all.
+    let (outline, read_of) = if within < 200 { (0.0, all) } else { (OUTLINE / pixel_x, within) };
+    for p in (0..count).filter(shown).filter(|p| inside[*p] as f64 > outline) {
         let band = p / width * BANDS / height;
         let tone = &mut tones[band][light(pixels, p).floor() as usize];
         tone[0] += 1.0;
@@ -237,11 +246,7 @@ fn shade_back_hair(hair: Bounds, image: &Art, head: &[(Bounds, Art)]) -> Option<
         }
         shows[band] += 1.0;
     }
-    let all: f64 = shows.iter().sum();
-    if hidden == 0 || all < 200.0 {
-        return None;
-    }
-    let read: Vec<[f64; 3]> = (0..BANDS).map(|band| shadow_near(&tones, &shows, band, (all * ENOUGH).max(200.0))).collect();
+    let read: Vec<[f64; 3]> = (0..BANDS).map(|band| shadow_near(&tones, &shows, band, (read_of as f64 * ENOUGH).max(200.0))).collect();
     // Each band's tone with its neighbours', so that no step shows where one reaches further than the next.
     let shadows: Vec<[f64; 3]> = (0..BANDS)
         .map(|band| {
@@ -614,7 +619,7 @@ mod tests {
         let art = |v: &serde_json::Value| Art { width: v["width"].as_u64().unwrap() as usize, height: v["height"].as_u64().unwrap() as usize, pixels: crate::tests_support::base64(v["pixels"].as_str().unwrap()) };
         let bounds = |v: &serde_json::Value| ["x", "y", "w", "h"].map(|k| v[k].as_f64().unwrap());
         let cases = all["backHair"].as_array().unwrap();
-        assert_eq!(cases.len(), 5);
+        assert_eq!(cases.len(), 7);
         for (n, c) in cases.iter().enumerate() {
             let head: Vec<(Bounds, Art)> = c["head"].as_array().unwrap().iter().map(|v| (bounds(&v["layer"]), art(v))).collect();
             let got = shade_back_hair(bounds(&c["hair"]), &art(&c["image"]), &head);

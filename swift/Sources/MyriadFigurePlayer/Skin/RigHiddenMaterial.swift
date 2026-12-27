@@ -155,8 +155,9 @@ enum RigHiddenMaterial {
 
     /// The back hair's shadow is read by height, in this many bands down the hair, each from the hair that
     /// shows within `reachOfBand` bands of it, or further where that is less than `enoughShows` of all
-    /// that shows, or 200 pixels (hiddenHair.ts).
-    private static let bands = 48, reachOfBand = 3, enoughShows = 0.02
+    /// that shows, or 200 pixels (hiddenHair.ts). What lies within `outlineWidth` canvas pixels of where
+    /// the hair ends is its outline, not its shadow.
+    private static let bands = 48, reachOfBand = 3, enoughShows = 0.02, outlineWidth = 4.0
 
     /// Behind the head the back hair is the inside of the hair in its own shadow: what the face, ears
     /// and neck cover takes the dark tone of what shows at its height, blending into the drawn hair at its edge.
@@ -166,17 +167,26 @@ enum RigHiddenMaterial {
         let pixelX = hair.w / Double(width), count = width * height
         let covered = RigPixelMasks.covered(hair,width: width,height: height,by: head,threshold: 230)
         // By band and lightness: how many pixels show, and the sums of their channels.
-        var tones = [Double](repeating: 0,count: bands * 256 * 4), shows = [Double](repeating: 0,count: bands), hidden = 0
-        for p in 0..<count where pixels[p * 4 + 3] >= 250 {
+        var tones = [Double](repeating: 0,count: bands * 256 * 4), shows = [Double](repeating: 0,count: bands)
+        var solid = [UInt8](repeating: 0,count: count)
+        for p in 0..<count where pixels[p * 4 + 3] >= 250 { solid[p] = 1 }
+        let inside = RigPixelMasks.insideDistance(solid,width: width,height: height)
+        var hidden = 0, all = 0, within = 0
+        for p in 0..<count where solid[p] != 0 {
             if covered[p] != 0 { hidden += 1; continue }
+            all += 1
+            if Double(inside[p]) > outlineWidth / pixelX { within += 1 }
+        }
+        guard hidden > 0, all >= 200 else { return nil }
+        // Hair that is thin all over is read outline and all.
+        let outline = within < 200 ? 0 : outlineWidth / pixelX, readOf = within < 200 ? all : within
+        for p in 0..<count where solid[p] != 0 && covered[p] == 0 && Double(inside[p]) > outline {
             let band = p / width * bands / height, tone = (band * 256 + Int(floor(RigPixelMasks.lightness(pixels,p)))) * 4
             tones[tone] += 1
             for channel in 0..<3 { tones[tone + channel + 1] += Double(pixels[p * 4 + channel]) }
             shows[band] += 1
         }
-        let all = shows.reduce(0,+)
-        guard hidden > 0, all >= 200 else { return nil }
-        let read = (0..<bands).map { shadowNear(tones,shows,$0,max(200,all * enoughShows)) }
+        let read = (0..<bands).map { shadowNear(tones,shows,$0,max(200,Double(readOf) * enoughShows)) }
         // Each band's tone with its neighbours', so that no step shows where one reaches further than the next.
         let shadows = (0..<bands).map { band -> [Double] in
             let above = read[max(0,band - 1)], under = read[min(bands - 1,band + 1)]

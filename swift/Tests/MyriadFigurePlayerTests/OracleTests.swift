@@ -210,7 +210,7 @@ func nonEmpty(_ value: [Any]?, sourceLocation: SourceLocation = #_sourceLocation
         return .init(x: oracleNumber(b["x"]), y: oracleNumber(b["y"]), w: oracleNumber(b["w"]), h: oracleNumber(b["h"]), side: nil)
     }
     let cases = try #require(try figureOracle()["backHair"] as? [[String: Any]])
-    #expect(cases.count == 5)
+    #expect(cases.count == 7)
     for (n, c) in cases.enumerated() {
         let head = try #require(c["head"] as? [[String: Any]]).map { (try bounds($0["layer"]), try raster($0)) }
         let got = RigHiddenMaterial.shadeBackHair(hair: try bounds(c["hair"]), image: try raster(try #require(c["image"] as? [String: Any])), head: head)

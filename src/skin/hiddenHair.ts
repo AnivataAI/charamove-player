@@ -18,12 +18,14 @@ const BANDS = 48
 const REACH = 3
 /** A band with less of the hair in reach than this share of all that shows, or 200 pixels, reaches further. */
 const ENOUGH = 0.02
+/** What lies within this many canvas pixels of where the hair ends is its outline, not its shadow: thin locks are full of it. */
+const OUTLINE = 4
 /** The shade blends into what was there over this many canvas pixels inside the covered part. */
 const FEATHER = 8
 
 /**
  * Behind the head the back hair is the inside of the hair, in its own
- * shadow: a rigger paints it as one dark tone of the hair, so a
+ * shadow: a rigger paints it in the hair's dark tone, so a
  * turning face uncovers the back of the coiffure, not a stain. A
  * decomposition paints there whatever it guessed, often a pale wash. What the
  * face, ears and neck cover takes that dark tone, read at its own height (hair
@@ -57,13 +59,24 @@ export function shadeHiddenBackHair(
   // The hair's own shadow, read from what shows: its darker tones, as drawn.
   const tones = Array.from({ length: BANDS }, () => new Float64Array(256 * 4))
   const shows = new Float64Array(BANDS)
-  let hidden = 0
+  const solid = new Uint8Array(width * height)
+  for (let p = 0; p < width * height; p++) solid[p] = pixels[p * 4 + 3] >= 250 ? 1 : 0
+  const inside = maskInsideDistance(solid, width, height)
+  let [hidden, all, within] = [0, 0, 0]
   for (let p = 0; p < width * height; p++) {
-    if (pixels[p * 4 + 3] < 250) continue
+    if (!solid[p]) continue
     if (covered[p]) {
       hidden++
       continue
     }
+    all++
+    if (inside[p] > OUTLINE / pixelX) within++
+  }
+  if (hidden === 0 || all < 200) return null
+  // Hair that is thin all over is read outline and all.
+  const outline = within < 200 ? 0 : OUTLINE / pixelX
+  for (let p = 0; p < width * height; p++) {
+    if (!solid[p] || covered[p] || inside[p] <= outline) continue
     const [r, g, b] = [pixels[p * 4], pixels[p * 4 + 1], pixels[p * 4 + 2]]
     const band = Math.floor((Math.floor(p / width) * BANDS) / height)
     const tone = Math.floor(r * 0.299 + g * 0.587 + b * 0.114) * 4
@@ -73,9 +86,7 @@ export function shadeHiddenBackHair(
     tones[band][tone + 3] += b
     shows[band]++
   }
-  const all = shows.reduce((sum, count) => sum + count, 0)
-  if (hidden === 0 || all < 200) return null
-  const shadows = smooth(tones.map((_, band) => shadowNear(tones, shows, band, Math.max(200, all * ENOUGH))))
+  const shadows = smooth(tones.map((_, band) => shadowNear(tones, shows, band, Math.max(200, (outline > 0 ? within : all) * ENOUGH))))
   const distance = maskInsideDistance(covered, width, height)
   const feather = Math.max(1, FEATHER / pixelX)
   const out = new Uint8ClampedArray(pixels)
