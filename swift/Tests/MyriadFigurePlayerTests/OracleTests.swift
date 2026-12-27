@@ -199,3 +199,22 @@ func nonEmpty(_ value: [Any]?, sourceLocation: SourceLocation = #_sourceLocation
         #expect(got?.pixels == want, "case \(n)")
     }
 }
+
+@Test func herBackHairTakesTheShadowTheReferenceGivesIt() throws {
+    func raster(_ v: [String: Any]) throws -> RigContactRaster {
+        let text = try #require(v["pixels"] as? String)
+        return .init(width: Int(oracleNumber(v["width"])), height: Int(oracleNumber(v["height"])), pixels: [UInt8](try #require(Data(base64Encoded: text))))
+    }
+    func bounds(_ v: Any?) throws -> RigLayerBounds {
+        let b = try #require(v as? [String: Any])
+        return .init(x: oracleNumber(b["x"]), y: oracleNumber(b["y"]), w: oracleNumber(b["w"]), h: oracleNumber(b["h"]), side: nil)
+    }
+    let cases = try #require(try figureOracle()["backHair"] as? [[String: Any]])
+    #expect(cases.count == 8)
+    for (n, c) in cases.enumerated() {
+        let head = try #require(c["head"] as? [[String: Any]]).map { (try bounds($0["layer"]), try raster($0)) }
+        let got = RigHiddenMaterial.shadeBackHair(hair: try bounds(c["hair"]), image: try raster(try #require(c["image"] as? [String: Any])), head: head)
+        let want = (c["out"] as? String).flatMap { Data(base64Encoded: $0) }.map { [UInt8]($0) }
+        #expect(got?.pixels == want, "case \(n)")
+    }
+}
