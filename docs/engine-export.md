@@ -1,6 +1,6 @@
 # Exporting a figure to a game engine
 
-A figure leaves Myriad for a game engine as a **bundle**: the figure package as it is (docs/format.md), the list of
+A figure goes to a game engine as a **bundle**: the figure package as it is (docs/format.md), the list of
 parameters that move it, optionally the figure pre-drawn as sequence frames, and the player's license, in one folder
 or zip. One program writes bundles, the Rust crate in `export/` (`myriad_figure_export`), so the studio, scripts and
 CI make the same bundle from the same package.
