@@ -11,6 +11,8 @@ const Y: Vec3 = [0, 1, 0]
 const Z: Vec3 = [0, 0, 1]
 /** A leg is never quite straight: at its longest it is this much of what its two bones come to. */
 const LONGEST = 0.9995
+/** And an ankle never quite at its hip, from where it would lie in no direction. */
+const SHORTEST = 1
 
 /** How the hips are turned and moved. */
 export interface Hips { turn: Turn, by: Vec3, affine: Affine }
@@ -84,6 +86,10 @@ export class LegsMotion {
       ankle = plus(hip, minus(ankle, hip), longest / far)
       far = longest
     }
+    if (far < SHORTEST) {
+      ankle = plus(hip, unit(drawn), SHORTEST)
+      far = SHORTEST
+    }
     const down = unit(minus(ankle, hip))
     const along = (upper * upper - lower * lower + far * far) / (2 * far)
     const out = Math.sqrt(Math.max(0, upper * upper - along * along))
@@ -145,7 +151,8 @@ export class LegsMotion {
     const top = heights[0]!
     const foot = heights[atAnkle]!
     for (let r = 0; r < n; r++) {
-      const share = trousers ? smoothstep(0, 1, (top - heights[r]!) / (top - foot)) : smoothstep(heights[atHip]!, foot, heights[r]!)
+      const from = trousers ? top : heights[atHip]!
+      const share = smoothstep(0, 1, (from - heights[r]!) / (from - foot || 1))
       points[r] = plus(plus(points[r]!, first), rest, share)
     }
     return { points, turns }

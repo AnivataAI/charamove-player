@@ -81,6 +81,15 @@ test('legs that are not whole are refused', () => {
   assert.equal(refused(m => m.legs!.bones.pop()), 'legs.bones')
   assert.equal(refused(m => m.legs!.bones.reverse()), 'legs.bones[1].hip')
   assert.equal(refused(m => m.legs!.bones[1].thigh = [1, 2]), 'legs.bones[1].thigh')
+  assert.equal(refused(m => m.legs!.bones[0].thigh = Array.from<number>({ length: 65 }).fill(40)), 'legs.bones[0].thigh')
+  // A coat and a skirt of as many vertices as there may be.
+  assert.equal(refused((m) => {
+    m.geometry.bytes = 1e7
+    for (const name of ['coat', 'skirt']) Object.assign(part(m, name).positions!, { at: 0, count: 65520 })
+    for (const name of ['coat', 'skirt']) Object.assign(part(m, name).drawn!, { at: 0, count: 65520 })
+    for (const name of ['coat', 'skirt']) part(m, name).triangles!.at = 0
+    part(m, 'skirt').ring = 1040
+  }), 'parts')
   assert.equal(refused(m => m.legs!.bones[0].ankle[1] = m.legs!.bones[0].knee[1]), 'legs.bones[0].ankle')
   assert.equal(refused(m => delete part(m, 'foot1').side), `${at('foot1', SKIRTED)}.side`)
   assert.equal(refused(m => delete part(m, 'pelvis').ring), `${at('pelvis', SKIRTED)}.ring`)

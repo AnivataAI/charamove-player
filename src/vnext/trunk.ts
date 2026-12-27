@@ -76,6 +76,11 @@ export class TrunkMotion {
     return hold === 'neck' ? 0.8 * (1 - smoothstep(345, 425, level)) : 1 - smoothstep(290, 430, level)
   }
 
+  /** The hips' own yaw, in degrees, that all above them goes along with. */
+  get hipYaw(): number {
+    return this.ride ? this.pose.hip.yaw : 0
+  }
+
   /** How much of the trunk's yaw the hips take. */
   get hipsYawShare(): number {
     return this.yawShare(HIPS_LEVEL)

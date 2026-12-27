@@ -161,9 +161,9 @@ uniform sampler2D u_hem; // the drawing y of the skirt's lower edge at each colu
 layout(location = 0) out vec4 o_color;
 layout(location = 1) out uint o_tag;
 float hem(float x) {
-  float at = clamp(x - u_plain.place.x, 0.0, u_plain.place.z - 1.001);
+  float at = clamp(x - u_plain.place.x, 0.0, max(0.0, u_plain.place.z - 1.001));
   int i = int(at);
-  return mix(texelFetch(u_hem, ivec2(i, 0), 0).r, texelFetch(u_hem, ivec2(i + 1, 0), 0).r, at - float(i));
+  return mix(texelFetch(u_hem, ivec2(i, 0), 0).r, texelFetch(u_hem, ivec2(min(i + 1, int(u_plain.place.z) - 1), 0), 0).r, at - float(i));
 }
 /**
  * Round the side of a leg or a skirt there is no drawing: as it turns, its front is carried round, first at the outline.

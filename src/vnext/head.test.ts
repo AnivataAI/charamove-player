@@ -3,7 +3,7 @@ import type { VnextHeadManifest } from './head'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { BROAD, madeFigure, madeHand, SLIGHT } from './figure.test-support'
+import { BROAD, madeFigure, madeHand, SKIRTED, SLIGHT } from './figure.test-support'
 import { isOfHead } from './format'
 import { headLayers, headRegion, layersBehind, readVnextHeadManifest, stagedLayers, VNEXT_HEAD_FORMAT, VNEXT_HEAD_VERSION } from './head'
 import { readHandMesh, readSurfaces } from './load'
@@ -97,6 +97,18 @@ test('the head turns with the trunk and by itself', () => {
   assert.ok(Math.abs(turn.yaw - 15 * DEG) < 1e-9)
   assert.ok(Math.abs(turn.roll - 1 * DEG) < 1e-9)
   assert.ok(Math.abs(turn.nod - 10 * DEG) < 1e-9)
+})
+
+test('the head turns with the hips where there are any, and with the whole figure', () => {
+  for (const [build, yaw] of [[SLIGHT, 20], [SKIRTED, 50]] as const) {
+    const { manifest } = figure(build)
+    const trunk = new TrunkMotion(manifest)
+    const pose = patchPose(standingPose(), { turn: 20, hip: { yaw: 30, roll: 8 } })
+    trunk.setPose(pose)
+    const turn = headTurnOn(trunk, pose, manifest.landmarks.chin + 30)
+    assert.ok(Math.abs(turn.yaw - yaw * DEG) < 1e-9, `${turn.yaw / DEG}`)
+    assert.equal(turn.roll, 0)
+  }
 })
 
 test('a head lies before all it covers, and what hangs behind it behind all of the figure', () => {

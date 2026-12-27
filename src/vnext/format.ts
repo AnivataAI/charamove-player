@@ -232,6 +232,10 @@ export class VnextPackageError extends Error {
 const LARGEST = 1e6
 /** A drawing's height at most: its heights are gone through one by one. */
 const MOST_HEIGHT = 16384
+/** A thigh is felt by the skirt in as many pieces as it has measures. */
+const MOST_THIGH = 64
+/** Vertices of the garments times the skirt's, at most: for each of a coat's the nearest of the skirt's are looked for. */
+const MOST_PAIRS = 2 ** 29
 /** Parts at most: a tag has 8 bits for them, of which 0 is nothing and 255 a painted head. */
 const MOST_PARTS = 254
 /** Vertices of a surface at most: an index has 16 bits. */
@@ -312,7 +316,7 @@ function readLegs(value: unknown): Json {
     const bone = object(each, field)
     for (const joint of ['hip', 'knee', 'ankle']) numbers(bone[joint], 2, `${field}.${joint}`)
     numbers(bone.widths, 3, `${field}.widths`)
-    if (!Array.isArray(bone.thigh) || bone.thigh.length < 3) throw new VnextPackageError(`${field}.thigh`, 'This figure package needs at least 3 numbers')
+    if (!Array.isArray(bone.thigh) || bone.thigh.length < 3 || bone.thigh.length > MOST_THIGH) throw new VnextPackageError(`${field}.thigh`, `This figure package needs 3 to ${MOST_THIGH} numbers`)
     numbers(bone.thigh, bone.thigh.length, `${field}.thigh`)
     above((bone.knee as number[])[1], (bone.hip as number[])[1]!, `${field}.knee`)
     above((bone.ankle as number[])[1], (bone.knee as number[])[1]!, `${field}.ankle`)
@@ -426,7 +430,11 @@ export function readVnextManifest(value: unknown): VnextManifest {
     if (!(m.parts as VnextPart[]).some(p => p.role === 'arm' && p.side === side)) throw new VnextPackageError('parts', 'This figure package is missing an arm')
     if (legs && (m.parts as VnextPart[]).filter(p => p.role === 'leg' && p.side === side).length !== 1) throw new VnextPackageError('parts', 'This figure package needs one surface to a leg')
   }
-  if ((m.parts as VnextPart[]).filter(p => p.role === 'skirt').length > 1) throw new VnextPackageError('parts', 'This figure package has more than one skirt')
+  const skirts = (m.parts as VnextPart[]).filter(p => p.role === 'skirt')
+  if (skirts.length > 1) throw new VnextPackageError('parts', 'This figure package has more than one skirt')
+  const garments = (m.parts as VnextPart[]).filter(p => p.role === 'trunk' && p.material === 'garment')
+  const pairs = garments.reduce((sum, p) => sum + p.positions!.count, 0) * (skirts[0]?.positions!.count ?? 0)
+  if (pairs > MOST_PAIRS) throw new VnextPackageError('parts', 'This figure package has too large a coat over its skirt')
   return value as VnextManifest
 }
 

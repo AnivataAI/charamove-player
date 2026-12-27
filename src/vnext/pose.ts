@@ -125,13 +125,14 @@ function blend(a: unknown, b: unknown, share: number, there = 0): Tree {
 
 /** Throws a VnextPackageError naming the first value that is no number, or the finger that is short of one. */
 export function checkPose(pose: Readonly<VnextPose>): void {
-  const numbers = (values: readonly number[], length: number, field: string) => {
+  const numbers = (values: readonly (number | undefined)[], length: number, field: string) => {
     if (values.length < length || !values.every(Number.isFinite)) throw new VnextPackageError(field, 'This pose is malformed')
   }
-  const { hip } = pose
+  // A frame stored by an older player has neither hips nor feet.
+  const hip: Partial<VnextPose['hip']> = pose.hip ?? {}
   numbers([hip.x, hip.y, hip.z, hip.yaw, hip.roll, hip.tilt], 6, 'hip')
   for (const side of ['leftFoot', 'rightFoot'] as const) {
-    const foot = pose[side]
+    const foot: Partial<VnextFootPose> = pose[side] ?? {}
     numbers([foot.x, foot.y, foot.z, foot.pitch, foot.yaw], 5, side)
   }
   numbers([pose.turn, pose.yaw, pose.side, pose.forward, pose.breath, pose.blood, pose.wind, pose.head.yaw, pose.head.roll, pose.head.nod], 10, 'pose')

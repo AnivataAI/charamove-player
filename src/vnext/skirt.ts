@@ -107,7 +107,7 @@ class RoundLegs {
       const px = x - c[o]!
       const py = y - c[o + 1]!
       const pz = z - c[o + 2]!
-      const t = clamp((px * c[o + 3]! + py * c[o + 4]! + pz * c[o + 5]!) / c[o + 6]!, 0, 1)
+      const t = clamp((px * c[o + 3]! + py * c[o + 4]! + pz * c[o + 5]!) / (c[o + 6]! || 1), 0, 1)
       least = Math.min(least, Math.hypot(px - c[o + 3]! * t, py - c[o + 4]! * t, pz - c[o + 5]! * t) - c[o + 7]! - c[o + 8]! * t)
     }
     return least
@@ -525,6 +525,9 @@ function curve(t: number): number[] {
 const NEAREST = 10
 const NEAR = 300
 
+/** Behind the middle by this much, a vertex is of the back: a coat's edge at the side lies on the middle, and comes back from the package a little to either side of it. */
+const BEHIND = -0.01
+
 /** A coat worn over the skirt: below the waist it lies on the skirt and goes where the skirt goes. */
 export class OverSkirt {
   private readonly vertices: number[] = []
@@ -550,26 +553,30 @@ export class OverSkirt {
     for (let v = 0; v < positions.length / 3; v++) {
       const [x, y, z] = positions.subarray(v * 3, v * 3 + 3) as unknown as Vec3
       if (y > from) continue
+      const behind = z < BEHIND
       // Every other vertex of the skirt that is on the same side of it, front or back; a ring too far up or down has none.
       const found: [far: number, vertex: number][] = []
+      // How far the last of them is, once there are enough.
+      let worst = Infinity
       const [at] = ringAt(heights, y)
       for (const step of [-1, 1]) {
         for (let r = step < 0 ? at : at + 1; r >= 0 && r < spans.length; r += step) {
           const [low, high] = spans[r]!
           const least = Math.max(0, low - y, y - high) ** 2
-          if (found.length === NEAREST && least > found.at(-1)![0]) {
+          if (least > worst) {
             // Rings lean a little: a few further on may still reach nearer.
-            if (Math.abs(heights[r]! - y) > Math.sqrt(found.at(-1)![0]) + high - low) break
+            if (Math.abs(heights[r]! - y) > Math.sqrt(worst) + high - low) break
             continue
           }
           for (let u = r * ring; u < (r + 1) * ring; u += 2) {
-            if (skirt[u * 3 + 2]! < 0 !== z < 0) continue
+            if (skirt[u * 3 + 2]! < BEHIND !== behind) continue
             const far = (skirt[u * 3]! - x) ** 2 + (skirt[u * 3 + 1]! - y) ** 2
-            if (found.length === NEAREST && far >= found.at(-1)![0]) continue
+            if (far >= worst) continue
             let i = found.length
             while (i > 0 && found[i - 1]![0] > far) i--
             found.splice(i, 0, [far, u])
             if (found.length > NEAREST) found.pop()
+            if (found.length === NEAREST) worst = found[NEAREST - 1]![0]
           }
         }
       }
@@ -584,7 +591,7 @@ export class OverSkirt {
       })
       const taken = smoothstep(from, from - 54, y)
       share.push(taken)
-      off.push(Math.max(0, depth + 9 - Math.abs(z)) * (z < 0 ? -1 : 1) * (1 - smoothstep(20, 60, Math.sqrt(found[0]![0]))) * smoothstep(0, 0.15, taken))
+      off.push(Math.max(0, depth + 9 - Math.abs(z)) * (behind ? -1 : 1) * (1 - smoothstep(20, 60, Math.sqrt(found[0]![0]))) * smoothstep(0, 0.15, taken))
     }
     this.nearest = Uint16Array.from(nearest)
     this.weights = Float32Array.from(weights)

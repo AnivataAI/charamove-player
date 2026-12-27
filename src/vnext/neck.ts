@@ -13,7 +13,7 @@ const PIVOT_DEPTH = 10
 export function headTurnOn(trunk: TrunkMotion, pose: Readonly<VnextPose>, pivotY: number): HeadTurn {
   // The trunk's lean fades out only well below the neck, so that all of it is there.
   return {
-    yaw: trunk.yawAt(-pivotY) + (pose.head.yaw + pose.hip.yaw + pose.turn) * DEG,
+    yaw: trunk.yawAt(-pivotY) + (pose.head.yaw + trunk.hipYaw + pose.turn) * DEG,
     nod: (pose.forward + pose.head.nod) * DEG,
     roll: (pose.side + pose.head.roll) * DEG,
   }

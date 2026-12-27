@@ -130,7 +130,7 @@ covered skin plain, or keeps the garment on them.
 | `height` | the height of the whole drawing, feet and all, at most 16 384 |
 | `waist`, `crotch` | drawing y, the one above the other |
 | `trousers` | whether the pelvis and both legs are one pair of trousers: one cloth, with no line and no jump in its light where they meet or at the waist |
-| `bones` | two legs, the picture's left first: `hip`, `knee`, `ankle` as `[x, y]`, each below the one before; `widths`, half the leg's width at those three; `thigh`, at least three of those, evenly spaced from the hip to the knee |
+| `bones` | two legs, the picture's left first: `hip`, `knee`, `ankle` as `[x, y]`, each below the one before; `widths`, half the leg's width at those three; `thigh`, 3 to 64 of those, evenly spaced from the hip to the knee |
 
 Parts with these roles belong to them, and only a figure with `legs` has any:
 
@@ -197,7 +197,8 @@ is not, colours premultiplied. `src/vnext/pose.ts` describes every value of a po
 On a figure with legs a pose also has `hip`, where the hips are from where they were drawn and how they are turned, and
 `leftFoot` and `rightFoot`, where the feet are. The feet stay where they are put and the knees bend by what is left:
 `{ hip: { y: -200 } }` is a squat. A foot out of reach comes only as far as the leg is long. `turn` turns the whole figure,
-feet and all, on any figure. Past some 45° there is nothing painted that would be seen, and nothing keeps a leg out of the
+feet and all, on any figure. A foot
+nearer to its hip than thigh and shin differ in length would need a longer thigh, and is given one. Past some 45° there is nothing painted that would be seen, and nothing keeps a leg out of the
 other or a foot out of the ground.
 
 There is no package entry for this player yet: it is reached by its source path.
