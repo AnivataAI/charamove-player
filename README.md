@@ -22,8 +22,8 @@ Charamove Player draws **figures**: flat drawings split into layers, which can t
 - Turns and tilts the head, moves the body, and shapes the eyes, brows and mouth from about 70 parameters.
 - Swings hair, clothes and ornaments with physics. Breathing, blinking and a slight idle sway run on their own, and each can be turned off.
 - Lights the figure with presets or your own settings, and fades out the lower edge of a half-body figure.
-- Opens the mouth to match a microphone or an audio file, through the optional `/voice` entry.
-- Saves a pose as JSON, draws it again and blends two of them. Records actions that loop.
+- Opens the mouth to match a microphone or an audio file, through the optional `/voice` entry (web version only).
+- Saves a pose as JSON, draws it again, and fills in between two neighbouring frames. For seamless loops, it can make the breeze and the sway of a raised hand repeat in the time you set.
 - Tells you which part of the figure was clicked or touched.
 
 It does not decide what a character does or when; see [Related](#related). It also does not turn a drawing into a figure.
@@ -43,7 +43,7 @@ The Godot extension has to be built from source and does not draw everything yet
 pnpm add @myriad-you/figure-player
 ```
 
-It runs in browsers with WebGL2 and has no runtime dependencies. For the native versions, follow the README in each folder.
+It runs in browsers with WebGL2 and has no runtime dependencies. For the native versions, follow the README in each folder; those for Rust and Swift are in Chinese.
 
 ## Minimal example
 
