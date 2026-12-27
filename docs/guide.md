@@ -1,6 +1,6 @@
 # Charamove Player 使用指南
 
-网页版（npm 包 `@myriad-you/figure-player`）的用法和接口细节。先看 [README](../README.zh-CN.md) 里的安装和最小示例。原生版本、改包程序、引擎导出和开发流程见[开发说明](development.md)。
+网页版（npm 包 `@myriad-you/figure-player`）的用法和接口细节。先看 [README](../README.zh-CN.md) 里的安装和最小示例。原生版本、改包程序、引擎导出和开发流程见[开发说明](https://github.com/Myriad-You/charamove-player/blob/main/docs/development.md)。
 
 ## 边界：是什么、不是什么
 
@@ -231,7 +231,7 @@ requestAnimationFrame(function frame(now) {
 | `anime25dPlaybackFailed` | GPU 资源创建失败或图集加载/解码出错 |
 | `anime25dPlaybackVersion` | 播放包 `version` 不被当前版本支持 |
 | `anime25dPlaybackInvalid` | 第 7 版播放包缺少版本换算所需的形状字段 |
-| `anime25dPlaybackUnconvertible` | 转换为另一格式版本会丢失字段（如第 7 版无法保存署名信息） |
+| `anime25dPlaybackUnconvertible` | 转换为另一格式版本会丢失字段（如第 7 版无法保存署名信息；带 `drawing` 的第 10 版包只能写成第 10 版；带件的包不能写成第 7、8 版） |
 | `anime25dPoseVersion` | 姿势 JSON 的版本号不被支持 |
 
 ## 包格式与契约

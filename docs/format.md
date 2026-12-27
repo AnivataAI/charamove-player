@@ -1,7 +1,7 @@
-# Myriad figure package format
+# Charamove figure package format
 
-This document specifies the Myriad figure package: the data a host hands to the figure player so that it can draw and
-animate a layered 2.5D figure. It is written for a third party implementing a reader or a writer.
+This document specifies the Charamove figure package: the data a host hands to the figure player so that it can draw
+and animate a layered 2.5D figure. It is written for a third party implementing a reader or a writer.
 
 The reference implementation is Charamove Player: this repository, the package `@myriad-you/figure-player`. Where this
 document names a source file (for example `src/package/types.ts`), that file is normative for anything this document
