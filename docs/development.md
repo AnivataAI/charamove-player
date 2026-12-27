@@ -23,6 +23,8 @@
 
 [`export/`](../export)：Rust crate `myriad-figure-export`，把一个形象包写成给游戏引擎用的导出包（文件夹或 zip）：原样的包、驱动参数清单（`docs/driver.json`）、可选的序列帧、播放器的许可。各端导出都调这一份；目录结构、`bundle.json` 字段、序列帧索引和各引擎的接法见 [docs/engine-export.md](engine-export.md)。命令行：`cargo run --release --manifest-path export/Cargo.toml -- [--zip] [--frames <目录>] [--name <名字>] [--package-id <id>] <包目录> <输出>`。序列帧由本播放器画出、从画布读回（`recordFigureFrames`，在 `@myriad-you/figure-player/workbench`）：待机呼吸、眨眼、五个口型、几种表情和八个方向的转头；命令行 `pnpm record-frames <包目录> <输出目录> [--software] [--check]` 用无头 Chromium 录（见 docs/engine-export.md §4.1）。`src/fixtures/test-figure/` 是 `scripts/test-figure.ts` 用图形画出的测试形象，CI 用它，不含任何人的美术。引擎插件用的原生核心是 `rust/` 的 `FigureCore`：每帧按驱动参数和时间算出各层顶点、UV、不透明度、绘制顺序和裁剪关系，引擎自己画；它还画不了的部分列在 `docs/engine-support.json`，导出包的 `parameters.json` 里是 `engineCore`（见 docs/engine-export.md §8）。Godot 4 插件在 [`engines/godot/`](../engines/godot)：Rust 写的 GDExtension，一个 `MyriadFigure` 节点读包、把参数作为属性、用 Godot 自己的画布按序画出各层（虹膜由眼白遮罩裁剪），自带眨眼、呼吸和轻微晃动；`engines/godot/stage.sh` 构建并放进示例工程，CI 在 Linux 和 macOS 上构建并用 Godot 4.7.2 跑冒烟测试。
 
+其他引擎走 C 接口：[`engines/native/`](../engines/native) 把同一个核心编成动态库，头文件是 `engines/native/include/charamove_player.h`，用法见 [docs/engine-export.md §8.1](engine-export.md)。改接口时头文件、`src/` 和 `tests/host.c` 要一起改；测试会用系统的 C 编译器编出一个宿主程序，把它读到的每个数和 Rust 核心的逐位比对，CI 在 Linux、macOS、Windows 上都跑。引擎里的帧用 `FigureCore::read_for_frames` 读：带立体手臂的形象改用画出来的平面手臂。
+
 ## 开发、契约同步与发布
 
 ```sh
