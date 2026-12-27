@@ -439,6 +439,8 @@ function packHand(from: string, out: string, webp: number | null): void {
 
 /** Heads that lie further apart than this from place to place, in drawing pixels, are not of one picture. */
 const FAR_APART = 2
+/** And so are not two that look otherwise in more places than this. */
+const UNLIKE = 0.5
 
 function packHead(rig: string, figure: string, out: string): void {
   const file = JSON.parse(readFileSync(join(rig, 'manifest.json'), 'utf8')) as { anime25dPlayback?: Anime25DPlaybackDocument }
@@ -450,8 +452,8 @@ function packHead(rig: string, figure: string, out: string): void {
   if (!atlas.file.endsWith('.png')) throw new Error('the figure’s atlas is not a PNG: pack it without --webp to align a head to it')
   const back = layersBehind(playback)
   const { place, error } = align(paintedHead(playback, readPng(join(rig, 'atlas.png')), new Set(back)), painted(readPng(join(figure, atlas.file)), picture, picture.x, picture.y))
-  console.log(`scale ${place.scale.toFixed(5)}, x ${place.x.toFixed(2)}, y ${place.y.toFixed(2)}; apart by ${error.median.toFixed(2)} px in the middle of ${error.places} places, ${error.most.toFixed(2)} px at most in 19 of 20`)
-  if (error.median > FAR_APART) throw new Error('the two heads are not of the same picture')
+  console.log(`scale ${place.scale.toFixed(5)}, x ${place.x.toFixed(2)}, y ${place.y.toFixed(2)}; of ${error.places} places ${Math.round(error.unlike * 100)}% look otherwise, the others are apart by ${error.median.toFixed(2)} px in the middle, ${error.most.toFixed(2)} px at most in 19 of 20`)
+  if (error.unlike > UNLIKE || error.median > FAR_APART) throw new Error('the two heads are not of the same picture')
   mkdirSync(out, { recursive: true })
   const manifest: VnextHeadManifest = { format: VNEXT_HEAD_FORMAT, version: VNEXT_HEAD_VERSION, playback: 'playback.json', atlas: 'atlas.png', place, back }
   writeFileSync(join(out, 'head.json'), JSON.stringify(readVnextHeadManifest(manifest)))

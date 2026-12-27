@@ -30,15 +30,19 @@ export interface HeadPainter {
   resize: (scale: number) => void
   /**
    * Moves the head on by `seconds`. `face` is written as it is; without, the face eases to what setFace asked. `cut`
-   * lets the hair hang still.
+   * lets the head and its hair come to rest first, and ends a blink.
    */
   update: (turn: HeadTurn, seconds: number, options: { cut?: boolean, face?: Partial<VnextFace> }) => void
   setFace: (face: Partial<VnextFace>, immediate: boolean) => void
   /**
    * Draws its pictures as it stands and hands them over one by one, in whichever order comes cheapest; a canvas holds
-   * its picture only during the call. One with nothing behind the figure has its front alone. False, and none handed over, while its context is lost.
+   * its picture only during the call. One with nothing behind the figure has its front alone. False, and none handed over, while it is not ready().
    */
   pictures: (take: (which: HeadPicture, canvas: HTMLCanvasElement) => void) => boolean
+  /** Whether it can be drawn: not while its context is lost, or if its atlas could not be read again after that. */
+  ready: () => boolean
+  /** How far it is drawn face down at most, or up, in radians. */
+  furthestNod: number
   /** The point it turns about on the neck, in the drawing. */
   pivot: readonly [number, number]
   /** The part of the drawing its pictures cover. */
@@ -52,6 +56,6 @@ export interface HeadPainter {
 
 /** A head as loaded: any number of players may open it. */
 export interface VnextHead {
-  /** `again` is called when a lost context has come back and the pictures have to be asked for once more. */
-  open: (again: () => void) => Promise<HeadPainter>
+  /** `changed` is called when the head's context is lost, and when it can be drawn again: what ready() says has changed. */
+  open: (changed: () => void) => Promise<HeadPainter>
 }

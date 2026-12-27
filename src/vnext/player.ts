@@ -112,11 +112,17 @@ export class VnextPlayer {
    */
   async setHead(head: VnextHead | null): Promise<void> {
     const asked = ++this.headsAsked
-    const painter = head && await head.open(() => this.paint())
+    const painter = head && await head.open(() => this.headChanged(painter))
     if (this.disposed || asked !== this.headsAsked) return painter?.dispose()
     this.dropHead()
     if (painter) this.head = { painter, relief: null, size: 0 }
-    this.motion.raiseNeck(!!painter)
+    this.headChanged(painter)
+  }
+
+  /** The painted head can be drawn, or no longer: without it the figure shows its own. */
+  private headChanged(painter: HeadPainter | null): void {
+    if (this.disposed || painter !== (this.head?.painter ?? null)) return
+    this.motion.raiseNeck(!!painter?.ready())
     if (!this.drawn) return
     this.motion.restore(this.drawn.pose, this.drawn.loose)
     painter?.update(this.headTurn(this.drawn.pose), 0, { cut: true })
@@ -231,7 +237,8 @@ export class VnextPlayer {
   renderPose(frame: Readonly<VnextFrame>): boolean {
     if (this.disposed || frame.version !== 1 || !this.motion.fits(frame.loose)) return false
     checkPose(frame.pose)
-    if (this.head && frame.head !== undefined && !this.head.painter.restore(frame.head)) return false
+    // One that cannot be drawn now has its place taken by the figure's own.
+    if (this.head?.painter.ready() && frame.head !== undefined && !this.head.painter.restore(frame.head)) return false
     this.current = structuredClone(frame.pose)
     this.motion.restore(this.current, frame.loose)
     if (this.head && frame.head === undefined) this.head.painter.update(this.headTurn(this.current), 0, { cut: true })
@@ -243,13 +250,13 @@ export class VnextPlayer {
   private paint(): void {
     if (!this.renderer || !this.drawn) return
     const view = this.viewNow()
-    this.renderer.draw(this.motion, view, this.drawn.pose.blood, this.samples, this.headSheet(view))
+    this.renderer.draw(this.motion, view, this.drawn.pose.blood, this.samples, this.headSheet(view, this.drawn.pose))
   }
 
   /** The painted head where the figure as posed holds it. */
-  private headSheet(view: Readonly<VnextView>): HeadSheet | null {
-    const { head, figure: { manifest, surfaces }, motion: { trunk } } = this
-    if (!head || view.scale <= 0) return null
+  private headSheet(view: Readonly<VnextView>, pose: Readonly<VnextPose>): HeadSheet | null {
+    const { head, figure: { manifest, surfaces }, motion, motion: { trunk } } = this
+    if (!head?.painter.ready() || view.scale <= 0) return null
     const { painter } = head
     const size = 2 ** (Math.ceil(Math.log2(view.scale * Math.min(HEAD_SAMPLES, this.samples)) * HEAD_SIZES) / HEAD_SIZES)
     if (size !== head.size) {
@@ -258,8 +265,10 @@ export class VnextPlayer {
       head.relief = null
     }
     const relief = head.relief ??= new HeadRelief(manifest, surfaces, painter.region())
-    relief.carry(trunk)
-    return { painter, relief, place: headPlace(trunk, manifest.drawing, painter, relief.region) }
+    const place = headPlace(trunk, manifest.drawing, painter, relief.region)
+    const { nod } = this.headTurn(pose)
+    relief.carry(trunk, painter.pivot, Math.max(-painter.furthestNod, Math.min(painter.furthestNod, nod)), place, motion.surfaces)
+    return { painter, relief, place }
   }
 
   private viewNow(): VnextView {

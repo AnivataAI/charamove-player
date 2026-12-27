@@ -105,8 +105,10 @@ test('a head lies before all it covers, and what hangs behind it behind all of t
   const region = { x: center[0] - offsetX - 250, y: chin - 320, w: 500, h: 560 }
   const relief = new HeadRelief(manifest, surfaces, region)
   const trunk = new TrunkMotion(manifest)
+  const pivot = [center[0] - offsetX, chin + 30] as const
+  const carry = (of: HeadRelief) => of.carry(trunk, pivot, 0, headPlace(trunk, manifest.drawing, { pivot }, region), surfaces.map(surface => ({ surface, points: surface.positions })))
   trunk.setPose(standingPose())
-  relief.carry(trunk)
+  carry(relief)
   assert.ok(relief.depths.every(Number.isFinite))
   let met = 0
   for (const { part, positions } of surfaces) {
@@ -126,8 +128,49 @@ test('a head lies before all it covers, and what hangs behind it behind all of t
 
   // A figure without a head of its own has a depth everywhere too.
   const bare = new HeadRelief(manifest, surfaces.filter(s => !isOfHead(s.part)), region)
-  bare.carry(trunk)
+  carry(bare)
   assert.ok(bare.depths.every(Number.isFinite))
+})
+
+test('no pose brings the neck through the face, nor the clothes on the chest through the hair before them', () => {
+  const { manifest, surfaces } = figure()
+  const { manifest: handManifest, geometry } = madeHand()
+  const motion = new FigureMotion(manifest, surfaces, readHandMesh(handManifest, geometry.buffer))
+  motion.raiseNeck(true)
+  const { drawing, landmarks: { chin } } = manifest
+  const region = { x: drawing.center[0] - drawing.offsetX - 250, y: chin - 320, w: 500, h: 560 }
+  const pivot = [drawing.center[0] - drawing.offsetX, chin + 30] as const
+  const relief = new HeadRelief(manifest, surfaces, region)
+  for (const yaw of [-30, 0, 30]) {
+    for (const forward of [-10, 12]) {
+      for (const head of [{ yaw: 30, nod: 12, roll: -24 }, { yaw: -30, nod: -12, roll: 24 }, {}]) {
+        const pose = patchPose(standingPose(), { yaw, forward, head })
+        motion.update(pose, 0)
+        const place = headPlace(motion.trunk, drawing, { pivot }, region)
+        const { nod } = headTurnOn(motion.trunk, pose, pivot[1])
+        relief.carry(motion.trunk, pivot, Math.max(-0.2, Math.min(0.2, nod)), place, motion.surfaces)
+        let met = 0
+        for (const { surface: { part, positions }, points } of motion.surfaces) {
+          if (part.role !== 'body' && part.role !== 'trunk') continue
+          for (let o = 0; o < points.length; o += 3) {
+            if (part.role === 'trunk' && -positions[o + 1]! < chin) continue
+            const near = drawing.distance / (drawing.distance - points[o + 2]!)
+            const across = ((points[o]! - drawing.center[0]) * near + drawing.center[0] - place.x) / place.w * RELIEF_COLUMNS - 0.5
+            const down = ((-points[o + 1]! - drawing.center[1]) * near + drawing.center[1] - place.y) / place.h * RELIEF_ROWS - 0.5
+            if (across < 0 || down < 0 || across >= RELIEF_COLUMNS - 1 || down >= RELIEF_ROWS - 1) continue
+            // Every corner the depth here is read between.
+            for (const [c, r] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
+              const at = ((Math.floor(down) + r) * RELIEF_COLUMNS + Math.floor(across) + c) * 2
+              assert.ok(relief.depths[at]! > points[o + 2]! + part.bias, `${part.name} at yaw ${yaw}, forward ${forward}`)
+              assert.ok(relief.depths[at + 1]! < points[o + 2]! + part.bias)
+            }
+            met++
+          }
+        }
+        assert.ok(met > 50)
+      }
+    }
+  }
 })
 
 test('the neck goes on up behind the jaw only under a painted head', () => {

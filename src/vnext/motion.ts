@@ -26,7 +26,7 @@ const HAND_SWELL = 2.8
 const PALM_SWELL = 7
 /** How many times as high the neck goes above the chin under a painted head, whose chin lifts further off it. */
 const NECK_RAISED = 2.4
-/** How far back that part of it leans, to a unit up, so that no turn brings it through the face. */
+/** How far back that part of it leans, to a unit up, so that it stays inside the head (relief.ts keeps it behind the face). */
 const NECK_LEAN = 0.35
 
 /** How the arm was drawn, for telling how its light has changed: hanging, the fingers easy. */

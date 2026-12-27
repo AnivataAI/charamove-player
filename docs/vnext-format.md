@@ -185,17 +185,25 @@ drawn as ever, and a page that does not import `src/vnext/head.ts` does not carr
   there, and here the pose alone moves the body.
 - **The face.** `setFace()` takes the values of [driver.json](driver.json) but for those that move the head and the body.
   They ease as in the other player, which also blinks (`autoBlink`) and swings the hair (`physics`, `hairWind`).
-  `drawPose(pose, seconds, { face })` writes them for one frame; the jaw and the hair still have that player's own give,
-  and `cut` lets both come to rest.
+  `drawPose(pose, seconds, { face })` writes them for one frame; the jaw and the hair still have that player's own give.
+  `cut` ends a blink and lets the head hang still, so that the frame is the same whatever was drawn before it; it is
+  dearer than another frame. The breeze of `hairWind` starts from there again, but runs on by the clock: a frame that has
+  to come out the same twice is asked for with `hairWind` off.
 - **What covers what.** The head has the depth of the figure's own head, neck and chest where it lies over them, place by
   place, so a hand goes before the face or behind the head, and hair that falls forward lies on the clothes. All of its
-  front counts as one surface: a hand cannot go between two locks of the front hair.
-- **The neck** goes on up behind the jaw under a painted head, so that it does not end in sight when the chin lifts.
+  front counts as one surface: a hand cannot go between two locks of the front hair. In every pose that front is held
+  before the neck, and before the clothes below the chin, and the hair behind the figure is held behind both.
+- **The neck** goes on up behind the jaw under a painted head, so that it does not end in sight when the chin lifts. What is
+  painted there is the shadow under the jaw, drawn out: with the chin far up and to the side some of it shows.
 - `blood` does not show on a painted head, and `wind` does not move its hair.
-- `getPose()` keeps the head as it stood, so `renderPose()` draws the frame again exactly.
+- `getPose()` keeps the head as it stood, so `renderPose()` draws the frame again, but for a glint on jewellery, which is
+  only drawn live. The frame after it takes the face and the hair on from where they were before, not from the stored one.
+- While the head cannot be drawn, its own graphics context lost, the figure shows its own head, and the painted one is
+  back by itself. If its atlas cannot be read again the figure keeps its own, with a warning in the console.
 
-`vnext-pack head` finds `place` by itself, from the two heads as painted, and prints by how much they still differ over
-the head, in drawing pixels; it refuses two that are not of one picture.
+`vnext-pack head` finds `place` by itself, from the two heads as painted, looking at places all over them, and prints how
+many of those look otherwise in the two and by how much the others are apart, in drawing pixels. It refuses two that are
+not of one picture: more than half of the places look otherwise, or they are more than 2 apart.
 
 ## 7. Tools
 

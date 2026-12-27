@@ -174,7 +174,9 @@ const withHead = document.querySelector<HTMLInputElement>('#head')!
 
 async function wear(name: string): Promise<void> {
   document.querySelector<HTMLElement>('#painted')!.hidden = !heads.get(name)
-  await player!.setHead(heads.get(name) && withHead.checked ? await loadVnextHead(`/packages/${name}/head/head.json`) : null)
+  const head = heads.get(name) && withHead.checked ? await loadVnextHead(`/packages/${name}/head/head.json`) : null
+  // Another figure may have been chosen meanwhile.
+  if (figureChoice.value === name && !(head && !withHead.checked)) await player!.setHead(head)
 }
 
 async function choose(name: string): Promise<void> {

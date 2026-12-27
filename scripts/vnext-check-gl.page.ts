@@ -130,6 +130,13 @@ async function paintedHead(figures: VnextFigure[], hand: VnextHand, document_: A
     }
     return made
   }) as typeof document.createElement
+  // Its hair hangs in locks that swing.
+  document_ = structuredClone(document_)
+  for (const layer of (document_ as unknown as { layers: { role: string, phys: string | null, x: number, y: number, w: number, h: number, strands: object[] }[] }).layers) {
+    if (!layer.role.endsWith('-hair')) continue
+    layer.phys = 'hair'
+    layer.strands = [0.15, 0.4, 0.65, 0.9].map(at => ({ x: layer.x + layer.w * at, rootY: layer.y + layer.h * 0.15, tipY: layer.y + layer.h * 0.95 }))
+  }
   try {
     for (const [i, figure] of figures.entries()) {
       const { height, offsetX, center: [middle] } = figure.manifest.drawing
@@ -186,6 +193,16 @@ async function paintedHead(figures: VnextFigure[], hand: VnextHand, document_: A
       if (player.renderPose({ ...stored, head: { ...stored.head as object, figure: 'another' } })) failures.push('a stored frame of another head is drawn')
       differ('after a frame that was refused', turned, read('refused'), 0, 0)
 
+      // A cut lets everything come to rest: the frame is the same whatever was before it.
+      for (let k = 1; k <= 8; k++) player.drawPose(patchPose(standingPose(), { yaw: 12 * Math.sin(k), head: { yaw: 20 * Math.sin(k), roll: 12 * Math.cos(k) } }), 1 / 24, { face: { jaw: 1 } })
+      differ('swinging', stand, read('swinging'), 500, Infinity)
+      differ('a cut after that', stand, draw('cut', {}), 0, 0)
+      differ('and once more', stand, draw('cut again', {}), 0, 0)
+      player.setFace({ autoBlink: false, hairWind: false, lidL: 0, lidR: 0 }, { immediate: true })
+      player.drawPose(standingPose(), 1 / 240)
+      differ('its lids shut at once', stand, read('lids at once'), 60, 3000)
+      player.setFace({ lidL: 1, lidR: 1 }, { immediate: true })
+
       for (const [what, lost] of [['the player’s', own], ['the head’s', painted]] as const) {
         const lose = lost.gl.getExtension('WEBGL_lose_context')
         if (!lose) continue
@@ -194,6 +211,12 @@ async function paintedHead(figures: VnextFigure[], hand: VnextHand, document_: A
         lose.loseContext()
         await gone
         player.drawPose(standingPose(), 1 / 24)
+        // Without its painted head the figure has its own.
+        if (lost === painted) {
+          differ('the head’s context lost', bare, read('lost'), 0, 0)
+          if (!player.renderPose(stored)) failures.push(`figure ${i + 1}: a stored frame is refused while the head’s context is lost`)
+          player.drawPose(standingPose(), 1 / 24)
+        }
         const back = event('webglcontextrestored')
         setTimeout(() => lose.restoreContext(), 0)
         await back

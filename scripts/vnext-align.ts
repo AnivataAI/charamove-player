@@ -13,14 +13,20 @@ export interface Place { scale: number, x: number, y: number }
 
 export interface Alignment {
   place: Place
-  /** How far the two heads still lie apart, in drawing pixels, over the places that tell: the middle one, and 19 in 20. */
-  error: { median: number, most: number, places: number }
+  /**
+   * How far the two heads still lie apart, in drawing pixels, over the places that look alike: the middle one, and 19
+   * in 20. `unlike` is the share of all `places` looked at that do not, wherever they are put: some, where the two were
+   * painted over differently; most, where they are not of one picture.
+   */
+  error: { median: number, most: number, places: number, unlike: number }
 }
 
 /** What a head shows at rest: open eyes and a closed mouth. */
 const SHOWN = new Set([null, undefined, 'eyeOpen', 'mouthClose'])
 /** What a texel may cost at most, so that what one of the two alone has does not pull. */
 const MOST_COST = 0.3
+/** Places are alike that differ less than this. */
+const ALIKE = MOST_COST / 2
 /** A place checked for itself: its side, and how far about it is looked, in drawing pixels. */
 const PLACE = 40
 const LOOK = 3
@@ -115,7 +121,7 @@ function box({ x, y, width, height, texels }: Painted): [number, number, number,
   return out
 }
 
-/** Where `head` lies in the drawing `target` is a cut of. Throws when the two do not show the same head. */
+/** Where `head` lies in the drawing `target` is a cut of. Throws when one of the two shows nothing. */
 export function align(head: Painted, target: Painted): Alignment {
   const own = box(head)
   const there = box(target)
@@ -172,6 +178,7 @@ export function align(head: Painted, target: Painted): Alignment {
   }
 
   const apart: number[] = []
+  let places = 0
   for (let top = whole[1]!; top + PLACE <= whole[3]!; top += PLACE) {
     for (let left = whole[0]!; left + PLACE <= whole[2]!; left += PLACE) {
       const part = [left, top, left + PLACE, top + PLACE]
@@ -184,12 +191,13 @@ export function align(head: Painted, target: Painted): Alignment {
           if (tried < least) [least, x, y] = [tried, x + dx, y + dy]
         }
       }
-      apart.push(Math.hypot(x, y))
+      places++
+      if (least < ALIKE) apart.push(Math.hypot(x, y))
     }
   }
-  if (apart.length === 0) throw new Error('the figure’s head has nothing to align by')
+  if (places === 0) throw new Error('the figure’s head has nothing to align by')
   apart.sort((p, q) => p - q)
-  return { place, error: { median: apart[apart.length >> 1]!, most: apart[Math.floor((apart.length - 1) * 0.95)]!, places: apart.length } }
+  return { place, error: { median: apart[apart.length >> 1] ?? Infinity, most: apart[Math.floor((apart.length - 1) * 0.95)] ?? Infinity, places, unlike: 1 - apart.length / places } }
 }
 
 /** The mean change from a texel to the next in a part, the lesser of across and down: a straight edge alone tells only half. */

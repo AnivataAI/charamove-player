@@ -7,7 +7,7 @@ import type { Anime25DPlayback, Anime25DPlaybackDocument, Anime25DPlaybackLayer 
 import type { Anime25DPose } from '../pose/pose'
 import type { HeadPainter, HeadPicture, HeadTurn, Region, VnextFace, VnextHead } from './face'
 import { HEAD_NOD_RADIANS, headTurnRadians } from '../head/headTurn'
-import { headRollForRadians } from '../head/poseScale'
+import { HEAD_TILT_RADIANS, headRollForRadians } from '../head/poseScale'
 import { Anime25DBasicDriving } from '../motion/basicDriving'
 import { sanitizeDriverPatch } from '../motion/driver'
 import { readAnime25DPlayback } from '../package/packageFormat'
@@ -41,9 +41,12 @@ const BACKING_POWER = 0.85
 /** The least time a stage goes on by. */
 const NO_TIME = 0.001
 
-/** What a head is let go on by to stand still in a new pose: so many frames of so many seconds. */
+/** What a head is let go on by to stand still in a new pose: so many frames of so many seconds, the longest a stage goes on by at once. */
 const SETTLING = 20
-const SETTLING_STEP = 0.05
+const SETTLING_STEP = 0.25
+/** What a face goes on by at once to be where it was asked to be. */
+const EASING = 60
+const EASING_STEP = 0.05
 
 /** What the driving is never asked for here: the figure under the head is another's. */
 const STILL = { bodyLean: 0, torsoFollow: 0, torsoTurn: 0, bodyLift: 0, bodyPitch: 0, breathing: false, torsoBreath: false, idleSway: false, followPointer: false, thinking: false, singing: false, talking: false } as const
@@ -90,13 +93,28 @@ export function layersBehind(playback: Pick<Anime25DPlayback, 'layers'>): string
 /** The part of the drawing a head can come to be in. */
 export function headRegion(playback: Pick<Anime25DPlayback, 'layers' | 'anchors'>, { scale, x, y }: VnextHeadManifest['place']): Region {
   const layers = headLayers(playback)
-  const { face } = playback.anchors
+  const { face, neckPivot } = playback.anchors
   const room = (face.x1 - face.x0) * ROOM
-  const left = Math.min(...layers.map(l => l.x)) - room
-  const top = Math.min(...layers.map(l => l.y)) - room
-  const right = Math.max(...layers.map(l => l.x + l.w)) + room
-  const bottom = Math.max(...layers.map(l => l.y + l.h)) + room
+  // Every corner, upright and leaning as far as a head goes to either side.
+  const corners = layers.flatMap(({ x, y, w, h }) => [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]).flatMap(([x, y]) =>
+    [-HEAD_TILT_RADIANS, 0, HEAD_TILT_RADIANS].map((roll) => {
+      const [across, down] = [x! - neckPivot.x, y! - neckPivot.y]
+      return [neckPivot.x + across * Math.cos(roll) - down * Math.sin(roll), neckPivot.y + across * Math.sin(roll) + down * Math.cos(roll)] as const
+    }))
+  const left = Math.min(...corners.map(([x]) => x)) - room
+  const top = Math.min(...corners.map(([, y]) => y)) - room
+  const right = Math.max(...corners.map(([x]) => x)) + room
+  const bottom = Math.max(...corners.map(([, y]) => y)) + room
   return { x: left * scale + x, y: top * scale + y, w: (right - left) * scale, h: (bottom - top) * scale }
+}
+
+/** Numbers from 0 to 1, the same ones each time for one `seed`. */
+function numbers(seed: number): () => number {
+  let state = seed >>> 0
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+    return state / 2 ** 32
+  }
 }
 
 /** The other player's driving, but for the head's turn, which is the figure's, and a face written out frame by frame. */
@@ -105,35 +123,63 @@ class HeadDriving extends Anime25DBasicDriving {
   /** What the face eases to, and, over it, what is to be drawn as it is. */
   asked: Partial<VnextFace> = {}
   written: Partial<VnextFace> | null = null
-  /** Whether nothing swings, whatever is asked. */
-  stiff = false
+  /** While the head comes to rest: no breeze and no blink, and the time till the next one stands still. */
+  settling = false
+  private clock = 0
   private readonly plain = { ...this.target }
 
-  override step(dt: number, time: number): void {
+  constructor(random: () => number) {
+    super(random)
+    // The neck is where the pose has it at once, so the turn is too: that player's own ease and weight do not hold it back.
+    const { turn } = this
+    for (const key of Object.keys(turn) as (keyof typeof turn)[]) {
+      Object.defineProperty(this.shared.current, key, { enumerable: true, get: () => turn[key], set: () => {} })
+    }
+  }
+
+  override step(dt: number, _time?: number): void {
+    const { settling } = this
+    Object.assign(this.target, this.plain, this.asked, this.written, STILL, this.turn, settling && { autoBlink: false, hairWind: false })
+    if (!settling) this.clock += dt
+    super.step(dt, this.clock)
+    Object.assign(this.shared.current, this.written, settling && { autoBlink: false, hairWind: false })
+  }
+
+  /** Has the face be at once where `face` asks, which is part of what is asked; the rest of it stays where it is. */
+  jump(face: Partial<VnextFace>): void {
     const { current } = this.shared
-    Object.assign(this.target, this.plain, this.asked, this.written, STILL, this.turn, this.stiff && { physics: false })
-    super.step(dt, time)
-    Object.assign(current, this.written, this.turn, this.stiff && { physics: false })
+    const before = { ...current }
+    this.settling = true
+    // The lids are eased from where they were before the blink, which only that player knows: so they are led there.
+    if ('lidL' in face || 'lidR' in face) {
+      for (let i = 0; i < EASING; i++) this.step(EASING_STEP)
+    }
+    this.settling = false
+    Object.assign(current, before, face)
   }
 }
 
 class StagePainter implements HeadPainter {
   private readonly canvas = document.createElement('canvas')
-  private readonly driving = new HeadDriving()
+  private readonly driving: HeadDriving
   private stage: Anime25DStage<Anime25DBasicFigure> | null = null
   private stored: Anime25DPose | null = null
   private scale = 1
   private covered: Region
-  private disposed = false
+  /** The stage still being made. */
+  private making: Anime25DStage<Anime25DBasicFigure> | null = null
   /** What is hidden for each of its pictures. */
   private readonly hidden: Partial<Record<HeadPicture, readonly string[]>>
   /** The picture the canvas holds, and whether it is as the head stands now. */
   private showing: HeadPicture = 'front'
   private fresh = false
   readonly pivot: readonly [number, number]
+  readonly furthestNod = HEAD_NOD_RADIANS
   private readonly fullTurn: number
 
-  constructor(private readonly manifest: VnextHeadManifest, private readonly playback: Anime25DPlayback, private readonly atlas: string, private readonly again: () => void) {
+  constructor(private readonly manifest: VnextHeadManifest, private readonly playback: Anime25DPlayback, private readonly atlas: string, private readonly changed: () => void) {
+    // Blinks come as if by chance, but in the same places each time a film is made.
+    this.driving = new HeadDriving(numbers(playback.layers.reduce((sum, l) => Math.imul(sum, 31) + Math.round(l.x + l.y * 7 + l.w * 13), 1)))
     const names = headLayers(playback).map(layer => layer.name)
     const never = playback.layers.filter(layer => layer.group !== 'head').map(layer => layer.name)
     const behind = new Set(manifest.back)
@@ -147,29 +193,51 @@ class StagePainter implements HeadPainter {
     this.canvas.addEventListener('webglcontextrestored', this.restored)
   }
 
-  async start(): Promise<void> {
+  /** Makes the stage; false if it is no longer wanted by the time it is there. */
+  async start(): Promise<boolean> {
     const stage = new Anime25DStage(this.canvas, this.playback, undefined, this.driving, this.driving.shared)
+    this.making = stage
     try {
       await stage.loadAtlas(this.atlas)
     }
     catch (error) {
       stage.dispose()
+      if (this.making !== stage) return false
+      this.making = null
       throw error
     }
-    if (this.disposed) return stage.dispose()
+    // One let go of meanwhile is disposed of already.
+    if (this.making !== stage) return false
+    this.making = null
     this.stage = stage
     stage.previewEdits({ hidden: this.hidden[this.showing] })
     this.resize(this.scale)
     stage.tick(NO_TIME)
+    return true
+  }
+
+  /** Lets go of the stage, and of one still being made, which would go on drawing on the same canvas. */
+  private drop(): void {
+    this.making?.dispose()
+    this.stage?.dispose()
+    this.making = this.stage = this.stored = null
   }
 
   private readonly lost = (event: Event): void => {
     event.preventDefault()
-    this.stage = null
+    const { stage } = this
+    this.drop()
+    if (stage) this.changed()
   }
 
   private readonly restored = (): void => {
-    this.start().then(this.again, () => {})
+    this.start().then((there) => {
+      if (there) this.changed()
+    }, error => console.warn('[vnext] a painted head whose context was lost could not be made again', error))
+  }
+
+  ready(): boolean {
+    return this.stage !== null
   }
 
   resize(scale: number): void {
@@ -213,10 +281,10 @@ class StagePainter implements HeadPainter {
     this.driving.written = face ? bounded(face) : null
     if (!this.stage) return
     if (cut) {
-      // The turn, the jaw and the lids come round in their own time; without physics the hair is where they hold it.
-      this.driving.stiff = true
+      // The jaw and the lids come round in their own time, and the hair swings till it hangs.
+      this.driving.settling = true
       for (let i = 0; i < SETTLING; i++) this.stage.tick(SETTLING_STEP)
-      this.driving.stiff = false
+      this.driving.settling = false
     }
     this.stage.tick(Math.max(NO_TIME, seconds))
     this.fresh = true
@@ -224,7 +292,7 @@ class StagePainter implements HeadPainter {
 
   setFace(face: Partial<VnextFace>, immediate: boolean): void {
     Object.assign(this.driving.asked, bounded(face))
-    if (immediate) Object.assign(this.driving.shared.current, bounded(face))
+    if (immediate) this.driving.jump(bounded(face))
   }
 
   pictures(take: (which: HeadPicture, canvas: HTMLCanvasElement) => void): boolean {
@@ -256,11 +324,9 @@ class StagePainter implements HeadPainter {
   }
 
   dispose(): void {
-    this.disposed = true
     this.canvas.removeEventListener('webglcontextlost', this.lost)
     this.canvas.removeEventListener('webglcontextrestored', this.restored)
-    this.stage?.dispose()
-    this.stage = null
+    this.drop()
     // A page may hold only so many contexts, and lets go of one only when it is collected.
     this.canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext()
   }
@@ -277,8 +343,8 @@ export function makeVnextHead(manifest: VnextHeadManifest, document: Anime25DPla
   const playback = { ...whole, layers: stagedLayers(whole) }
   if (!playback.layers.some(layer => layer.role === 'face')) throw new VnextPackageError('playback', 'This head package has no face')
   return {
-    async open(again) {
-      const painter = new StagePainter(manifest, playback, atlas, again)
+    async open(changed) {
+      const painter = new StagePainter(manifest, playback, atlas, changed)
       try {
         await painter.start()
       }

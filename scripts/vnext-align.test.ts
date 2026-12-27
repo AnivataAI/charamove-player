@@ -39,6 +39,17 @@ test('two heads that do not agree are told by how much', () => {
   assert.ok(error.most > 0.8 && error.most < 3, JSON.stringify(error))
 })
 
+test('a head of another picture is unlike in most places, however near it is put', () => {
+  // The same outline, otherwise painted: no shift is better than another.
+  const other = (x: number, y: number) => {
+    const [,,, alpha] = shape(x, y)
+    const wave = (a: number, b: number) => (0.5 + 0.5 * Math.cos(y / a + 3 * Math.sin(x / b))) * alpha
+    return [wave(23, 41), wave(-13, 19), wave(37, 29), alpha] as [number, number, number, number]
+  }
+  assert.ok(align({ ...HEAD, texels: picture(0.5, 0.5, 600, 660, 1, other) }, drawn()).error.unlike > 0.6)
+  assert.ok(align(HEAD, drawn()).error.unlike < 0.1)
+})
+
 test('nothing to align is refused', () => {
   const clear = { ...HEAD, texels: new Float32Array(HEAD.texels.length) }
   assert.throws(() => align(clear, drawn()))
