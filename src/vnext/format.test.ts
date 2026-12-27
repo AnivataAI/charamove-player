@@ -26,7 +26,7 @@ function at(name: string): string {
 }
 
 test('a figure and a hand are read as they were written', () => {
-  for (const build of [SLIGHT, BROAD]) {
+  for (const build of [SLIGHT, BROAD, { ...BROAD, height: 3000 }]) {
     const { manifest, geometry } = madeFigure(build)
     const read = readVnextManifest(structuredClone(manifest))
     assert.deepEqual(read, manifest)
@@ -71,6 +71,8 @@ test('a broken package is refused, naming what is wrong', () => {
 
 test('a package that would hang the player, or come out as no number, is refused', () => {
   assert.equal(refusedFor(m => part(m, 'band').positions!.max![1] = 1e6), `${at('band')}.positions`)
+  assert.equal(refusedFor(m => Object.assign(part(m, 'band').positions!, { min: [0, 3e5, 0], max: [0, -3e5, 0] })), `${at('band')}.positions`)
+  assert.equal(refusedFor(m => part(m, 'coat').side = 0), `${at('coat')}.side`)
   assert.equal(refusedFor(m => part(m, 'coat').positions!.max![0] = 1e300), `${at('coat')}.positions.max`)
   assert.equal(refusedFor(m => part(m, 'coat').positions!.max![2] = m.drawing.distance), `${at('coat')}.positions`)
   assert.equal(refusedFor(m => m.drawing.height = 1e5), 'drawing.height')

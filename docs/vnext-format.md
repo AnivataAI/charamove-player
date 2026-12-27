@@ -25,7 +25,8 @@ manifest names the other files. They lie beside it: a name is letters, digits, `
 `-` or `.`; anything else, a path or an address, is refused.
 
 `readVnextManifest` and `readVnextHandManifest` check a manifest before anything is loaded and throw a
-`VnextPackageError` that names the field. No number may be beyond a million either way.
+`VnextPackageError` that names the field. No measurement may be beyond a million
+either way (offsets and lengths in the geometry file may).
 
 ## 2. Geometry
 
@@ -37,7 +38,7 @@ manifest names the other files. They lie beside it: a name is letters, digits, `
 | `count` | how many entries |
 | `size` | numbers to an entry |
 | `type` | `u16`: spread evenly over a range, the value being `min + n / 65535 × (max − min)`. `index16`: a vertex's number, as it is |
-| `min`, `max` | for `u16`: the range, one number for each of an entry's `size` |
+| `min`, `max` | for `u16`: the range, one number for each of an entry's `size`, no `min` above its `max` |
 
 A surface has at most 65 536 vertices, and the hand too. More is refused.
 
@@ -60,7 +61,7 @@ A surface has at most 65 536 vertices, and the hand too. More is refused.
 | `drawing.height` | the drawing's height, at most 16 384 |
 | `drawing.offsetX` | added to a drawing x to give a figure x |
 | `drawing.center` | the point the viewer looks at: figure x, drawing y |
-| `drawing.distance` | how far away the viewer is: at least the drawing's height. Nothing on the trunk or head may be deeper than half of it |
+| `drawing.distance` | how far away the viewer is: at least the drawing's height. Nothing on the trunk or head may be deeper than half of it. `vnext-pack` writes 2800, the pipeline's own, and so packs drawings up to that height |
 | `landmarks` | drawing y of the `chin`, `collar`, `shoulder`, `armpit` and `waist`, each below the one before |
 | `outline.trunk`, `outline.lower` | at least two rows `[y, left, right, depth]` each, in the drawing, every y below the one before: how wide and how deep the trunk is, and what is worn below the waist. Loose ends rest against it |
 | `arms` | two (§3.1), the picture's left first |
@@ -92,7 +93,7 @@ The second arm's drawing coordinates are mirrored onto the first's side.
 | `name` | all | for people and messages only: the player never decides by it |
 | `role` | all | what it goes with, below |
 | `material` | all | `skin`, `cloth`, `band`, `garment`, `ornament`, `head`, `hand` or `lock`: which edges get a line, which cast a little shade on what is behind, how strongly light tells |
-| `side` | on an arm, and a strand held by one | 0 the picture's left, 1 its right |
+| `side` | on an arm, and a strand held by one | 0 the picture's left, 1 its right; refused on any other part |
 | `bias` | all | how far in front of where it lies it is drawn, so that layers that touch keep their order |
 | `positions` | all but `hand`, `palm` | accessor, 3 to a vertex: figure space on the trunk and head, the shared arm's space on an arm, between y −2048 and 1024; on a strand, across from its middle, 0, and depth |
 | `handVertices` | `palm` | accessor, 1 to a vertex: which of the shared hand's vertices it is |

@@ -9,6 +9,7 @@ import type { VnextArmPose, VnextPose } from './pose'
 import type { Anchor } from './strand'
 import type { ArmGirth, RestArm } from './worn'
 import { ArmBones, armPlacement, resolveArm } from './arm'
+import { isOnArm } from './format'
 import { HandRig } from './hand'
 import { DEG, inOrder, mix, rotation, smoothstep, transform } from './math'
 import { facingLight, inflate, normals } from './mesh'
@@ -80,7 +81,7 @@ export class FigureMotion {
     this.bent = new Float32Array(hand.positions.length)
     this.placement = [armPlacement(manifest, 0), armPlacement(manifest, 1)]
 
-    this.wornReach = heights(surfaces.filter(s => s.part.side !== undefined && s.part.role !== 'strand').map(s => s.positions))
+    this.wornReach = heights(surfaces.filter(s => isOnArm(s.part.role)).map(s => s.positions))
     this.handReach = heights([hand.positions])
 
     const drawn = standingPose()

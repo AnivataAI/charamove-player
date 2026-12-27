@@ -48,7 +48,7 @@ export function madePicture(manifest: VnextManifest, bloody: boolean): Uint8Clam
 export function madeFigure(build: Build = SLIGHT): MadeFigure {
   const { height, armScale, sleeveWidth, offsetX } = build
   const middle = 600
-  const distance = 2800
+  const distance = Math.max(2800, height)
   const eyeY = height / 2
   const at = (share: number) => share * height
   const landmarks = { chin: at(0.24), collar: at(0.28), shoulder: at(0.36), armpit: at(0.48), waist: at(0.64) }

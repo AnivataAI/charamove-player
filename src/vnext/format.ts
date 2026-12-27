@@ -167,7 +167,7 @@ export class VnextPackageError extends Error {
   }
 }
 
-/** No number of a package is larger, either way: what is would come out of the arithmetic as no number at all. */
+/** No measurement in a package is larger, either way: what is would come out of the arithmetic as no number at all. */
 const LARGEST = 1e6
 /** Vertices of a surface at most: an index has 16 bits. */
 const MOST_VERTICES = 65536
@@ -217,6 +217,7 @@ function accessor(value: unknown, type: VnextAccessor['type'], size: number, byt
     if ((a.count as number) > MOST_VERTICES) throw new VnextPackageError(field, `This figure package has a surface of more than ${MOST_VERTICES} vertices`)
     numbers(a.min, size, `${field}.min`)
     numbers(a.max, size, `${field}.max`)
+    if ((a.min as number[]).some((low, c) => low > (a.max as number[])[c]!)) throw new VnextPackageError(field, 'This figure package has a range that runs backwards')
   }
   return a.count as number
 }
@@ -292,7 +293,8 @@ export function readVnextManifest(value: unknown): VnextManifest {
     numbers([p.bias], 1, `${field}.bias`)
     const role = p.role as VnextRole
     const strand = role === 'strand' ? object(p.strand, `${field}.strand`) : undefined
-    if ((isOnArm(role) || strand?.from === 'arm') && p.side !== 0 && p.side !== 1) throw new VnextPackageError(`${field}.side`, 'This figure package has an arm’s part without its side')
+    const sided = isOnArm(role) || strand?.from === 'arm'
+    if (sided ? p.side !== 0 && p.side !== 1 : p.side !== undefined) throw new VnextPackageError(`${field}.side`, sided ? 'This figure package has an arm’s part without its side' : 'This figure package gives a side to a part of neither arm')
     if (role === 'hand') return
     if (role === 'palm' ? p.positions !== undefined : p.handVertices !== undefined) throw new VnextPackageError(field, 'This figure package has a part placed two ways')
     const count = role === 'palm' ? accessor(p.handVertices, 'index16', 1, bytes, `${field}.handVertices`) : accessor(p.positions, 'u16', 3, bytes, `${field}.positions`)
