@@ -16,7 +16,7 @@ const SHADOW_TO = 0.15
 /** The shadow is read by height, in this many bands down the hair, each from the hair that shows within `REACH` of it. */
 const BANDS = 48
 const REACH = 3
-/** A band with less of the hair in reach than this share of all that shows, or 200 pixels, reaches further. */
+/** A band with less of the hair in reach than this share of all that is read, or 200 pixels, reaches further. */
 const ENOUGH = 0.02
 /** What lies within this many canvas pixels of where the hair ends is its outline, not its shadow: thin locks are full of it. */
 const OUTLINE = 4

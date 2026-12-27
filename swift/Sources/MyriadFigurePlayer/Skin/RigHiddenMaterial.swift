@@ -155,7 +155,7 @@ enum RigHiddenMaterial {
 
     /// The back hair's shadow is read by height, in this many bands down the hair, each from the hair that
     /// shows within `reachOfBand` bands of it, or further where that is less than `enoughShows` of all
-    /// that shows, or 200 pixels (hiddenHair.ts). What lies within `outlineWidth` canvas pixels of where
+    /// that is read, or 200 pixels (hiddenHair.ts). What lies within `outlineWidth` canvas pixels of where
     /// the hair ends is its outline, not its shadow.
     private static let bands = 48, reachOfBand = 3, enoughShows = 0.02, outlineWidth = 4.0
 

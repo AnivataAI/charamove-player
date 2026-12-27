@@ -206,8 +206,8 @@ fn fit_line(points: impl Iterator<Item = (f64, f64)>) -> impl Fn(f64) -> f64 {
 }
 
 /// The back hair's shadow is read by height, in this many bands down the hair, each from the hair
-/// that shows within `REACH` bands of it, or further where that is less than `ENOUGH` of all that
-/// shows, or 200 pixels (hiddenHair.ts).
+/// that shows within `REACH` bands of it, or further where that is less than `ENOUGH` of all that is
+/// read, or 200 pixels (hiddenHair.ts).
 const BANDS: usize = 48;
 const REACH: usize = 3;
 const ENOUGH: f64 = 0.02;
@@ -619,7 +619,7 @@ mod tests {
         let art = |v: &serde_json::Value| Art { width: v["width"].as_u64().unwrap() as usize, height: v["height"].as_u64().unwrap() as usize, pixels: crate::tests_support::base64(v["pixels"].as_str().unwrap()) };
         let bounds = |v: &serde_json::Value| ["x", "y", "w", "h"].map(|k| v[k].as_f64().unwrap());
         let cases = all["backHair"].as_array().unwrap();
-        assert_eq!(cases.len(), 7);
+        assert_eq!(cases.len(), 8);
         for (n, c) in cases.iter().enumerate() {
             let head: Vec<(Bounds, Art)> = c["head"].as_array().unwrap().iter().map(|v| (bounds(&v["layer"]), art(v))).collect();
             let got = shade_back_hair(bounds(&c["hair"]), &art(&c["image"]), &head);
