@@ -5,7 +5,7 @@ description = "Applies an edit record to a Myriad figure package: the one progra
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
-repository = "https://github.com/Myriad-You/myriad-figure-player"
+repository = "https://github.com/Myriad-You/charamove-player"
 publish = false
 
 [dependencies]
