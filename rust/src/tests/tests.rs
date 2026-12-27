@@ -3830,7 +3830,7 @@ fn her_side_hair_hangs_back_from_a_tilt_all_across_and_goes_with_her_bangs_over_
 /// `isCutOffLock`: a lock that starts below the middle of her face, 130, is not held at the hairline.
 #[test]
 fn front_hair_cut_off_the_hair_it_lies_on_is_held_by_no_hairline() {
-    let lock = |name: &str, y: f64| {
+    let lock = |name: &str, y: f32| {
         let mut lock = layer(name, "front-hair", None, None, [60.0, y, 180.0, 120.0]);
         (lock["group"], lock["phys"]) = (json!("head"), json!("hair"));
         lock["strands"] = json!([{"x": 100, "rootY": y + 1.0, "tipY": y + 119.0}, {"x": 200, "rootY": y + 1.0, "tipY": y + 119.0}]);

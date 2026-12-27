@@ -444,7 +444,7 @@ impl Hair {
                 let drawn = &mesh.indices[span.start as usize..span.end as usize];
                 together::Lock {
                     rest: &mesh.rest[l.range.clone()],
-                    triangles: drawn.chunks_exact(3).map(|t| std::array::from_fn(|k| t[k] as usize - l.range.start)).collect(),
+                    triangles: drawn.as_chunks::<3>().0.iter().map(|t| t.map(|v| v as usize - l.range.start)).collect(),
                     weights: &l.weights,
                     along: &l.along,
                     pins: l.pins.as_deref(),

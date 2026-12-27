@@ -241,7 +241,8 @@ impl Going {
     pub(crate) fn write<'a>(&mut self, chains: impl Iterator<Item = (&'a [[f32; 2]; LINKS + 1], [f64; LINKS])>) {
         let (mut furthest, mut turned) = (0.0f64, 0.0f64);
         let (joints, links) = self.parts.split_at_mut(self.links);
-        for ((offsets, turns), (joints, links)) in chains.zip(joints.chunks_exact_mut(LINKS + 1).zip(links.chunks_exact_mut(LINKS))) {
+        let (joints, links) = (joints.as_chunks_mut::<{ LINKS + 1 }>().0, links.as_chunks_mut::<LINKS>().0);
+        for ((offsets, turns), (joints, links)) in chains.zip(joints.iter_mut().zip(links)) {
             for (part, offset) in joints.iter_mut().zip(offsets) {
                 *part = offset.map(f64::from);
                 furthest = furthest.max(part[0] * part[0] + part[1] * part[1]);
