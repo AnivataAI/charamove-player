@@ -60,7 +60,7 @@ test('the other player is given the neck with the head, and no other layer of th
   assert.equal(stagedLayers({ layers }).length - given.length, headLayers({ layers }).length)
 })
 
-for (const [name, build] of [['slight', SLIGHT], ['broad', BROAD]] as const) {
+for (const [name, build] of [['slight', SLIGHT], ['broad', BROAD], ['skirted', SKIRTED]] as const) {
   test(`the head stays on the neck of the ${name} figure`, () => {
     const { manifest } = figure(build)
     const { drawing, landmarks } = manifest
@@ -71,7 +71,7 @@ for (const [name, build] of [['slight', SLIGHT], ['broad', BROAD]] as const) {
     const rest = headPlace(trunk, drawing, { pivot }, region)
     for (const key of ['x', 'y', 'w', 'h'] as const) assert.ok(Math.abs(rest[key] - region[key] - (key === 'x' ? drawing.offsetX : 0)) < 1e-6, key)
 
-    for (const patch of [{ side: 8 }, { yaw: 25 }, { forward: 12 }, { breath: 1 }, { yaw: -20, side: -6, forward: -8, breath: 0.5 }]) {
+    for (const patch of [{ side: 8 }, { yaw: 25 }, { forward: 12 }, { breath: 1 }, { yaw: -20, side: -6, forward: -8, breath: 0.5 }, { turn: 35, side: 4 }, { yaw: 10, turn: -20, hip: { x: 40, y: -90, yaw: 15, roll: 8, tilt: -6 } }]) {
       const pose = patchPose(standingPose(), patch)
       trunk.setPose(pose)
       const place = headPlace(trunk, drawing, { pivot }, region)
@@ -80,6 +80,7 @@ for (const [name, build] of [['slight', SLIGHT], ['broad', BROAD]] as const) {
       const [cx, cy] = drawing.center
       const point = Float64Array.of((pivot[0] + drawing.offsetX - cx) / near + cx, -((pivot[1] - cy) / near + cy), 10)
       trunk.carry(point, 0)
+      trunk.turnWhole(point, 0)
       const seen = drawing.distance / (drawing.distance - point[2]!)
       assert.ok(Math.abs(place.x + 200 * place.w / region.w - ((point[0]! - cx) * seen + cx)) < 1e-6)
       assert.ok(Math.abs(place.y + 300 * place.h / region.h - ((-point[1]! - cy) * seen + cy)) < 1e-6)

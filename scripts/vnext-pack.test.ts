@@ -14,7 +14,7 @@ import { headLayers, layersBehind, readVnextHeadManifest } from '../src/vnext/he
 import { Lens } from '../src/vnext/lens'
 import { readHandMesh, readSurfaces } from '../src/vnext/load'
 import { paintedHead } from './vnext-align'
-import { readPng } from './vnext-pack'
+import { partAtWaist, readPng } from './vnext-pack'
 
 const SCRIPT = fileURLToPath(new URL('vnext-pack.ts', import.meta.url))
 function pack(...args: string[]) {
@@ -241,6 +241,60 @@ test('a scene with legs is packed with them, and what is the skirt’s is cut ou
       const [ax, ay] = [x + column, y + row]
       const solid = ax >= 503 && ax < 510 && ay >= 302 && ay < 307 && !(ax === 505 && ay >= 305)
       assert.equal(atlas.rgba[((v + row) * atlas.width + u + column) * 4 + 3], solid ? 255 : 0, `${ax}, ${ay}`)
+    }
+  }
+})
+
+test('at the waist each of the drawing’s texels is left to the one part that is to show it', () => {
+  const SIDE = 20
+  const runs: number[] = []
+  const add = (of: (x: number, y: number) => number[]) => {
+    const a = runs.length
+    for (let i = 0; i < SIDE * SIDE; i++) runs.push(...of(i % SIDE, Math.floor(i / SIDE)))
+    return { x: 0, y: 0, w: SIDE, h: SIDE, a }
+  }
+  const sheet = (is: (x: number, y: number) => boolean) => add((x, y) => [Number(is(x, y))])
+  const solid = (grey: number) => add(() => [grey, grey, grey, 255])
+  const [skin, cloth, buckle, skirt] = [solid(10), solid(50), solid(20), solid(0)]
+  const coat = add((x, y) => [30, 30, 30, x >= 12 && x < 16 && y >= 9 ? 255 : 0])
+  const legs = {
+    waist: 5,
+    // The drawing's column 4 is the skirt's, and one texel of the coat's is not the coat's but the skirt's.
+    beside: sheet(x => x !== 4),
+    mine: sheet((x, y) => x === 13 && y === 11),
+    // The trunk's loose ends hang by themselves.
+    ends: sheet(x => x === 1),
+    // The drawing: to the left the cloth's own colour, near enough.
+    trim: add(x => x < 10 ? [60, 60, 60, 255] : [200, 200, 200, 255]),
+    dress: 14,
+    parts: [{ key: 'skirt', kind: 'skirt', cls: 2, tex: skirt }],
+  }
+  const parts = [
+    { key: 'skin', kind: 'trunk', cls: 1, tex: skin },
+    { key: 'cloth', kind: 'trunk', cls: 2, tex: cloth },
+    { key: 'coat', kind: 'trunk', cls: 3, tex: coat },
+    { key: 'buckle', kind: 'trunk', cls: 6, tex: buckle },
+  ]
+  const file = Uint8Array.from(runs)
+  partAtWaist(file, { parts } as unknown as Parameters<typeof partAtWaist>[1], legs as unknown as Parameters<typeof partAtWaist>[2])
+
+  const at = (picture: { a: number }, x: number, y: number, z: number) => file[picture.a + (y * SIDE + x) * 4 + z]!
+  const cloaked = (x: number, y: number) => x >= 12 && x < 16 && y >= 9
+  for (let y = 0; y < SIDE; y++) {
+    for (let x = 0; x < SIDE; x++) {
+      const nearCoat = [[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]].some(([i, j]) => cloaked(x + i!, y + j!) && y + j! < SIDE)
+      const kept: [string, { a: number }, boolean][] = [
+        ['skin', skin, x !== 1 && y <= 17 && !(y >= 7 && (x === 4 || cloaked(x, y)))],
+        ['cloth', cloth, x !== 1 && x !== 4 && !nearCoat],
+        ['coat', coat, cloaked(x, y) && y <= 17 && !(x === 13 && y === 11)],
+        ['buckle', buckle, true],
+        ['skirt', skirt, true],
+      ]
+      for (const [name, picture, is] of kept) assert.equal(at(picture, x, y, 3), is ? 255 : 0, `${name} at ${x}, ${y}`)
+      // Where five of the nine about it are the cloth's, the skirt takes the drawing's colour; the sheet's rim says nothing.
+      const [columns, rows] = [x === 1 || x === 9 ? 2 : 3, y === 1 || y === 18 ? 2 : 3]
+      const taken = x >= 1 && x <= 9 && y >= 1 && y <= 18 && columns * rows >= 5
+      assert.equal(at(skirt, x, y, 0), taken ? 60 : 0, `the skirt's colour at ${x}, ${y}`)
     }
   }
 })

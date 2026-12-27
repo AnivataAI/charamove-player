@@ -365,7 +365,7 @@ function readLegs(from: string, scene: Buffer): { file: Uint8Array, legs: SceneL
  * Of what the drawing shows below the waist each thing is to be there once: what the upper half's surfaces have of the
  * skirt or the legs is cut out of them, and what the skirt has of the drawing is given the drawing's own colours.
  */
-function partAtWaist(file: Uint8Array, scene: Scene, legs: SceneLegs): void {
+export function partAtWaist(file: Uint8Array, scene: Scene, legs: SceneLegs): void {
   const cloth = scene.parts.find(p => p.key === 'cloth')
   const coat = scene.parts.find(p => p.key === 'coat')
   const skirt = legs.parts.find(p => p.kind === 'skirt')
