@@ -197,7 +197,11 @@ drawn as ever, and a page that does not import `src/vnext/head.ts` does not carr
   before the neck, and before the clothes below the chin, and the hair behind the figure is held behind both.
 - **The neck** goes on up behind the jaw under a painted head, so that it does not end in sight when the chin lifts. What is
   painted there is the shadow under the jaw, drawn out: with the chin far up and to the side some of it shows.
-- `blood` does not show on a painted head, and `wind` does not move its hair.
+- **The wind.** The pose's `wind` blows its hair to the same side as what hangs on the figure, while `physics` is on, and
+  on top of the breeze. It blows it less far than the loose ends, and no further past 1.2, since the hair would come off
+  what is painted under it: a head with nothing behind the ear shows a slit there in the breeze already, and a wider one
+  in the wind. Ornaments and earrings on the head do not feel it. After a `cut` all of it starts from hanging still.
+- `blood` does not show on a painted head.
 - `getPose()` keeps the head as it stood, so `renderPose()` draws the frame again, but for a glint on jewellery, which is
   only drawn live. The frame after it takes the face and the hair on from where they were before, not from the stored one.
 - While the head cannot be drawn, its own graphics context lost, the figure shows its own head, and the painted one is
@@ -237,4 +241,5 @@ shows no more than 60.
 
 A painted head adds 8 to 12 ms to a whole frame, 5 to 6 of them the processor's, and its own package's playback and atlas.
 The hand adds 1.1 MB once. Most of a frame is the vertices. The card carries what is worn on the trunk; the
-processor works out the rest, and an arm that holds still not again. Most of a WebP package is geometry, which a server's brotli takes to under a third.
+processor works out the rest, and an arm that holds still not again. Most of a WebP package is geometry, which a server's
+brotli takes to under a third.

@@ -81,6 +81,11 @@ export interface Anime25DHairSpringFrame {
   time: number
   /** The loop the wind comes round in, seconds; 0 or absent for none. */
   loop?: number
+  /**
+   * A steady push of the air on top of that, to the picture's right, in breezeAt()'s units; 0 or absent for none. It
+   * blows without `wind` too, and like all of this only while `enabled`.
+   */
+  gust?: number
   /** Softness drivers: a softer lock bends more toward its tip. */
   frontSoft: number
   rearSoft: number
@@ -212,8 +217,9 @@ export function stepAnime25DHairLayerSprings(
     const base = layer.frontHair ? FRONT_HAIR_CHAIN : REAR_HAIR_CHAIN
     const soft = Math.max(0, layer.frontHair ? frame.frontSoft : frame.rearSoft)
     for (const spring of layer.springs) {
-      const wind =
+      const breeze =
         windAmplitude * breezeAt(frame.time, spring.phase, frame.loop ?? 0)
+      const wind = frame.gust ? breeze + frame.gust : breeze
       // Longer locks swing slower, as a pendulum does.
       chainTuning.omega = base.omega * Math.sqrt(spring.stiffnessScale) * (spring.frequencyScale ?? 1)
       chainTuning.damping = base.damping * (spring.dampingRatioScale ?? 1)

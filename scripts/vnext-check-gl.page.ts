@@ -282,6 +282,24 @@ async function paintedHead(figures: VnextFigure[], hand: VnextHand, document_: A
         player.drawPose(standingPose(), 0.2)
       }
       player.setFace({ autoBlink: false, hairWind: false }, { immediate: true })
+      // The pose's wind blows its hair as well as what hangs on the figure, which goes the same way each time.
+      const windy = (name: string, face: object = {}, wind = 1): Uint8Array => {
+        for (let k = 0; k < 16; k++) player.drawPose({ ...standingPose(), wind }, 1 / 24, { cut: k === 0, face: { autoBlink: false, hairWind: false, ...face } })
+        return read(name)
+      }
+      const blown = windy('in the wind')
+      differ('its hair in the wind', windy('stiff in the wind', { physics: false }), blown, 100, 4000)
+      differ('the same wind after a cut', blown, windy('in the wind again'), 0, 0)
+      // How far to the right the wind takes the hair, as the picture's outline shows it; the body's loose ends cancel.
+      const blownTo = (wind: number): number => {
+        const [still, moved] = [windy('stiff', { physics: false }, wind), windy('blown', {}, wind)]
+        let sum = 0
+        for (let k = 0; k < still.length; k += 4) sum += (moved[k + 3]! - still[k + 3]!) / 255 * (k / 4 % WIDTH - WIDTH / 2)
+        return Math.round(sum)
+      }
+      const [right, left, most, more] = [blownTo(1), blownTo(-1), blownTo(1.2), blownTo(3)]
+      if (!(right > 100 && left < -100)) failures.push(`figure ${i + 1}: a wind to the right takes the hair by ${right}, one to the left by ${left}`)
+      if (!(most > right && more === most)) failures.push(`figure ${i + 1}: a wind of 1 takes the hair by ${right}, of 1.2 by ${most}, of 3 by ${more}`)
       player.drawPose(standingPose(), 0, { cut: true })
       player.setFace({ lidL: 0, lidR: 0 }, { immediate: true })
       player.drawPose(standingPose(), 1 / 240)

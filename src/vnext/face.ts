@@ -30,9 +30,9 @@ export interface HeadPainter {
   resize: (scale: number) => void
   /**
    * Moves the head on by `seconds`. `face` is written as it is; without, the face eases to what setFace asked. `cut`
-   * lets the head and its hair come to rest first, and ends a blink.
+   * lets the head and its hair come to rest first, out of the wind, and ends a blink. `wind` is the pose's.
    */
-  update: (turn: HeadTurn, seconds: number, options: { cut?: boolean, face?: Partial<VnextFace> }) => void
+  update: (turn: HeadTurn, seconds: number, options: { cut?: boolean, face?: Partial<VnextFace>, wind?: number }) => void
   setFace: (face: Partial<VnextFace>, immediate: boolean) => void
   /**
    * Draws its pictures as it stands and hands them over one by one, in whichever order comes cheapest; a canvas holds

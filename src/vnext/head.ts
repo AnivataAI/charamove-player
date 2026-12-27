@@ -38,6 +38,13 @@ const ROOM = 0.35
 const FINEST = 2
 /** The other player's canvas is as large as its element to this power (resolveAnime25DRenderSurface). */
 const BACKING_POWER = 0.85
+/**
+ * What a wind of 1 is to the other player's hair, whose own breeze comes to 2.8 at most (breezeAt), and the most it is
+ * blown by. It is little: a head with nothing painted behind the ear shows a slit there in the breeze already. This
+ * more than doubles it, to about 2 units of the drawing on average, and a stronger push opens it further still.
+ */
+const GUST = 1.5
+const MOST_GUST = 1.8
 /** The least time a stage goes on by. */
 const NO_TIME = 0.001
 
@@ -277,7 +284,7 @@ class StagePainter implements HeadPainter {
     return this.covered
   }
 
-  update({ yaw, nod, roll }: HeadTurn, seconds: number, { cut, face }: { cut?: boolean, face?: Partial<VnextFace> }): void {
+  update({ yaw, nod, roll }: HeadTurn, seconds: number, { cut, face, wind = 0 }: { cut?: boolean, face?: Partial<VnextFace>, wind?: number }): void {
     this.stored = null
     const { turn } = this.driving
     turn.headYaw = clamp(yaw / this.fullTurn, -1, 1)
@@ -285,6 +292,7 @@ class StagePainter implements HeadPainter {
     turn.headRoll = clamp(headRollForRadians(-roll), -1, 1)
     this.driving.written = face ? bounded(face) : null
     if (cut) return this.settle()
+    this.stage?.blowHair(clamp(wind * GUST, -MOST_GUST, MOST_GUST))
     this.stage?.tick(Math.max(NO_TIME, seconds))
     this.fresh = true
   }
@@ -293,6 +301,7 @@ class StagePainter implements HeadPainter {
   private settle(): void {
     this.stored = null
     this.driving.settling = true
+    this.stage?.blowHair(0)
     for (let i = 0; i < SETTLING; i++) this.stage?.tick(SETTLING_STEP)
     this.driving.settling = false
     this.fresh = true

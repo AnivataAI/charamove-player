@@ -51,6 +51,28 @@ test('a root lifted or dropped is trailed along the lock, not stretched', () => 
   }
 })
 
+test('a gust of nothing changes no bit, and one to the right holds the tips there, breeze or none', () => {
+  const run = (wind: boolean, gust?: number) => {
+    const layers = springLayers()
+    const springs = layers.flatMap(layer => layer.springs ?? [])
+    const frame = { ...hairFrame(), wind, ...(gust === undefined ? {} : { gust }) }
+    const seen: number[] = []
+    for (let i = 0; i < 240; i++) {
+      frame.time = i / 60
+      for (const spring of springs) spring.supportX = 12 * Math.sin(i / 9)
+      stepAnime25DHairLayerSprings(layers, frame, 1 / 60)
+      for (const { chain } of springs) seen.push(...chain.x, ...chain.y, ...chain.vx, ...chain.vy, ...chain.offsetX, ...chain.offsetY)
+    }
+    return { seen, tips: springs.map(spring => tip(spring).x) }
+  }
+  for (const wind of [false, true]) {
+    const still = run(wind)
+    for (const gust of [0, -0]) assert.ok(run(wind, gust).seen.every((v, i) => Object.is(v, still.seen[i])), `wind ${wind}, gust ${gust}`)
+    const [right, left] = [run(wind, 6).tips, run(wind, -6).tips]
+    still.tips.forEach((x, i) => assert.ok(right[i]! > x + 0.5 && left[i]! < x - 0.5, `${left[i]} ${x} ${right[i]}`))
+  }
+})
+
 test('the swing does not depend on the frame rate', () => {
   const run = (fps: number) => {
     const layers = springLayers()

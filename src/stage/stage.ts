@@ -836,6 +836,15 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     this.loop = loopLength(seconds)
   }
 
+  /**
+   * Internal, for a stage that draws a head on another player's figure (src/vnext/head.ts): a steady push of the air
+   * on the hair, to the picture's right, in breezeAt()'s units. It needs `physics`, not `hairWind`, and moves the hair
+   * alone, no ornament or cloth.
+   */
+  blowHair(gust: number): void {
+    this.body.hairGust = Number.isFinite(gust) ? gust : 0
+  }
+
   private bustFade(): BustFade | null {
     return this.fadeAsked && this.playback?.anchors.groundY === undefined ? this.fade : null
   }

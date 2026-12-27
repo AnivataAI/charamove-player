@@ -221,7 +221,7 @@ export class VnextPlayer {
     const steps = Math.floor(this.left / STEP + 1e-6)
     this.left = Math.max(0, this.left - steps * STEP)
     this.motion.update(pose, steps)
-    this.head?.painter.update(this.headTurn(pose), seconds, options)
+    this.head?.painter.update(this.headTurn(pose), seconds, { ...options, wind: pose.wind })
     this.drawn = { version: 1, pose: structuredClone(pose), loose: this.motion.looseState() }
     this.paint()
   }

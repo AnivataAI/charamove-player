@@ -124,6 +124,8 @@ export class Anime25DBodyFrames {
   private moved = false
   /** A package was just taken in place of another: its hair and hanging ornaments start hanging still. */
   private hangsStill = false
+  /** A steady push of the air on the hair (hairPhysics.ts `gust`). */
+  hairGust = 0
   /** Each hanging sleeve wobbles in its own volume as well. */
   private jellyParts = new Map<Anime25DGpuLayer, JellyPart>()
   private readonly jellyAnchor = { x: 0, y: 0 }
@@ -349,6 +351,7 @@ export class Anime25DBodyFrames {
     const hairSpringFrame = this.hairSpringFrame
     hairSpringFrame.enabled = e.physics
     hairSpringFrame.wind = e.hairWind
+    hairSpringFrame.gust = this.hairGust
     hairSpringFrame.frontSoft = e.fhSoft
     hairSpringFrame.rearSoft = e.soft
     if (e.physics) {
