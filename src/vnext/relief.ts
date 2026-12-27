@@ -10,13 +10,14 @@ import type { TrunkMotion } from './trunk'
 export const RELIEF_COLUMNS = 40
 export const RELIEF_ROWS = 48
 const RIMMED = RELIEF_COLUMNS + 2
+/** How far below the head's pictures a point may lie as drawn, of their height, and still be before or behind them in some pose. */
+const REACH = 0.25
 /** How far the head stands off what it lies on. */
 const CLEAR = 5
 /** How far what hangs behind the figure stands off its back. */
 const BACK_CLEAR = 30
-/** How deep a head without any surface of its own is taken to be, and how high above the chin its middle. */
+/** How deep a head without any surface of its own is taken to be. */
 const UNKNOWN = 40
-const MIDDLE = 150
 
 /** A surface as it stands in the pose. */
 export interface Standing {
@@ -31,8 +32,9 @@ export class HeadRelief {
   /** The nearest and the deepest there is in each cell, and in a rim of cells round them. */
   private readonly nearest = new Float32Array(RIMMED * (RELIEF_ROWS + 2))
   private readonly deepest = new Float32Array(RIMMED * (RELIEF_ROWS + 2))
-  /** The drawing's height of the head's middle. */
-  private readonly middle: number
+  private readonly point = new Float64Array(3)
+  /** Where each surface's vertices are that can come near the head. */
+  private readonly near = new Map<VnextSurface, Uint32Array>()
 
   constructor(private readonly manifest: VnextManifest, surfaces: readonly VnextSurface[], readonly region: Readonly<Region>) {
     const { offsetX } = manifest.drawing
@@ -40,18 +42,12 @@ export class HeadRelief {
     // In each column the lowest row the head is in.
     const lowest = new Int32Array(RELIEF_COLUMNS).fill(-1)
     const back = new Float64Array(RELIEF_ROWS).fill(Number.NaN)
-    let heights = 0
-    let count = 0
     for (const { part, positions } of surfaces) {
       const ofHead = part.role === 'head' || part.role === 'backHair'
       if (!ofHead && part.role !== 'body' && part.role !== 'trunk') continue
       for (let o = 0; o < positions.length; o += 3) {
         const y = -positions[o + 1]!
         const z = positions[o + 2]!
-        if (part.role === 'head') {
-          heights += y
-          count++
-        }
         const column = Math.floor((positions[o]! - offsetX - region.x) / region.w * RELIEF_COLUMNS)
         const row = Math.floor((y - region.y) / region.h * RELIEF_ROWS)
         if (row < 0 || row >= RELIEF_ROWS) continue
@@ -62,7 +58,6 @@ export class HeadRelief {
         lowest[column] = Math.max(lowest[column]!, row)
       }
     }
-    this.middle = count > 0 ? heights / count : manifest.landmarks.chin - MIDDLE
     // Hair that falls below the head is as near as the edge it falls from.
     for (let cell = RELIEF_COLUMNS; cell < front.length; cell++) {
       const column = cell % RELIEF_COLUMNS
@@ -77,25 +72,22 @@ export class HeadRelief {
   }
 
   /**
-   * Takes the depths to where the head is in the pose the trunk is set to. `pivot` is the point it turns about, in the
-   * drawing, and `nod` how far it is drawn face down. A head is round: turned, it is as deep where it is seen as
-   * before, so that it is only moved, with the neck and forward as it nods.
+   * Takes the depths to where the trunk carries the head in the pose it is set to: a hand beside the face is carried so
+   * too. The head's own turn does not count: a head is round, and turned on the neck as deep where it is seen as before.
    *
    * `place` is where its pictures lie as the viewer sees them. Whatever the pose, the front lies before the skin, and
    * before what is worn below the chin; and the back behind all of it.
    */
-  carry(trunk: TrunkMotion, pivot: readonly [number, number], nod: number, place: Readonly<Region>, standing: readonly Standing[]): void {
-    const { rest, depths, manifest: { drawing: { center: [cx, cy], distance, offsetX }, landmarks: { chin } } } = this
-    const held = Float64Array.of(pivot[0] + offsetX, -pivot[1], 0)
-    trunk.carry(held, 0)
-    const moved = held[2]! + (pivot[1] - this.middle) * Math.sin(nod)
+  carry(trunk: TrunkMotion, place: Readonly<Region>, standing: readonly Standing[]): void {
+    const { rest, depths, region, point, manifest: { drawing: { center: [cx, cy], distance, offsetX }, landmarks: { chin } } } = this
     const { nearest, deepest } = this
     nearest.fill(-Infinity)
     deepest.fill(Infinity)
-    for (const { surface: { part, positions }, points } of standing) {
+    for (const { surface, points } of standing) {
+      const { part, positions } = surface
       const skin = part.role === 'body'
       if (!skin && part.role !== 'trunk' && part.role !== 'charm') continue
-      for (let o = 0; o < points.length; o += 3) {
+      for (const o of this.about(surface)) {
         const z = points[o + 2]!
         const near = distance / (distance - z)
         const column = Math.floor(((points[o]! - cx) * near + cx - place.x) / place.w * RELIEF_COLUMNS)
@@ -112,8 +104,15 @@ export class HeadRelief {
     // The cells about it too: between two of them the depth is read on the line.
     for (let row = 0, i = 0; row < RELIEF_ROWS; row++) {
       for (let column = 0; column < RELIEF_COLUMNS; column++, i += 2) {
-        let front = rest[i]! + moved
-        let back = rest[i + 1]! + moved
+        for (const side of [0, 1]) {
+          point[0] = region.x + (column + 0.5) / RELIEF_COLUMNS * region.w + offsetX
+          point[1] = -(region.y + (row + 0.5) / RELIEF_ROWS * region.h)
+          point[2] = rest[i + side]!
+          trunk.carry(point, 0)
+          depths[i + side] = point[2]!
+        }
+        let front = depths[i]!
+        let back = depths[i + 1]!
         for (let r = row; r <= row + 2; r++) {
           for (let at = r * RIMMED + column; at <= r * RIMMED + column + 2; at++) {
             if (nearest[at]! + CLEAR > front) front = nearest[at]! + CLEAR
@@ -124,6 +123,16 @@ export class HeadRelief {
         depths[i + 1] = back
       }
     }
+  }
+
+  private about(surface: VnextSurface): Uint32Array {
+    let near = this.near.get(surface)
+    if (!near) {
+      const lowest = this.region.y + this.region.h * (1 + REACH)
+      near = Uint32Array.from({ length: surface.positions.length / 3 }, (_, v) => v * 3).filter(o => -surface.positions[o + 1]! < lowest)
+      this.near.set(surface, near)
+    }
+    return near
   }
 }
 

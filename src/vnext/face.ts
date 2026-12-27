@@ -41,8 +41,6 @@ export interface HeadPainter {
   pictures: (take: (which: HeadPicture, canvas: HTMLCanvasElement) => void) => boolean
   /** Whether it can be drawn: not while its context is lost, or if its atlas could not be read again after that. */
   ready: () => boolean
-  /** How far it is drawn face down at most, or up, in radians. */
-  furthestNod: number
   /** The point it turns about on the neck, in the drawing. */
   pivot: readonly [number, number]
   /** The part of the drawing its pictures cover. */

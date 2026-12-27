@@ -106,7 +106,7 @@ test('a head lies before all it covers, and what hangs behind it behind all of t
   const relief = new HeadRelief(manifest, surfaces, region)
   const trunk = new TrunkMotion(manifest)
   const pivot = [center[0] - offsetX, chin + 30] as const
-  const carry = (of: HeadRelief) => of.carry(trunk, pivot, 0, headPlace(trunk, manifest.drawing, { pivot }, region), surfaces.map(surface => ({ surface, points: surface.positions })))
+  const carry = (of: HeadRelief) => of.carry(trunk, headPlace(trunk, manifest.drawing, { pivot }, region), surfaces.map(surface => ({ surface, points: surface.positions })))
   trunk.setPose(standingPose())
   carry(relief)
   assert.ok(relief.depths.every(Number.isFinite))
@@ -132,6 +132,42 @@ test('a head lies before all it covers, and what hangs behind it behind all of t
   assert.ok(bare.depths.every(Number.isFinite))
 })
 
+test('what is held before the face stays before it when the body turns, and what is behind the head behind', () => {
+  const { manifest, surfaces } = figure()
+  const { drawing: { center, offsetX }, landmarks: { chin }, drawing } = manifest
+  const region = { x: center[0] - offsetX - 160, y: chin - 280, w: 320, h: 300 }
+  const pivot = [center[0] - offsetX, chin + 30] as const
+  const relief = new HeadRelief(manifest, surfaces, region)
+  const trunk = new TrunkMotion(manifest)
+  const cellOf = (place: typeof region, x: number, y: number) => {
+    const column = Math.floor((x - place.x) / place.w * RELIEF_COLUMNS)
+    const row = Math.floor((y - place.y) / place.h * RELIEF_ROWS)
+    return column >= 0 && column < RELIEF_COLUMNS && row >= 0 && row < RELIEF_ROWS ? (row * RELIEF_COLUMNS + column) * 2 : -1
+  }
+  trunk.setPose(standingPose())
+  relief.carry(trunk, headPlace(trunk, drawing, { pivot }, region), [])
+  const rest = relief.depths.slice()
+  let met = 0
+  for (const patch of [{ yaw: -25 }, { yaw: 25 }, { head: { yaw: 30, nod: 12 } }, { yaw: 20, forward: 10, head: { yaw: 20 } }]) {
+    trunk.setPose(patchPose(standingPose(), patch))
+    const place = headPlace(trunk, drawing, { pivot }, region)
+    relief.carry(trunk, place, [])
+    for (let o = 0; o < rest.length; o += 2) {
+      for (const [side, off] of [[0, 25], [1, -25]] as const) {
+        const cell = o / 2
+        const point = Float64Array.of(region.x + (cell % RELIEF_COLUMNS + 0.5) / RELIEF_COLUMNS * region.w + offsetX, -(region.y + (Math.floor(cell / RELIEF_COLUMNS) + 0.5) / RELIEF_ROWS * region.h), rest[o + side]! + off)
+        trunk.carry(point, 0)
+        const near = drawing.distance / (drawing.distance - point[2]!)
+        const at = cellOf(place, (point[0]! - center[0]) * near + center[0], (-point[1]! - center[1]) * near + center[1])
+        if (at < 0) continue
+        met++
+        assert.ok(side === 0 ? point[2]! > relief.depths[at]! : point[2]! < relief.depths[at + 1]!, JSON.stringify(patch))
+      }
+    }
+  }
+  assert.ok(met > 5000)
+})
+
 test('no pose brings the neck through the face, nor the clothes on the chest through the hair before them', () => {
   const { manifest, surfaces } = figure()
   const { manifest: handManifest, geometry } = madeHand()
@@ -147,8 +183,7 @@ test('no pose brings the neck through the face, nor the clothes on the chest thr
         const pose = patchPose(standingPose(), { yaw, forward, head })
         motion.update(pose, 0)
         const place = headPlace(motion.trunk, drawing, { pivot }, region)
-        const { nod } = headTurnOn(motion.trunk, pose, pivot[1])
-        relief.carry(motion.trunk, pivot, Math.max(-0.2, Math.min(0.2, nod)), place, motion.surfaces)
+        relief.carry(motion.trunk, place, motion.surfaces)
         let met = 0
         for (const { surface: { part, positions }, points } of motion.surfaces) {
           if (part.role !== 'body' && part.role !== 'trunk') continue

@@ -145,7 +145,7 @@ class HeadDriving extends Anime25DBasicDriving {
     Object.assign(this.shared.current, this.written, settling && { autoBlink: false, hairWind: false })
   }
 
-  /** Has the face be at once where `face` asks, which is part of what is asked; the rest of it stays where it is. */
+  /** Has the face be at once where `face` asks, which is part of what is asked; the rest stays, but for the other lid, which gets where it was going. */
   jump(face: Partial<VnextFace>): void {
     const { current } = this.shared
     const before = { ...current }
@@ -174,7 +174,6 @@ class StagePainter implements HeadPainter {
   private showing: HeadPicture = 'front'
   private fresh = false
   readonly pivot: readonly [number, number]
-  readonly furthestNod = HEAD_NOD_RADIANS
   private readonly fullTurn: number
 
   constructor(private readonly manifest: VnextHeadManifest, private readonly playback: Anime25DPlayback, private readonly atlas: string, private readonly changed: () => void) {
@@ -226,13 +225,19 @@ class StagePainter implements HeadPainter {
   private readonly lost = (event: Event): void => {
     event.preventDefault()
     const { stage } = this
+    const stood = this.state()
     this.drop()
+    this.stored = stood
     if (stage) this.changed()
   }
 
   private readonly restored = (): void => {
     this.start().then((there) => {
-      if (there) this.changed()
+      if (!there) return
+      // As it stood; or, moved on meanwhile, at rest where it is to be now.
+      if (this.stored && this.stage!.renderPose(this.stored)) this.fresh = false
+      else this.settle()
+      this.changed()
     }, error => console.warn('[vnext] a painted head whose context was lost could not be made again', error))
   }
 
@@ -279,14 +284,17 @@ class StagePainter implements HeadPainter {
     turn.headPitch = clamp(-nod / HEAD_NOD_RADIANS, -1, 1)
     turn.headRoll = clamp(headRollForRadians(-roll), -1, 1)
     this.driving.written = face ? bounded(face) : null
-    if (!this.stage) return
-    if (cut) {
-      // The jaw and the lids come round in their own time, and the hair swings till it hangs.
-      this.driving.settling = true
-      for (let i = 0; i < SETTLING; i++) this.stage.tick(SETTLING_STEP)
-      this.driving.settling = false
-    }
-    this.stage.tick(Math.max(NO_TIME, seconds))
+    if (cut) return this.settle()
+    this.stage?.tick(Math.max(NO_TIME, seconds))
+    this.fresh = true
+  }
+
+  /** The jaw and the lids come round in their own time, and the hair swings till it hangs: they are given it. */
+  private settle(): void {
+    this.stored = null
+    this.driving.settling = true
+    for (let i = 0; i < SETTLING; i++) this.stage?.tick(SETTLING_STEP)
+    this.driving.settling = false
     this.fresh = true
   }
 
@@ -317,7 +325,8 @@ class StagePainter implements HeadPainter {
 
   restore(state: unknown): boolean {
     const pose = state as Anime25DPose
-    if (!this.stage?.renderPose(pose)) return false
+    // Without a stage it is seen when there is one again whether it is of this head.
+    if (this.stage && !this.stage.renderPose(pose)) return false
     this.stored = pose
     this.fresh = false
     return true

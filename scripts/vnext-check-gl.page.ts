@@ -2,6 +2,7 @@
 // src/vnext/figure.test-support.ts with a vNext player on a real WebGL2, and tells how its frames differ.
 
 import type { Anime25DPlaybackDocument } from '../src/package/types'
+import type { HeadPainter } from '../src/vnext/face'
 import type { VnextFigure, VnextHand, VnextPosePatch } from '../src/vnext/index'
 import { BROAD, madeFigure, madeHand, madePicture, SLIGHT } from '../src/vnext/figure.test-support'
 import { layersBehind, makeVnextHead, VNEXT_HEAD_FORMAT, VNEXT_HEAD_VERSION } from '../src/vnext/head'
@@ -115,6 +116,19 @@ const HAND_UP = { elbow: [0.55, 0.75, -0.35] as [number, number, number], forear
 async function paintedHead(figures: VnextFigure[], hand: VnextHand, document_: Anime25DPlaybackDocument, atlas: string, counts: Record<string, number>): Promise<string[]> {
   const failures: string[] = []
   const players = new Set<unknown>()
+  const workers = new Set<Worker>()
+  const { Worker } = globalThis
+  globalThis.Worker = class extends Worker {
+    constructor(url: string | URL, options?: WorkerOptions) {
+      super(url, options)
+      workers.add(this)
+    }
+
+    override terminate(): void {
+      workers.delete(this)
+      super.terminate()
+    }
+  }
   const contexts: { gl: WebGL2RenderingContext, canvas: HTMLCanvasElement, left: () => string[] }[] = []
   // The head makes its canvas for itself.
   const make = document.createElement.bind(document)
@@ -179,6 +193,7 @@ async function paintedHead(figures: VnextFigure[], hand: VnextHand, document_: A
       const before = own.left().join()
       await player.setHead(head)
       const painted = contexts.at(-1)!
+      const { painter } = (player as unknown as { head: { painter: HeadPainter } }).head
       const stand = draw('a painted head', {})
       differ('a painted head put on', bare, stand, 3000, Infinity)
       differ('its lids shut', stand, draw('lids', {}, { lidL: 0, lidR: 0 }), 60, 3000)
@@ -197,22 +212,33 @@ async function paintedHead(figures: VnextFigure[], hand: VnextHand, document_: A
       for (let k = 1; k <= 8; k++) player.drawPose(patchPose(standingPose(), { yaw: 12 * Math.sin(k), head: { yaw: 20 * Math.sin(k), roll: 12 * Math.cos(k) } }), 1 / 24, { face: { jaw: 1 } })
       differ('swinging', stand, read('swinging'), 500, Infinity)
       differ('a cut after that', stand, draw('cut', {}), 0, 0)
-      differ('and once more', stand, draw('cut again', {}), 0, 0)
-      player.setFace({ autoBlink: false, hairWind: false, lidL: 0, lidR: 0 }, { immediate: true })
+      // The breeze and a blink begin after it.
+      player.setFace({ autoBlink: true, hairWind: true })
+      for (let k = 0; k < 6; k++) {
+        player.drawPose(standingPose(), 2.3, { cut: true })
+        differ(`and with a breeze, ${k + 1}`, stand, read('cut in a breeze'), 0, 0)
+        player.drawPose(standingPose(), 0.2)
+      }
+      player.setFace({ autoBlink: false, hairWind: false }, { immediate: true })
+      player.drawPose(standingPose(), 0, { cut: true })
+      player.setFace({ lidL: 0, lidR: 0 }, { immediate: true })
       player.drawPose(standingPose(), 1 / 240)
-      differ('its lids shut at once', stand, read('lids at once'), 60, 3000)
+      const atOnce = read('lids at once')
+      differ('its lids shut at once', atOnce, draw('shut', {}, { lidL: 0, lidR: 0 }), 0, 20)
       player.setFace({ lidL: 1, lidR: 1 }, { immediate: true })
 
-      for (const [what, lost] of [['the player’s', own], ['the head’s', painted]] as const) {
+      for (const [what, lost] of [['the player’s', own], ['the head’s', painted], ['the head’s, standing still,', painted]] as const) {
+        const still = what.includes('still')
+        const seen = still ? draw('before', { yaw: 12, head: { yaw: 8 } }, { jaw: 0.5, lidL: 0.4 }) : stand
         const lose = lost.gl.getExtension('WEBGL_lose_context')
         if (!lose) continue
         const event = (name: string) => new Promise(resolve => lost.canvas.addEventListener(name, resolve, { once: true }))
         const gone = event('webglcontextlost')
         lose.loseContext()
         await gone
-        player.drawPose(standingPose(), 1 / 24)
+        if (!still) player.drawPose(standingPose(), 1 / 24)
         // Without its painted head the figure has its own.
-        if (lost === painted) {
+        if (lost === painted && !still) {
           differ('the head’s context lost', bare, read('lost'), 0, 0)
           if (!player.renderPose(stored)) failures.push(`figure ${i + 1}: a stored frame is refused while the head’s context is lost`)
           player.drawPose(standingPose(), 1 / 24)
@@ -221,8 +247,8 @@ async function paintedHead(figures: VnextFigure[], hand: VnextHand, document_: A
         setTimeout(() => lose.restoreContext(), 0)
         await back
         // The head reads its atlas once more.
-        for (let tries = 0; tries < 100 && !player.getPose()!.head; tries++) await new Promise(resolve => setTimeout(resolve, 20))
-        differ(`after ${what} context came back`, stand, draw('restored', {}), 0, 0)
+        for (let tries = 0; tries < 100 && !painter.ready(); tries++) await new Promise(resolve => setTimeout(resolve, 20))
+        differ(`after ${what} context came back`, seen, still ? read('back') : draw('restored', {}), 0, 0)
       }
 
       await player.setHead(null)
@@ -247,12 +273,14 @@ async function paintedHead(figures: VnextFigure[], hand: VnextHand, document_: A
       player.dispose()
       await late
       if (own.left().length > 0) failures.push(`a player with a head let go leaves ${own.left().join(', ')}`)
+      if (workers.size > 0) failures.push(`${workers.size} workers of heads let go still run`)
       const live = contexts.filter(({ gl }) => !players.has(gl) && !gl.isContextLost()).length
       if (live > 0) failures.push(`${live} contexts of heads let go are not given back`)
     }
   }
   finally {
     document.createElement = make
+    globalThis.Worker = Worker
   }
   return failures
 }

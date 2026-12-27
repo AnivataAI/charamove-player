@@ -187,8 +187,8 @@ drawn as ever, and a page that does not import `src/vnext/head.ts` does not carr
   They ease as in the other player, which also blinks (`autoBlink`) and swings the hair (`physics`, `hairWind`).
   `drawPose(pose, seconds, { face })` writes them for one frame; the jaw and the hair still have that player's own give.
   `cut` ends a blink and lets the head hang still, so that the frame is the same whatever was drawn before it; it is
-  dearer than another frame. The breeze of `hairWind` starts from there again, but runs on by the clock: a frame that has
-  to come out the same twice is asked for with `hairWind` off.
+  dearer than another frame. Two things run on by the clock all the same: tears (`eyeCry`) and glints on jewellery. So
+  does the breeze (`hairWind`) from the frame after it.
 - **What covers what.** The head has the depth of the figure's own head, neck and chest where it lies over them, place by
   place, so a hand goes before the face or behind the head, and hair that falls forward lies on the clothes. All of its
   front counts as one surface: a hand cannot go between two locks of the front hair. In every pose that front is held
@@ -231,6 +231,7 @@ side. 800 × 960 pixels, two samples a pixel each way, every value of the pose c
 | jacket and skirt | 4.1 MB | 2.8 MB | 13 ms | 18 ms | 26 ms |
 | bandages, long loose ends | 10.5 MB | 6.3 MB | 22 ms | 32 ms | 42 ms |
 
-A painted head adds about 5 ms to a whole frame, 1 of them the processor's, and its own package's playback and atlas.
+A painted head adds 7 to 14 ms to a whole frame on a busy machine, 3 to 5 of them the processor's, and its own package's
+playback and atlas.
 The hand adds 1.1 MB once. Most of a frame is the vertices, which the processor works out; an arm that holds still is
 not worked out again. Most of a WebP package is geometry, which a server's brotli takes to under a third.
