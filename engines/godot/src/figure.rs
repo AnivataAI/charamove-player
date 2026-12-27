@@ -315,7 +315,7 @@ impl MyriadFigure {
             godot_error!("MyriadFigure: no manifest.json and atlas.png in {dir} (exported? see the plugin's README)");
             return false;
         }
-        let core = match FigureCore::read(manifest.as_slice(), atlas.as_slice()) {
+        let core = match FigureCore::read_for_frames(manifest.as_slice(), atlas.as_slice(), 1) {
             Ok(core) => core,
             Err(error) => {
                 godot_error!("MyriadFigure: {dir} is not a figure package: {error:?}");

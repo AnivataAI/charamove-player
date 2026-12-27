@@ -16,7 +16,8 @@ crate-type = ["cdylib", "rlib"]
 doc = false
 
 [dependencies]
-myriad-figure-player = { path = "../../rust" }
+# (Without its renderer: the engine draws.)
+myriad-figure-player = { path = "../../rust", default-features = false }
 serde_json = "1"
 
 [profile.release]

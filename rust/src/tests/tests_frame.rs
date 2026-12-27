@@ -2,6 +2,7 @@
 //! test figure (src/fixtures/test-figure/) driven the same way (rust/scripts/frame-oracle.ts makes it again).
 
 use crate::frame::{ByFace, Channel, Clip, DrawKind, FigureCore, Fixed, Frame, body_point, draw_list, glints_of, key_named};
+use crate::package::Side;
 use crate::stage::Pose;
 use crate::tests_pose::{case, package};
 
@@ -300,8 +301,8 @@ fn a_raised_hand_tips_her_head_toward_it_and_let_go_she_comes_back() {
 
 #[test]
 fn the_core_tips_her_head_toward_a_drawn_gesture_arm_it_shows_and_let_go_she_comes_back() {
-    // (Her drawn gesture arms are in its frames, and her body answers them as the TypeScript player's does; her modelled
-    // arms are not, `gesture-arms`, and nor is its answer to them.)
+    // (Her drawn gesture arms are in its frames, and her body answers them as the TypeScript player's does; read by
+    // `read`, her modelled arms are not, `gesture-arms`, and nor is its answer to them.)
     let atlas = std::fs::read(format!("{TEST_FIGURE}atlas.png")).unwrap();
     let (mut raised, mut still) = (FigureCore::read(&with_a_wave(), &atlas).unwrap(), FigureCore::read(&with_a_wave(), &atlas).unwrap());
     let layers = &raised.layout().layers;
@@ -1191,7 +1192,7 @@ fn figures_of_different_seeds_do_not_blink_together() {
     let blinks = |seed: u64| -> Vec<u32> {
         let manifest = std::fs::read(format!("{TEST_FIGURE}manifest.json")).unwrap();
         let atlas = std::fs::read(format!("{TEST_FIGURE}atlas.png")).unwrap();
-        let mut core = FigureCore::read_seeded(&manifest, &atlas, seed).unwrap();
+        let mut core = FigureCore::read_for_frames(&manifest, &atlas, seed).unwrap();
         assert_eq!((core.switch("autoBlink"), core.switch("breathing"), core.switch("noSuchSwitch")), (Some(false), Some(true), None));
         assert!(core.set_switch("autoBlink", true) && core.switch("autoBlink") == Some(true));
         let mut open = Vec::new();
@@ -1209,4 +1210,92 @@ fn figures_of_different_seeds_do_not_blink_together() {
             assert!(four[i][1..3] != four[j][1..3] && four[i][1] != four[j][1], "seeds {j} and {i}: {four:?}");
         }
     }
+}
+
+/// Read for her frames (`read_for_frames`), a figure whose gesture arms carry a model raises them flat: every number of
+/// every frame is that of the same package without the models, each driver number and switch set to both its ends, before
+/// and after a change of package; she is never without an arm, and each hand she has a drawing of comes all the way up. `CHARAMOVE_PACKAGES`, folders set apart as the system's
+/// paths are, has it asked of others too, each followed by the next.
+#[test]
+fn a_figure_read_for_frames_has_her_arms_in_them() {
+    let bake = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/bake-figure/").into();
+    let mut figures: Vec<std::path::PathBuf> = vec![bake, TEST_FIGURE.into()];
+    figures.extend(std::env::var_os("CHARAMOVE_PACKAGES").iter().flat_map(std::env::split_paths));
+    let mut models = 0;
+    let files: Vec<_> = figures
+        .iter()
+        .map(|of| {
+            let manifest = std::fs::read(of.join("manifest.json")).unwrap();
+            let mut flat: serde_json::Value = serde_json::from_slice(&manifest).unwrap();
+            for layer in flat["anime25dPlayback"]["layers"].as_array_mut().unwrap() {
+                if let Some(variant) = layer.get_mut("armVariant").and_then(|v| v.as_object_mut()) {
+                    models += usize::from(variant.remove("model").is_some());
+                }
+            }
+            (manifest, serde_json::to_vec(&flat).unwrap(), std::fs::read(of.join("atlas.png")).unwrap())
+        })
+        .collect();
+    assert!(models > 1);
+    let mut hands = 0;
+    let driver: serde_json::Value = serde_json::from_str(include_str!("../../../docs/driver.json")).unwrap();
+    for (at, (manifest, flat, atlas)) in files.iter().enumerate() {
+        let (next, next_flat, next_atlas) = &files[(at + 1) % files.len()];
+        let mut core = FigureCore::read_for_frames(manifest, atlas, 1).unwrap();
+        let mut drawn = FigureCore::read_for_frames(flat, atlas, 1).unwrap();
+        let same = |core: &mut FigureCore, drawn: &mut FigureCore, frames: usize, what: &str| {
+            for i in 0..frames {
+                let (a, b) = (core.step(1.0 / 30.0), drawn.step(1.0 / 30.0));
+                assert_eq!((&a.positions, &a.masks, &a.draws, &a.glints, &a.atlas_patch, a.cry, a.time, &a.missing), (&b.positions, &b.masks, &b.draws, &b.glints, &b.atlas_patch, b.cry, b.time, &b.missing), "{what}, frame {i}");
+                assert!(!a.missing.contains(&"gesture-arms"), "{what}, frame {i}");
+                let layers = &core.layout().layers;
+                for side in [Side::Left, Side::Right] {
+                    let hers = |i: usize, role: &str| layers[i].role == role && layers[i].side.is_none_or(|s| s == side);
+                    let shown = a.draws.iter().any(|d| !d.triangles.is_empty() && d.opacity > 0.0 && (hers(d.layer, "handwear") || hers(d.layer, "arm-variant")));
+                    assert!(shown || !(0..layers.len()).any(|i| hers(i, "handwear")), "{what}, frame {i}: no {side:?} arm");
+                }
+            }
+        };
+        // Whether the hand a number raises is up: its arm drawn whole, in her ordinary one's place. (Not one she has no
+        // drawing of.)
+        let up = |core: &mut FigureCore, drawn: &mut FigureCore, number: &str| {
+            drawn.step(1.0 / 30.0);
+            let frame = core.step(1.0 / 30.0);
+            let layers = &core.rig().playback.layers;
+            let side = &number[number.len() - 1..];
+            let gesture = number["hand".len()..number.len() - 1].to_lowercase();
+            let Some(arm) = layers.iter().position(|l| l.side.as_deref() == Some(side) && l.arm_variant.as_ref().is_some_and(|v| v.gesture == gesture)) else { return false };
+            let shown = |i: usize| frame.draws.iter().filter(|d| d.layer == i).map(|d| d.opacity).fold(0.0, f32::max);
+            assert!(shown(arm) > 0.99, "{number}: its arm is {} there", shown(arm));
+            true
+        };
+        let mut all = |core: &mut FigureCore, drawn: &mut FigureCore| {
+            for number in driver["numbers"].as_array().unwrap() {
+                let name = number["name"].as_str().unwrap();
+                for value in ["max", "min", "rest"].map(|of| number[of].as_f64().unwrap() as f32) {
+                    assert!(core.set(name, value) && drawn.set(name, value));
+                    // (A hand is given the time to come up, and to go down.)
+                    same(core, drawn, if name.starts_with("hand") { 30 } else { 2 }, name);
+                    if value == 1.0 && name.starts_with("hand") {
+                        hands += usize::from(up(core, drawn, name));
+                    }
+                }
+            }
+            for name in driver["switches"].as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap()) {
+                let rest = core.switch(name).unwrap();
+                for on in [!rest, rest] {
+                    assert!(core.set_switch(name, on) && drawn.set_switch(name, on));
+                    same(core, drawn, 2, name);
+                }
+            }
+        };
+        all(&mut core, &mut drawn);
+        // Her clothes changed with a hand up.
+        assert!(core.set("handWaveR", 1.0) && drawn.set("handWaveR", 1.0));
+        same(&mut core, &mut drawn, 30, "handWaveR");
+        core.replace(next, next_atlas).unwrap();
+        drawn.replace(next_flat, next_atlas).unwrap();
+        same(&mut core, &mut drawn, 30, "handWaveR on the next package");
+        all(&mut core, &mut drawn);
+    }
+    assert!(hands > 1, "{hands} hands came up");
 }
