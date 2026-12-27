@@ -470,7 +470,7 @@ export class SkirtMotion {
       moved.set(d, o)
       most = Math.max(most, Math.hypot(...d))
     }
-    this.swung = most / this.drop / DEG
+    this.swung = most / (this.drop || 1) / DEG
     // Each row of the net at every vertex of a ring: half of them lie on the net, the others half way between two of its points.
     const half = curve(0.5)
     for (let row = 0; row < rows; row++) {

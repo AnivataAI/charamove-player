@@ -127,10 +127,11 @@ export class LegsMotion {
     const heights = this.heights[side]
     const n = heights.length
     const reach = this.kneeReach(side)
+    const wide = half[0] || 1
     const turns = heights.map((y) => {
       const turn = turnBetweenTurns(pose.thigh, pose.shin, 1 - smoothstep(knee[1] - reach, knee[1] + reach, y))
       // Trousers are one with the seat at their top.
-      return trousers ? turnBetweenTurns(hips.turn, turn, 1 - smoothstep(hip[1] - 0.9 * half[0], hip[1] + 0.5 * half[0], y)) : turn
+      return trousers ? turnBetweenTurns(hips.turn, turn, 1 - smoothstep(hip[1] - 0.9 * wide, hip[1] + 0.5 * wide, y)) : turn
     })
     // Down the middle line ring by ring; then what the round corners cut off is shared out.
     const points: Vec3[] = []

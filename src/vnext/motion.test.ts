@@ -453,7 +453,7 @@ test('a coat goes where the skirt under it goes, and its edges at the side to th
   // Three of a coat's vertices: in front of a thigh, behind it, and at the side, where the package gives an edge drawn on the middle back a little behind it.
   const coat = Float32Array.of(490, low, 60, 490, low, -60, 720, low, -0.0015)
   const over = new OverSkirt(manifest, coat, skirt.positions, skirt.part.ring!)
-  const legs = new LegsMotion(manifest, motion.surfaces.map(s => s.surface))
+  const legs = new LegsMotion(manifest, [[], []])
   const laid = (pose: VnextPose) => {
     const out = coat.slice()
     over.lay(out, points('skirt'), legs.hips(pose.hip))
@@ -489,6 +489,11 @@ test('legs whose measures leave nothing to divide by come out as numbers', () =>
     m => m.parts.filter(p => p.role === 'leg').forEach(p => Object.assign(p.positions!, { min: [400, -3500, -60], max: [700, -3000, 60] })),
     m => m.parts.filter(p => p.role === 'leg').forEach(p => Object.assign(p.positions!, { min: [400, -300, -60], max: [700, -100, 60] })),
     m => m.legs!.bones.forEach(b => b.knee[1] = b.hip[1] + 26),
+    // Legs of no width, all at the height of the hip.
+    (m) => {
+      m.legs!.bones.forEach(b => b.widths[0] = 0)
+      m.parts.filter(p => p.role === 'leg').forEach(p => p.positions!.min![1] = p.positions!.max![1] = -m.legs!.bones[0].hip[1])
+    },
   ]
   for (const build of [SKIRTED, TROUSERED]) {
     wrong.forEach((change, i) => {

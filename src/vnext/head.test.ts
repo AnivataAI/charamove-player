@@ -161,7 +161,7 @@ test('what is held before the face stays before it when the body turns, and what
   relief.carry(trunk, headPlace(trunk, drawing, { pivot }, region), [])
   const rest = relief.depths.slice()
   let met = 0
-  for (const patch of [{ yaw: -25 }, { yaw: 25 }, { head: { yaw: 30, nod: 12 } }, { yaw: 20, forward: 10, head: { yaw: 20 } }]) {
+  for (const patch of [{ yaw: -25 }, { yaw: 25 }, { head: { yaw: 30, nod: 12 } }, { yaw: 20, forward: 10, head: { yaw: 20 } }, { turn: 30 }]) {
     trunk.setPose(patchPose(standingPose(), patch))
     const place = headPlace(trunk, drawing, { pivot }, region)
     relief.carry(trunk, place, [])
@@ -170,6 +170,7 @@ test('what is held before the face stays before it when the body turns, and what
         const cell = o / 2
         const point = Float64Array.of(region.x + (cell % RELIEF_COLUMNS + 0.5) / RELIEF_COLUMNS * region.w + offsetX, -(region.y + (Math.floor(cell / RELIEF_COLUMNS) + 0.5) / RELIEF_ROWS * region.h), rest[o + side]! + off)
         trunk.carry(point, 0)
+        trunk.turnWhole(point, 0)
         const near = drawing.distance / (drawing.distance - point[2]!)
         const at = cellOf(place, (point[0]! - center[0]) * near + center[0], (-point[1]! - center[1]) * near + center[1])
         if (at < 0) continue
@@ -193,7 +194,7 @@ test('no pose brings the neck through the face, nor the clothes on the chest thr
   for (const yaw of [-30, 0, 30]) {
     for (const forward of [-10, 12]) {
       for (const head of [{ yaw: 30, nod: 12, roll: -24 }, { yaw: -30, nod: -12, roll: 24 }, {}]) {
-        const pose = patchPose(standingPose(), { yaw, forward, head })
+        const pose = patchPose(standingPose(), { yaw, forward, head, turn: yaw })
         motion.update(pose, 0)
         const place = headPlace(motion.trunk, drawing, { pivot }, region)
         relief.carry(motion.trunk, place, motion.surfaces)
@@ -202,15 +203,17 @@ test('no pose brings the neck through the face, nor the clothes on the chest thr
           if (part.role !== 'body' && part.role !== 'trunk') continue
           for (let o = 0; o < points.length; o += 3) {
             if (part.role === 'trunk' && -positions[o + 1]! < chin) continue
-            const near = drawing.distance / (drawing.distance - points[o + 2]!)
-            const across = ((points[o]! - drawing.center[0]) * near + drawing.center[0] - place.x) / place.w * RELIEF_COLUMNS - 0.5
-            const down = ((-points[o + 1]! - drawing.center[1]) * near + drawing.center[1] - place.y) / place.h * RELIEF_ROWS - 0.5
+            const seen = Float64Array.from(points.subarray(o, o + 3))
+            motion.trunk.turnWhole(seen, 0)
+            const near = drawing.distance / (drawing.distance - seen[2]!)
+            const across = ((seen[0]! - drawing.center[0]) * near + drawing.center[0] - place.x) / place.w * RELIEF_COLUMNS - 0.5
+            const down = ((-seen[1]! - drawing.center[1]) * near + drawing.center[1] - place.y) / place.h * RELIEF_ROWS - 0.5
             if (across < 0 || down < 0 || across >= RELIEF_COLUMNS - 1 || down >= RELIEF_ROWS - 1) continue
             // Every corner the depth here is read between.
             for (const [c, r] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
               const at = ((Math.floor(down) + r) * RELIEF_COLUMNS + Math.floor(across) + c) * 2
-              assert.ok(relief.depths[at]! > points[o + 2]! + part.bias, `${part.name} at yaw ${yaw}, forward ${forward}`)
-              assert.ok(relief.depths[at + 1]! < points[o + 2]! + part.bias)
+              assert.ok(relief.depths[at]! > seen[2]! + part.bias, `${part.name} at yaw ${yaw}, forward ${forward}`)
+              assert.ok(relief.depths[at + 1]! < seen[2]! + part.bias)
             }
             met++
           }

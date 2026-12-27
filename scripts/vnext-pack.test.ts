@@ -256,7 +256,8 @@ test('at the waist each of the drawing’s texels is left to the one part that i
   const sheet = (is: (x: number, y: number) => boolean) => add((x, y) => [Number(is(x, y))])
   const solid = (grey: number) => add(() => [grey, grey, grey, 255])
   const [skin, cloth, buckle, skirt] = [solid(10), solid(50), solid(20), solid(0)]
-  const coat = add((x, y) => [30, 30, 30, x >= 12 && x < 16 && y >= 9 ? 255 : 0])
+  const coat = add((x, y) => [30, 30, 30, x >= 12 && x < 16 && y >= 9 && y < 14 ? 255 : 0])
+  const ofCloth = (x: number, y: number) => x < 10 || (x === 10 && (y === 10 || y === 11))
   const legs = {
     waist: 5,
     // The drawing's column 4 is the skirt's, and one texel of the coat's is not the coat's but the skirt's.
@@ -265,7 +266,7 @@ test('at the waist each of the drawing’s texels is left to the one part that i
     // The trunk's loose ends hang by themselves.
     ends: sheet(x => x === 1),
     // The drawing: to the left the cloth's own colour, near enough.
-    trim: add(x => x < 10 ? [60, 60, 60, 255] : [200, 200, 200, 255]),
+    trim: add((x, y) => ofCloth(x, y) ? [60, 60, 60, 255] : [200, 200, 200, 255]),
     dress: 14,
     parts: [{ key: 'skirt', kind: 'skirt', cls: 2, tex: skirt }],
   }
@@ -279,10 +280,10 @@ test('at the waist each of the drawing’s texels is left to the one part that i
   partAtWaist(file, { parts } as unknown as Parameters<typeof partAtWaist>[1], legs as unknown as Parameters<typeof partAtWaist>[2])
 
   const at = (picture: { a: number }, x: number, y: number, z: number) => file[picture.a + (y * SIDE + x) * 4 + z]!
-  const cloaked = (x: number, y: number) => x >= 12 && x < 16 && y >= 9
+  const cloaked = (x: number, y: number) => x >= 12 && x < 16 && y >= 9 && y < 14
   for (let y = 0; y < SIDE; y++) {
     for (let x = 0; x < SIDE; x++) {
-      const nearCoat = [[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]].some(([i, j]) => cloaked(x + i!, y + j!) && y + j! < SIDE)
+      const nearCoat = [[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]].some(([i, j]) => cloaked(x + i!, y + j!))
       const kept: [string, { a: number }, boolean][] = [
         ['skin', skin, x !== 1 && y <= 17 && !(y >= 7 && (x === 4 || cloaked(x, y)))],
         ['cloth', cloth, x !== 1 && x !== 4 && !nearCoat],
@@ -292,9 +293,9 @@ test('at the waist each of the drawing’s texels is left to the one part that i
       ]
       for (const [name, picture, is] of kept) assert.equal(at(picture, x, y, 3), is ? 255 : 0, `${name} at ${x}, ${y}`)
       // Where five of the nine about it are the cloth's, the skirt takes the drawing's colour; the sheet's rim says nothing.
-      const [columns, rows] = [x === 1 || x === 9 ? 2 : 3, y === 1 || y === 18 ? 2 : 3]
-      const taken = x >= 1 && x <= 9 && y >= 1 && y <= 18 && columns * rows >= 5
-      assert.equal(at(skirt, x, y, 0), taken ? 60 : 0, `the skirt's colour at ${x}, ${y}`)
+      const inside = (u: number, v: number) => u >= 1 && v >= 1 && u < SIDE - 1 && v < SIDE - 1
+      const near = [-1, 0, 1].flatMap(j => [-1, 0, 1].map(i => [x + i, y + j] as const)).filter(([u, v]) => inside(u, v) && ofCloth(u, v)).length
+      assert.equal(at(skirt, x, y, 0), !inside(x, y) || near < 5 ? 0 : ofCloth(x, y) ? 60 : 200, `the skirt's colour at ${x}, ${y}`)
     }
   }
 })

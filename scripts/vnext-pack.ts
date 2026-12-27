@@ -71,7 +71,7 @@ interface SceneLegs {
   /** The height a dress's own upper half is drawn down to, if it is one with the skirt. */
   dress?: number | null
   bone: { hip: number[], knee: number[], ankle: number[], w: [number, number, number], thigh: number[] }[]
-  /** Where the drawing shows something of the upper half's; where that is a coat's own; what is the end of a belt; the drawing itself. */
+  /** Where the drawing shows something of the upper half's; where it shows the skirt itself; what is the end of a belt; the drawing itself. */
   beside: Sheet
   mine?: Sheet
   ends?: Sheet

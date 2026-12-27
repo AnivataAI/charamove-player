@@ -1,3 +1,4 @@
+import type { VnextPose } from './pose'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { blendVnextPoses, checkPose, easeVnextPose, patchPose, standingPose, VNEXT_HAND_SHAPES } from './pose'
@@ -39,5 +40,11 @@ test('a pose that cannot be drawn is refused by name', () => {
   refused('left.elbow', { left: { elbow: [0, 0, 0] } })
   refused('right.fingers', { right: { fingers: [[0, 0, 0, 0]] } })
   refused('left.fingers[4]', { left: { fingers: [...VNEXT_HAND_SHAPES.open.slice(0, 4).map(f => [...f]), [1, 2, 3, 4]] } })
+  // As a frame stored before there were legs has it.
+  for (const field of ['hip', 'leftFoot', 'rightFoot'] as const) {
+    const old: Partial<VnextPose> = standingPose()
+    delete old[field]
+    assert.throws(() => checkPose(old as VnextPose), { name: 'VnextPackageError', field })
+  }
   for (const shape of Object.values(VNEXT_HAND_SHAPES)) checkPose(patchPose(standingPose(), { left: { fingers: shape.map(f => [...f]) } }))
 })

@@ -82,13 +82,17 @@ test('legs that are not whole are refused', () => {
   assert.equal(refused(m => m.legs!.bones.reverse()), 'legs.bones[1].hip')
   assert.equal(refused(m => m.legs!.bones[1].thigh = [1, 2]), 'legs.bones[1].thigh')
   assert.equal(refused(m => m.legs!.bones[0].thigh = Array.from<number>({ length: 65 }).fill(40)), 'legs.bones[0].thigh')
-  // A coat and a skirt of as many vertices as there may be.
-  assert.equal(refused((m) => {
+  const count = (m: VnextManifest, name: string, count: number) => {
     m.geometry.bytes = 1e7
-    for (const name of ['coat', 'skirt']) Object.assign(part(m, name).positions!, { at: 0, count: 65520 })
-    for (const name of ['coat', 'skirt']) Object.assign(part(m, name).drawn!, { at: 0, count: 65520 })
-    for (const name of ['coat', 'skirt']) part(m, name).triangles!.at = 0
-    part(m, 'skirt').ring = 1040
+    for (const accessor of [part(m, name).positions!, part(m, name).drawn!]) Object.assign(accessor, { at: 0, count })
+    part(m, name).triangles!.at = 0
+    if (name === 'skirt') part(m, name).ring = 512
+  }
+  assert.equal(refused(m => count(m, 'skirt', 512 * 49)), `${at('skirt', SKIRTED)}.positions`)
+  // Each as large as it may be, but not the one over the other.
+  assert.equal(refused((m) => {
+    count(m, 'coat', 65535)
+    count(m, 'skirt', 512 * 48)
   }), 'parts')
   assert.equal(refused(m => m.legs!.bones[0].ankle[1] = m.legs!.bones[0].knee[1]), 'legs.bones[0].ankle')
   assert.equal(refused(m => delete part(m, 'foot1').side), `${at('foot1', SKIRTED)}.side`)

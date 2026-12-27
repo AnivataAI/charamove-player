@@ -234,8 +234,10 @@ const LARGEST = 1e6
 const MOST_HEIGHT = 16384
 /** A thigh is felt by the skirt in as many pieces as it has measures. */
 const MOST_THIGH = 64
+/** Vertices of a skirt at most: each is put outside the thighs in every frame. */
+const MOST_SKIRT = 24576
 /** Vertices of the garments times the skirt's, at most: for each of a coat's the nearest of the skirt's are looked for. */
-const MOST_PAIRS = 2 ** 29
+const MOST_PAIRS = 2 ** 30
 /** Parts at most: a tag has 8 bits for them, of which 0 is nothing and 255 a painted head. */
 const MOST_PARTS = 254
 /** Vertices of a surface at most: an index has 16 bits. */
@@ -334,6 +336,7 @@ function lowRings(p: Json, count: number, atlas: Json, bytes: number, field: str
     if (p.hem !== undefined || p.open !== undefined) throw new VnextPackageError(field, 'This figure package has a hem that is not a skirt’s')
     return
   }
+  if ((p.positions as VnextAccessor).count > MOST_SKIRT) throw new VnextPackageError(`${field}.positions`, `This figure package has a skirt of more than ${MOST_SKIRT} vertices`)
   picture(p.plain, atlas, `${field}.plain`)
   if (accessor(p.hem, 'u16', 1, bytes, `${field}.hem`) !== (p.plain as VnextPicture).w) throw new VnextPackageError(`${field}.hem`, 'This figure package has a hem that is not as wide as its skirt')
   if (p.hemEven !== undefined) numbers([p.hemEven], 1, `${field}.hemEven`)

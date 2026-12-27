@@ -140,7 +140,7 @@ Parts with these roles belong to them, and only a figure with `legs` has any:
 | `foot` | a foot or shoe; goes wherever the pose puts the foot |
 | `onLeg`, `onFoot` | lies on one of those and goes along: a bow, a belt's end, the lining of a trouser leg |
 | `pelvis` | what is seen between the legs and under the skirt; goes with the hips |
-| `skirt` | hangs from the waist and lies on the legs, simulated; at most one. What is worn over it with the material `garment` goes where it goes, below the waist |
+| `skirt` | hangs from the waist and lies on the legs, simulated; at most one, of at most 24 576 vertices. What is worn over it with the material `garment` goes where it goes, below the waist; the vertices of all such times the skirt's are at most 2³⁰ |
 
 All of them are built of rings, `ring` vertices each, an even number, from the top down. The first vertex is at the ring's +x
 side, a quarter on the one nearest the viewer (+z), then −x, then the far side. Their positions are in figure space, but
@@ -197,9 +197,9 @@ is not, colours premultiplied. `src/vnext/pose.ts` describes every value of a po
 On a figure with legs a pose also has `hip`, where the hips are from where they were drawn and how they are turned, and
 `leftFoot` and `rightFoot`, where the feet are. The feet stay where they are put and the knees bend by what is left:
 `{ hip: { y: -200 } }` is a squat. A foot out of reach comes only as far as the leg is long. `turn` turns the whole figure,
-feet and all, on any figure. A foot
-nearer to its hip than thigh and shin differ in length would need a longer thigh, and is given one. Past some 45° there is nothing painted that would be seen, and nothing keeps a leg out of the
-other or a foot out of the ground.
+feet and all, on any figure. A foot nearer to its hip than thigh and shin differ in length would need a longer thigh, and
+is given one. Past some 45° there is nothing painted that would be seen, and nothing keeps a leg out of the other or a foot
+out of the ground.
 
 There is no package entry for this player yet: it is reached by its source path.
 
