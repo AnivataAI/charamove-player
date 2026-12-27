@@ -11,8 +11,8 @@ import { DEG, identity, inOrder, onLine, rotation, smoothstep } from './math'
 const LEVELS = [0, 364, 420, 550, 780, 1008, 1536]
 
 /** Heights the trunk's motion is worked out at, so many drawing pixels apart; between two it is read on the line. */
-const TABLE_FROM = -200
-const TABLE_STEP = 4
+export const TABLE_FROM = -200
+export const TABLE_STEP = 4
 /** How far below the drawing the table goes on. */
 const TABLE_BELOW = 400
 /** Twelve numbers of the turn, then two of the breath: how much of it reaches here, and how far that lifts. */
@@ -126,6 +126,18 @@ export class TrunkMotion {
     out[o] = m[0]! * x + m[1]! * y + m[2]! * z + m[3]!
     out[o + 1] = m[4]! * x + m[5]! * y + m[6]! * z + m[7]!
     out[o + 2] = m[8]! * x + m[9]! * y + m[10]! * z + m[11]!
+  }
+
+  /** How many heights the table for the card has. */
+  get cardRows(): number {
+    return this.rows
+  }
+
+  /** The table as the card reads it (shaders.ts CARRY): four times four numbers to a height, the turn's three rows and then the breath's two numbers. */
+  forCard(out: Float32Array): void {
+    for (let row = 0; row < this.rows; row++) {
+      for (let i = 0; i < TABLE_WIDTH; i++) out[row * 16 + i] = this.table[row * TABLE_WIDTH + i]!
+    }
   }
 
   /** carry() for a whole mesh, whose heights go up and down from one vertex to the next. */

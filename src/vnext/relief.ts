@@ -33,6 +33,7 @@ export class HeadRelief {
   private readonly nearest = new Float32Array(RIMMED * (RELIEF_ROWS + 2))
   private readonly deepest = new Float32Array(RIMMED * (RELIEF_ROWS + 2))
   private readonly point = new Float64Array(3)
+  private readonly at = new Float32Array(3)
   /** Where each surface's vertices are that can come near the head. */
   private readonly near = new Map<VnextSurface, Uint32Array>()
 
@@ -80,24 +81,31 @@ export class HeadRelief {
    */
   carry(trunk: TrunkMotion, place: Readonly<Region>, standing: readonly Standing[]): void {
     const { rest, depths, region, point, manifest: { drawing: { center: [cx, cy], distance, offsetX }, landmarks: { chin } } } = this
-    const { nearest, deepest } = this
+    const { nearest, deepest, at } = this
     nearest.fill(-Infinity)
     deepest.fill(Infinity)
     for (const { surface, points } of standing) {
       const { part, positions } = surface
       const skin = part.role === 'body'
-      if (!skin && part.role !== 'trunk' && part.role !== 'charm') continue
+      const worn = part.role === 'trunk'
+      if (!skin && !worn && part.role !== 'charm') continue
+      const from = worn ? positions : points
       for (const o of this.about(surface)) {
-        const z = points[o + 2]!
+        at[0] = from[o]!
+        at[1] = from[o + 1]!
+        at[2] = from[o + 2]!
+        // What is worn may be left to the card (motion.ts), so the little of it that is here is carried again.
+        if (worn) trunk.carry(at, 0)
+        const z = at[2]!
         const near = distance / (distance - z)
-        const column = Math.floor(((points[o]! - cx) * near + cx - place.x) / place.w * RELIEF_COLUMNS)
-        const row = Math.floor(((-points[o + 1]! - cy) * near + cy - place.y) / place.h * RELIEF_ROWS)
+        const column = Math.floor(((at[0]! - cx) * near + cx - place.x) / place.w * RELIEF_COLUMNS)
+        const row = Math.floor(((-at[1]! - cy) * near + cy - place.y) / place.h * RELIEF_ROWS)
         if (!(column >= -1 && column <= RELIEF_COLUMNS && row >= -1 && row <= RELIEF_ROWS)) continue
-        const at = (row + 1) * RIMMED + column + 1
+        const cell = (row + 1) * RIMMED + column + 1
         const depth = z + part.bias
         // A collar that stands up before the chin stays before it.
-        if (depth > nearest[at]! && (skin || -positions[o + 1]! >= chin)) nearest[at] = depth
-        if (depth < deepest[at]! && part.role !== 'charm') deepest[at] = depth
+        if (depth > nearest[cell]! && (skin || -positions[o + 1]! >= chin)) nearest[cell] = depth
+        if (depth < deepest[cell]! && part.role !== 'charm') deepest[cell] = depth
       }
     }
 

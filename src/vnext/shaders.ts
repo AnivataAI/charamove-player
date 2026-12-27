@@ -2,6 +2,9 @@
 // is there and how near; then the lines where one thing stands in front of another are found from the tags, and all of
 // it is brought down to the canvas.
 
+import { LIGHT } from './mesh'
+import { TABLE_FROM, TABLE_STEP } from './trunk'
+
 /** Depths reach this far either side of the figure's middle. */
 export const DEPTH_RANGE = 2048
 
@@ -22,6 +25,40 @@ int kindOf(uint tag) { return int((tag >> 8) & 15u); }
 float depthOf(uint tag) { return float(tag >> 12) / 256.0 - ${DEPTH_RANGE}.0; }
 `
 
+/**
+ * What trunk.ts carry() does, on the card, and what it does to a normal: a little square about the vertex is carried
+ * along each axis, and the normal is of what those become.
+ */
+const CARRY = /* glsl */`
+uniform highp sampler2D u_trunk;  // four texels to a height: the turn's rows, and how much breath and how far it lifts
+uniform float u_middle;
+void carry(inout vec3 p, inout vec3 normal) {
+  float at = clamp((-p.y - float(${TABLE_FROM})) / float(${TABLE_STEP}), 0.0, float(textureSize(u_trunk, 0).y - 1) - 0.001);
+  int row = int(at);
+  float t = at - float(row);
+  vec4 here[4], slope[4];
+  for (int i = 0; i < 4; i++) {
+    vec4 above = texelFetch(u_trunk, ivec2(i, row), 0);
+    vec4 below = texelFetch(u_trunk, ivec2(i, row + 1), 0);
+    here[i] = mix(above, below, t);
+    slope[i] = (above - below) / float(${TABLE_STEP});  // to a unit up
+  }
+  float breath = here[3].x, lift = here[3].y;
+  float swell = p.z > 0.0 ? min(1.0, p.z / 70.0 + 0.1) : 0.02;
+  float across = (p.x - u_middle) * 0.012;
+  vec3 alongX = vec3(1.0 + breath * 0.012, 0.0, 0.0);
+  vec3 alongY = vec3(slope[3].x * across, 1.0 + slope[3].x * lift + breath * slope[3].y, slope[3].x * 7.0 * swell);
+  vec3 alongZ = vec3(0.0, 0.0, 1.0 + (p.z > 0.0 && p.z < 63.0 ? breath * 0.1 : 0.0));
+  vec4 q = vec4(p + breath * vec3(across, lift, 7.0 * swell), 1.0);
+  mat3 turn = transpose(mat3(here[0].xyz, here[1].xyz, here[2].xyz));
+  p = vec3(dot(here[0], q), dot(here[1], q), dot(here[2], q));
+  vec3 a = turn * alongX;
+  vec3 b = turn * alongY + vec3(dot(slope[0], q), dot(slope[1], q), dot(slope[2], q));
+  vec3 c = turn * alongZ;
+  normal = normal.x * cross(b, c) + normal.y * cross(c, a) + normal.z * cross(a, b);
+}
+`
+
 export const SURFACE_VERTEX = /* glsl */`#version 300 es
 precision highp float;
 layout(location = 0) in vec3 a_point;
@@ -29,6 +66,9 @@ layout(location = 1) in float a_light;
 layout(location = 2) in vec3 a_drawn;
 layout(location = 3) in float a_restLight;
 layout(location = 4) in vec2 a_repaint;
+layout(location = 5) in vec3 a_normal;  // as drawn, for what the trunk carries
+${CARRY}
+uniform bool u_carried;
 uniform vec3 u_eye;     // the middle of the view in figure x and drawing y, and the viewer's distance
 uniform vec4 u_view;    // the view's left and top in drawing units, and samples to a unit, across and down
 uniform vec2 u_size;    // samples across and down
@@ -38,15 +78,23 @@ out vec2 v_light;
 out vec2 v_repaint;
 out float v_depth;
 void main() {
-  float near = u_eye.z / (u_eye.z - a_point.z);
-  vec2 at = vec2((a_point.x - u_eye.x) * near + u_eye.x, (-a_point.y - u_eye.y) * near + u_eye.y);
+  vec3 point = a_point;
+  float light = a_light;
+  if (u_carried) {
+    vec3 normal = a_normal;
+    carry(point, normal);
+    float size = length(normal);
+    light = size > 0.0 ? dot(normal, vec3(${LIGHT.join(', ')})) / size : 0.0;
+  }
+  float near = u_eye.z / (u_eye.z - point.z);
+  vec2 at = vec2((point.x - u_eye.x) * near + u_eye.x, (-point.y - u_eye.y) * near + u_eye.y);
   // Rows run down the picture here; the last pass turns them the canvas's way up. w stays 1: what is painted on was
   // read from the drawing flat, without perspective of its own.
-  gl_Position = vec4((at - u_view.xy) * u_view.zw / u_size * 2.0 - 1.0, -(a_point.z + u_bias) / ${DEPTH_RANGE}.0, 1.0);
+  gl_Position = vec4((at - u_view.xy) * u_view.zw / u_size * 2.0 - 1.0, -(point.z + u_bias) / ${DEPTH_RANGE}.0, 1.0);
   v_drawn = a_drawn;
-  v_light = vec2(a_light, a_restLight);
+  v_light = vec2(light, a_restLight);
   v_repaint = a_repaint;
-  v_depth = a_point.z;
+  v_depth = point.z;
 }
 `
 

@@ -224,17 +224,17 @@ real WebGL2.
 
 ## 8. Size and speed
 
-Measured on 2026-12-27 on an Apple M4 whose other work kept the load between 8 and 17; the
-ranges are two runs, and mostly show how busy the machine was. 800 × 960 pixels, two samples a pixel each way, every value of the pose
-changing in every frame. A whole frame here is the processor's part and then the wait for the card's; in playback the
-two overlap, and the screen shows no more than 60.
+Measured on 2026-12-27 on an Apple M4 with other work on it, a load of 9 to 14, and up to 39 for the last column; the
+ranges are two runs. 800 × 960 pixels, two samples a pixel each way, every value of the pose changing in every frame. A
+whole frame here is the processor's part and then the wait for the card's; in playback the two overlap, and the screen
+shows no more than 60.
 
 | Figure | PNG | WebP, quality 90 | Processor, middle | Whole frame, middle | One in twenty over | Played, frames a second |
 |---|---|---|---|---|---|---|
-| short jacket | 4.8 MB | 2.8 MB | 9–13 ms | 17 ms | 19–24 ms | 60 with a painted head |
-| jacket and skirt | 4.1 MB | 2.8 MB | 9–13 ms | 13–18 ms | 18–22 ms | 60 with a painted head |
-| bandages, long loose ends | 10.5 MB | 6.3 MB | 18–21 ms | 23–31 ms | 32–35 ms | 49–60 without one |
+| short jacket | 4.8 MB | 2.8 MB | 9–10 ms | 15–16 ms | 18–19 ms | 60 with a painted head |
+| jacket and skirt | 4.1 MB | 2.8 MB | 9–10 ms | 16–17 ms | 19 ms | 58–59 with a painted head |
+| bandages, long loose ends | 10.5 MB | 6.3 MB | 14 ms | 22 ms | 27 ms | 60 without one |
 
-A painted head adds 4 to 11 ms to a whole frame, 1 to 5 of them the processor's, and its own package's playback and atlas.
-The hand adds 1.1 MB once. Most of a frame is the vertices, which the processor works out; an arm that holds still is
-not worked out again. Most of a WebP package is geometry, which a server's brotli takes to under a third.
+A painted head adds 8 to 12 ms to a whole frame, 5 to 6 of them the processor's, and its own package's playback and atlas.
+The hand adds 1.1 MB once. Most of a frame is the vertices. The card carries what is worn on the trunk; the
+processor works out the rest, and an arm that holds still not again. Most of a WebP package is geometry, which a server's brotli takes to under a third.

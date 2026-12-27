@@ -19,13 +19,17 @@ const RING_FRONT = Math.PI / 3
 /** Half a line's width at most, in samples: every sample looks this far about it, so a view very close up has finer lines. */
 const WIDEST_PEN = 10
 
+/** The trunk's table stays bound here; the pictures go by the ones before it. */
+const TRUNK_UNIT = 3
+
 interface Program { program: WebGLProgram, at: Record<string, WebGLUniformLocation | null> }
 interface Drawn {
   posed: PosedSurface
   part: VnextPart
   vao: WebGLVertexArrayObject
   points: WebGLBuffer
-  light: WebGLBuffer
+  /** None for one the card carries, whose buffers all stay as they are. */
+  light: WebGLBuffer | null
   buffers: WebGLBuffer[]
   tag: [number, number]
 }
@@ -52,6 +56,9 @@ export class VnextRenderer {
   private readonly handFront: WebGLTexture
   private readonly handBack: WebGLTexture
   private readonly drawn: Drawn[] = []
+  /** How the trunk carries what is on it (trunk.ts forCard), for the card. */
+  private readonly trunk: WebGLTexture
+  private readonly table: Float32Array
   private readonly whole: WebGLVertexArrayObject
   private readonly most: number
   private target: Target | null = null
@@ -69,6 +76,8 @@ export class VnextRenderer {
       this.blood = figure.blood && this.texture(figure.blood)
       this.handFront = this.texture(sharedHand.front)
       this.handBack = this.texture(sharedHand.back)
+      this.table = new Float32Array(motion.trunk.cardRows * 16)
+      this.trunk = this.trunkTexture(motion.trunk.cardRows)
       motion.surfaces.forEach((posed, i) => this.drawn.push(this.load(posed, i)))
       if (gl.getError() !== gl.NO_ERROR && !gl.isContextLost()) throw new FigureError('anime25dPlaybackFailed')
     }
@@ -118,6 +127,17 @@ export class VnextRenderer {
     return texture
   }
 
+  private trunkTexture(rows: number): WebGLTexture {
+    const { gl } = this
+    if (rows > this.most) throw new FigureError('anime25dPlaybackFailed')
+    const texture = gl.createTexture()
+    this.textures.push(texture)
+    gl.bindTexture(gl.TEXTURE_2D, texture)
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, 4, rows)
+    this.sampling(gl.NEAREST)
+    return texture
+  }
+
   private sampling(filter: number): void {
     const { gl } = this
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter)
@@ -126,7 +146,7 @@ export class VnextRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
   }
 
-  /** A surface's buffers: where its vertices are and their light change each frame, the rest never. */
+  /** A surface's buffers. Where its vertices are and their light change each frame, unless the card carries it; the rest never. */
   private load(posed: PosedSurface, i: number): Drawn {
     const { gl } = this
     const { part, drawn, handVertices } = posed.surface
@@ -144,8 +164,10 @@ export class VnextRenderer {
       return buffer
     }
     const isHand = part.role === 'hand'
-    const points = attribute(0, 3, posed.points.byteLength)
-    const light = attribute(1, 1, posed.light.byteLength)
+    const { restNormal } = posed
+    const points = attribute(0, 3, restNormal ? posed.surface.positions : posed.points.byteLength)
+    const light = restNormal ? null : attribute(1, 1, posed.light.byteLength)
+    if (restNormal) attribute(5, 3, restNormal)
     attribute(2, 3, isHand ? this.sharedHand.painted : drawn)
     attribute(3, 1, posed.restLight)
     if (isHand) attribute(4, 2, Float32Array.from({ length: posed.light.length * 2 }, (_, k) => k % 2 === 0 ? this.sharedHand.positions[k / 2 * 3 + 1]! : 0))
@@ -220,7 +242,13 @@ export class VnextRenderer {
       gl.uniform3f(program.at.u_eye!, cx, cy, distance)
       gl.uniform4f(program.at.u_view!, view.x - width / 2 / view.scale, view.y - height / 2 / view.scale, scale, scale)
       gl.uniform2f(program.at.u_size!, target.width, target.height)
+      gl.uniform1f(program.at.u_middle!, motion.trunk.middle)
+      this.bind(TRUNK_UNIT, this.trunk, program.at.u_trunk!)
     }
+    motion.trunk.forCard(this.table)
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 4, this.table.length / 16, gl.RGBA, gl.FLOAT, this.table)
     this.useAtlas(this.blood ? blood : 0)
     let current: Program | null = null
     for (const drawn of this.drawn) {
@@ -232,10 +260,12 @@ export class VnextRenderer {
       current = program
       this.setPart(program, drawn, motion.near)
       gl.bindVertexArray(drawn.vao)
-      gl.bindBuffer(gl.ARRAY_BUFFER, drawn.points)
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, drawn.posed.points)
-      gl.bindBuffer(gl.ARRAY_BUFFER, drawn.light)
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, drawn.posed.light)
+      if (drawn.light) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, drawn.points)
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, drawn.posed.points)
+        gl.bindBuffer(gl.ARRAY_BUFFER, drawn.light)
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, drawn.posed.light)
+      }
       gl.drawElements(gl.TRIANGLES, drawn.posed.triangles.length, gl.UNSIGNED_SHORT, 0)
     }
 
@@ -376,11 +406,12 @@ export class VnextRenderer {
     gl.uniform3f(this.hand.at.u_handTone!, r / 255, g / 255, b / 255)
   }
 
-  private setPart(program: Program, { part, tag }: Drawn, near: readonly [number, number]): void {
+  private setPart(program: Program, { part, tag, light }: Drawn, near: readonly [number, number]): void {
     const { gl } = this
     const { at } = program
     gl.uniform2i(at.u_tag!, ...tag)
     gl.uniform1f(at.u_bias!, part.bias)
+    gl.uniform1i(at.u_carried!, Number(!light))
     if (part.role === 'hand') {
       const { tone, wristTone } = this.figure.manifest.arms[part.side!].hand
       gl.uniform3f(at.u_tone!, tone[0] / 255, tone[1] / 255, tone[2] / 255)

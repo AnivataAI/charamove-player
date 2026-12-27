@@ -78,7 +78,7 @@ export class VnextPlayer {
     this.gl = gl
     this.samples = Math.min(4, Math.max(1, options.samples ?? 2))
     this.figure = figure
-    this.motion = new FigureMotion(figure.manifest, figure.surfaces, hand)
+    this.motion = new FigureMotion(figure.manifest, figure.surfaces, hand, true)
     this.renderer = new VnextRenderer(gl, figure, hand, this.motion)
     canvas.addEventListener('webglcontextlost', this.lost)
     canvas.addEventListener('webglcontextrestored', this.restored)
@@ -176,7 +176,7 @@ export class VnextPlayer {
   replaceFigure(figure: VnextFigure): void {
     if (this.disposed) return
     checkHandFits(figure.surfaces, this.hand)
-    const motion = new FigureMotion(figure.manifest, figure.surfaces, this.hand)
+    const motion = new FigureMotion(figure.manifest, figure.surfaces, this.hand, true)
     const renderer = this.gl.isContextLost() ? null : new VnextRenderer(this.gl, figure, this.hand, motion)
     this.headsAsked++
     this.dropHead()

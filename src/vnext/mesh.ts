@@ -1,7 +1,7 @@
-// What every surface needs each frame: its normals, and how far it faces the light it was drawn in.
+// What a surface that moves on the processor needs each frame: its normals, and how far it faces the light it was drawn in.
 
 /** Where the drawing's light comes from. */
-const LIGHT = [-0.38, 0.52, 0.765] as const
+export const LIGHT = [-0.38, 0.52, 0.765] as const
 
 /** Each vertex's normal, the length of its triangles' areas, into `out`, three numbers each. */
 export function normals(points: Float32Array, triangles: Uint16Array, out: Float32Array): void {

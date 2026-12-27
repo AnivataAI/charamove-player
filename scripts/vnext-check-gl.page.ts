@@ -8,6 +8,8 @@ import { BROAD, madeFigure, madeHand, madePicture, SLIGHT } from '../src/vnext/f
 import { layersBehind, makeVnextHead, VNEXT_HEAD_FORMAT, VNEXT_HEAD_VERSION } from '../src/vnext/head'
 import { patchPose, standingPose, VNEXT_HAND_SHAPES, VnextPlayer } from '../src/vnext/index'
 import { atlasBitmap, bloodBitmap, readHandMesh, readSurfaces } from '../src/vnext/load'
+import { FigureMotion } from '../src/vnext/motion'
+import { VnextRenderer } from '../src/vnext/renderer'
 
 const WIDTH = 420
 const HEIGHT = 480
@@ -111,6 +113,66 @@ function wrongTurns(slight: VnextFigure, broad: VnextFigure, hand: VnextHand): s
 }
 
 const HAND_UP = { elbow: [0.55, 0.75, -0.35] as [number, number, number], forearm: [28, 0, -3] as [number, number, number], twist: 0, fingers: VNEXT_HAND_SHAPES.open.map(f => [...f]) }
+
+/** What the trunk carries, carried by the card as the player has it, looks as it does carried by the processor. */
+function cardAgrees(figures: VnextFigure[], hand: VnextHand, counts: Record<string, number>): string[] {
+  const failures: string[] = []
+  const poses: Record<string, VnextPosePatch> = {
+    'standing': {},
+    'breathing in': { breath: 1 },
+    'turned': { yaw: 24, breath: 0.4 },
+    'leaning': { yaw: -14, side: 9, forward: 10, breath: 0.7 },
+    'leaning back': { yaw: 10, side: -9, forward: -9 },
+  }
+  for (const [i, straight] of figures.entries()) {
+    // Its clothes hang straight down: they are made to billow, so that their normals point up and down too.
+    const figure = {
+      ...straight,
+      surfaces: straight.surfaces.map(surface => surface.part.role !== 'trunk'
+        ? surface
+        : { ...surface, positions: surface.positions.map((v, o, all) => o % 3 === 2 ? v * (1 + 0.4 * Math.sin(all[o - 1]! / 60)) : v) }),
+    }
+    const { height, center: [x] } = figure.manifest.drawing
+    const [card, processor] = [true, false].map((onCard) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = WIDTH
+      canvas.height = HEIGHT
+      const gl = canvas.getContext('webgl2', { antialias: false, depth: false })!
+      const motion = new FigureMotion(figure.manifest, figure.surfaces, hand, onCard)
+      const renderer = new VnextRenderer(gl, figure, hand, motion)
+      return {
+        renderer,
+        draw: (pose: VnextPosePatch) => {
+          motion.update(patchPose(standingPose(), pose), 0)
+          renderer.draw(motion, { x, y: height / 2, scale: HEIGHT / height }, 0, 2)
+          const pixels = new Uint8Array(WIDTH * HEIGHT * 4)
+          gl.readPixels(0, 0, WIDTH, HEIGHT, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+          return pixels
+        },
+      }
+    }) as [Side, Side]
+    const drawn = Object.entries(poses).map(([name, pose]) => ({ name, on: card.draw(pose), off: processor.draw(pose) }))
+    for (const { name, on, off } of drawn) {
+      const apart = differing(on, off, 2)
+      counts[`${i}: ${name}, card and processor apart`] = apart
+      if (apart > 10) failures.push(`${name}: what the card carries is off the processor's in ${apart} pixels`)
+      // Or both stand still.
+      if (name !== 'standing' && differing(on, drawn[0]!.on, 8) < 500) failures.push(`${name}: the card does not carry the figure`)
+    }
+    for (const { renderer } of [card, processor]) renderer.dispose()
+  }
+  return failures
+}
+interface Side { renderer: VnextRenderer, draw: (pose: VnextPosePatch) => Uint8Array }
+
+/** How many pixels have a channel further apart than `by`. */
+function differing(a: Uint8Array, b: Uint8Array, by: number): number {
+  let count = 0
+  for (let i = 0; i < a.length; i += 4) {
+    if ([0, 1, 2, 3].some(c => Math.abs(a[i + c]! - b[i + c]!) > by)) count++
+  }
+  return count
+}
 
 /** A painted head on one figure and then another: put on, moved, stored, covered, drawn again after each context was lost, and taken off. */
 async function paintedHead(figures: VnextFigure[], hand: VnextHand, document_: Anime25DPlaybackDocument, atlas: string, counts: Record<string, number>): Promise<string[]> {
@@ -289,6 +351,7 @@ export async function run(playback: Anime25DPlaybackDocument, playbackAtlas: str
   const [slight, broad, clear, hand] = await Promise.all([figureOf(SLIGHT), figureOf(BROAD), figureOf(SLIGHT, true), handOf()])
   const failures = wrongTurns(slight, broad, hand)
   const counts: Record<string, number> = {}
+  failures.push(...cardAgrees([slight, broad], hand, counts))
   failures.push(...await paintedHead([slight, broad], hand, playback, playbackAtlas, counts))
   let renderer = ''
   const canvas = document.createElement('canvas')

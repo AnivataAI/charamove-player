@@ -1,5 +1,5 @@
 // A figure's surfaces in a pose: where every vertex is and how it faces the light. This is the processor's half of a
-// frame; renderer.ts draws what it leaves in `surfaces`.
+// frame; renderer.ts draws what it leaves in `surfaces`, and has the card carry what the trunk alone carries.
 
 import type { ResolvedArm } from './arm'
 import type { VnextManifest, VnextPart, VnextSide } from './format'
@@ -44,6 +44,11 @@ export interface PosedSurface {
   /** How far each vertex faces the light, now and as drawn. */
   readonly light: Float32Array
   readonly restLight: Float32Array
+  /**
+   * For one the card carries with the trunk: each vertex's normal as drawn, pointing out. Its `points` stay as
+   * drawn then, and its `light` is not filled in.
+   */
+  readonly restNormal?: Float32Array
 }
 
 /** What is loose, as it was in a frame: enough to draw that frame again. */
@@ -53,6 +58,7 @@ export interface LooseState {
 }
 
 interface Moving extends PosedSurface {
+  restNormal?: Float32Array
   part: VnextPart
   /** The way the mesh is wound: 1 or −1. */
   facing: number
@@ -86,7 +92,8 @@ export class FigureMotion {
   private readonly wornReach: [number, number]
   private readonly handReach: [number, number]
 
-  constructor(private readonly manifest: VnextManifest, surfaces: readonly VnextSurface[], private readonly hand: Omit<VnextHand, 'front' | 'back'>) {
+  /** With `onCard`, what the trunk alone carries is left to the card (renderer.ts); without, all of it is worked out here. */
+  constructor(private readonly manifest: VnextManifest, surfaces: readonly VnextSurface[], private readonly hand: Omit<VnextHand, 'front' | 'back'>, onCard = false) {
     this.trunk = new TrunkMotion(manifest)
     this.rig = new HandRig(hand)
     this.bent = new Float32Array(hand.positions.length)
@@ -138,6 +145,7 @@ export class FigureMotion {
       m.facing = this.facingOf(m)
       facingLight(this.normal, m.facing, m.restLight)
       m.charm?.reset()
+      if (onCard && m.part.role === 'trunk') m.restNormal = this.normal.slice(0, m.points.length).map(v => v * m.facing)
     }
   }
 
@@ -189,9 +197,9 @@ export class FigureMotion {
     this.shade()
   }
 
-  /** A figure under a painted head does not show its own. */
-  private hidden({ part }: Moving): boolean {
-    return this.underHead && (part.role === 'head' || part.role === 'backHair')
+  /** What is not worked out here: what the card carries, and under a painted head the figure's own. */
+  private skipped({ part, restNormal }: Moving): boolean {
+    return restNormal !== undefined || (this.underHead && (part.role === 'head' || part.role === 'backHair'))
   }
 
   /**
@@ -241,7 +249,7 @@ export class FigureMotion {
   private shade(): void {
     for (const m of this.moving) {
       // A strand turns every way as it swings: it keeps the light it was drawn in.
-      if (m.strand || this.hidden(m)) continue
+      if (m.strand || this.skipped(m)) continue
       normals(m.points, m.triangles, this.normal)
       facingLight(this.normal, m.facing, m.light)
     }
@@ -259,7 +267,7 @@ export class FigureMotion {
     let strands = 0
     let charms = 0
     for (const m of this.moving) {
-      if (this.hidden(m)) continue
+      if (this.skipped(m)) continue
       const { part, points } = m
       const { positions } = m.surface
       switch (part.role) {
