@@ -1,0 +1,346 @@
+// The graphics card's half of a vNext frame: draws a FigureMotion's surfaces (shaders.ts tells how).
+
+import type { VnextPart, VnextPicture } from './format'
+import type { VnextFigure, VnextHand } from './load'
+import type { FigureMotion, PosedSurface } from './motion'
+import { FigureError } from '../package/errors'
+import { finishFragment, handFragment, KIND, linesFragment, SURFACE_VERTEX, surfaceFragment, WHOLE_VERTEX } from './shaders'
+
+/** Where the canvas looks: the drawing's point at its middle (figure x, drawing y), and canvas pixels to a drawing unit. */
+export interface VnextView { x: number, y: number, scale: number }
+
+/** Half a ring's front is what the drawing shows; from here on round, in radians from facing the viewer, it is painted anew. */
+const RING_FRONT = Math.PI / 3
+
+interface Program { program: WebGLProgram, at: Record<string, WebGLUniformLocation | null> }
+interface Drawn {
+  posed: PosedSurface
+  part: VnextPart
+  vao: WebGLVertexArrayObject
+  points: WebGLBuffer
+  light: WebGLBuffer
+  buffers: WebGLBuffer[]
+  tag: [number, number]
+}
+interface Target { width: number, height: number, color: WebGLTexture, tags: WebGLTexture, lines: WebGLTexture, depth: WebGLRenderbuffer, frame: WebGLFramebuffer, lineFrame: WebGLFramebuffer }
+
+export class VnextRenderer {
+  private readonly surface: Program
+  private readonly hand: Program
+  private readonly lines: Program
+  private readonly finish: Program
+  private readonly textures: WebGLTexture[] = []
+  private readonly atlas: WebGLTexture
+  private readonly blood: WebGLTexture | null
+  private readonly handFront: WebGLTexture
+  private readonly handBack: WebGLTexture
+  private readonly drawn: Drawn[] = []
+  private readonly whole: WebGLVertexArrayObject
+  private readonly most: number
+  private target: Target | null = null
+
+  /** Throws a FigureError when the card refuses any of it; nothing is left behind then. */
+  constructor(private readonly gl: WebGL2RenderingContext, private readonly figure: VnextFigure, private readonly sharedHand: VnextHand, motion: FigureMotion) {
+    this.most = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE) as number, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number)
+    this.surface = this.program(SURFACE_VERTEX, surfaceFragment)
+    this.hand = this.program(SURFACE_VERTEX, handFragment)
+    this.lines = this.program(WHOLE_VERTEX, linesFragment)
+    this.finish = this.program(WHOLE_VERTEX, finishFragment)
+    this.whole = gl.createVertexArray()!
+    this.atlas = this.texture(figure.atlas)
+    this.blood = figure.blood && this.texture(figure.blood)
+    this.handFront = this.texture(sharedHand.front)
+    this.handBack = this.texture(sharedHand.back)
+    motion.surfaces.forEach((posed, i) => this.drawn.push(this.load(posed, i)))
+    if (gl.getError() !== gl.NO_ERROR && !gl.isContextLost()) {
+      this.dispose()
+      throw new FigureError('anime25dPlaybackFailed')
+    }
+  }
+
+  private program(vertex: string, fragment: string): Program {
+    const { gl } = this
+    const program = gl.createProgram()
+    for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
+      const shader = gl.createShader(type)!
+      gl.shaderSource(shader, source)
+      gl.compileShader(shader)
+      gl.attachShader(program, shader)
+      gl.deleteShader(shader)
+    }
+    gl.linkProgram(program)
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) {
+      const why = [...gl.getAttachedShaders(program) ?? []].map(s => gl.getShaderInfoLog(s)).join('\n') || gl.getProgramInfoLog(program)
+      gl.deleteProgram(program)
+      this.dispose()
+      throw new FigureError('anime25dPlaybackFailed', { reason: why ?? '' })
+    }
+    const at: Program['at'] = {}
+    const count = gl.isContextLost() ? 0 : gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS) as number
+    for (let i = 0; i < count; i++) {
+      const { name } = gl.getActiveUniform(program, i)!
+      at[name] = gl.getUniformLocation(program, name)
+    }
+    return { program, at }
+  }
+
+  private texture(source: ImageBitmap): WebGLTexture {
+    const { gl } = this
+    if (source.width > this.most || source.height > this.most) throw new FigureError('anime25dPlaybackFailed')
+    const texture = gl.createTexture()
+    this.textures.push(texture)
+    gl.bindTexture(gl.TEXTURE_2D, texture)
+    // Its colours as they are, under clear texels too.
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, source)
+    this.sampling(gl.LINEAR)
+    return texture
+  }
+
+  private sampling(filter: number): void {
+    const { gl } = this
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+  }
+
+  /** A surface's buffers: where its vertices are and their light change each frame, the rest never. */
+  private load(posed: PosedSurface, i: number): Drawn {
+    const { gl } = this
+    const { part, drawn, handVertices } = posed.surface
+    const vao = gl.createVertexArray()
+    gl.bindVertexArray(vao)
+    const buffers: WebGLBuffer[] = []
+    const attribute = (at: number, size: number, data: Float32Array | number) => {
+      const buffer = gl.createBuffer()
+      buffers.push(buffer)
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
+      if (typeof data === 'number') gl.bufferData(gl.ARRAY_BUFFER, data, gl.STREAM_DRAW)
+      else gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW)
+      gl.enableVertexAttribArray(at)
+      gl.vertexAttribPointer(at, size, gl.FLOAT, false, 0, 0)
+      return buffer
+    }
+    const isHand = part.role === 'hand'
+    const points = attribute(0, 3, posed.points.byteLength)
+    const light = attribute(1, 1, posed.light.byteLength)
+    attribute(2, 3, isHand ? this.sharedHand.painted : drawn)
+    attribute(3, 1, posed.restLight)
+    if (isHand) attribute(4, 2, Float32Array.from({ length: posed.light.length * 2 }, (_, k) => k % 2 === 0 ? this.sharedHand.positions[k / 2 * 3 + 1]! : 0))
+    else if (part.ring && part.role !== 'arm' && !handVertices) attribute(4, 2, repainted(drawn, part.ring))
+    const indices = gl.createBuffer()
+    buffers.push(indices)
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices)
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, posed.triangles, gl.STATIC_DRAW)
+    gl.bindVertexArray(null)
+    const kind = part.role === 'strand' && part.material !== 'lock' ? KIND.looseBand : KIND[part.material]
+    return { posed, part, vao, points, light, buffers, tag: [i + 1, kind] }
+  }
+
+  private sized(width: number, height: number): Target {
+    const { gl } = this
+    if (this.target?.width === width && this.target.height === height) return this.target
+    this.dropTarget()
+    const texture = (format: number) => {
+      const made = gl.createTexture()
+      gl.bindTexture(gl.TEXTURE_2D, made)
+      gl.texStorage2D(gl.TEXTURE_2D, 1, format, width, height)
+      this.sampling(gl.NEAREST)
+      return made
+    }
+    const color = texture(gl.RGBA8)
+    const tags = texture(gl.R32UI)
+    const lines = texture(gl.R8)
+    const depth = gl.createRenderbuffer()
+    gl.bindRenderbuffer(gl.RENDERBUFFER, depth)
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, width, height)
+    const frame = gl.createFramebuffer()
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, color, 0)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, tags, 0)
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth)
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1])
+    const lineFrame = gl.createFramebuffer()
+    gl.bindFramebuffer(gl.FRAMEBUFFER, lineFrame)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, lines, 0)
+    this.target = { width, height, color, tags, lines, depth, frame, lineFrame }
+    return this.target
+  }
+
+  /** How many samples a pixel gets each way at a canvas size, no more than `asked` nor than the card holds. */
+  samplesFor(asked: number): number {
+    const { canvas } = this.gl
+    return Math.max(1, Math.min(Math.round(asked), Math.floor(this.most / Math.max(canvas.width, canvas.height, 1))))
+  }
+
+  /** Draws the surfaces as they are now, premultiplied, over nothing; `blood` is how much of it shows. */
+  draw(motion: FigureMotion, view: Readonly<VnextView>, blood: number, asked: number): void {
+    const { gl } = this
+    const { width, height } = gl.canvas
+    if (width === 0 || height === 0 || gl.isContextLost()) return
+    const samples = this.samplesFor(asked)
+    const target = this.sized(width * samples, height * samples)
+    const scale = view.scale * samples
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.frame)
+    gl.viewport(0, 0, target.width, target.height)
+    gl.disable(gl.BLEND)
+    gl.disable(gl.CULL_FACE)
+    gl.enable(gl.DEPTH_TEST)
+    gl.depthFunc(gl.LESS)
+    gl.depthMask(true)
+    gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0])
+    gl.clearBufferuiv(gl.COLOR, 1, [0, 0, 0, 0])
+    gl.clearBufferfv(gl.DEPTH, 0, [1])
+    const { center: [cx, cy], distance } = this.figure.manifest.drawing
+    for (const program of [this.surface, this.hand]) {
+      gl.useProgram(program.program)
+      gl.uniform3f(program.at.u_eye!, cx, cy, distance)
+      gl.uniform4f(program.at.u_view!, view.x - width / 2 / view.scale, view.y - height / 2 / view.scale, scale, scale)
+      gl.uniform2f(program.at.u_size!, target.width, target.height)
+    }
+    this.useAtlas(this.blood ? blood : 0)
+    let current: Program | null = null
+    for (const drawn of this.drawn) {
+      const program = drawn.part.role === 'hand' ? this.hand : this.surface
+      if (program !== current) gl.useProgram(program.program)
+      if (program !== current && program === this.hand) this.useHand()
+      else if (program !== current) this.useAtlas(this.blood ? blood : 0)
+      current = program
+      this.setPart(program, drawn, motion.near)
+      gl.bindVertexArray(drawn.vao)
+      gl.bindBuffer(gl.ARRAY_BUFFER, drawn.points)
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, drawn.posed.points)
+      gl.bindBuffer(gl.ARRAY_BUFFER, drawn.light)
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, drawn.posed.light)
+      gl.drawElements(gl.TRIANGLES, drawn.posed.triangles.length, gl.UNSIGNED_SHORT, 0)
+    }
+
+    gl.disable(gl.DEPTH_TEST)
+    gl.bindVertexArray(this.whole)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.lineFrame)
+    gl.useProgram(this.lines.program)
+    this.bind(0, target.tags, this.lines.at.u_tags!)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    gl.viewport(0, 0, width, height)
+    gl.useProgram(this.finish.program)
+    this.bind(0, target.tags, this.finish.at.u_tags!)
+    this.bind(1, target.color, this.finish.at.u_colors!)
+    this.bind(2, target.lines, this.finish.at.u_lines!)
+    gl.uniform1i(this.finish.at.u_samples!, samples)
+    gl.uniform1i(this.finish.at.u_pen!, Math.max(1, Math.round(0.62 * scale)))
+    const reach = Math.round(3.2 * scale)
+    gl.uniform4i(this.finish.at.u_shade!, Math.round(-0.5 * reach), Math.round(-reach), Math.round(-reach), Math.round(-1.6 * reach))
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    gl.bindVertexArray(null)
+  }
+
+  private bind(unit: number, texture: WebGLTexture, at: WebGLUniformLocation): void {
+    const { gl } = this
+    gl.activeTexture(gl.TEXTURE0 + unit)
+    gl.bindTexture(gl.TEXTURE_2D, texture)
+    gl.uniform1i(at, unit)
+  }
+
+  private useAtlas(blood: number): void {
+    const { gl } = this
+    gl.useProgram(this.surface.program)
+    this.bind(0, this.atlas, this.surface.at.u_atlas!)
+    this.bind(1, this.blood ?? this.atlas, this.surface.at.u_blood!)
+    gl.uniform1f(this.surface.at.u_bloodShare!, blood)
+  }
+
+  private useHand(): void {
+    const { gl } = this
+    this.bind(0, this.handFront, this.hand.at.u_front!)
+    this.bind(1, this.handBack, this.hand.at.u_behind!)
+    const [r, g, b] = this.sharedHand.tone
+    gl.uniform3f(this.hand.at.u_handTone!, r / 255, g / 255, b / 255)
+  }
+
+  private setPart(program: Program, { part, tag }: Drawn, near: readonly [number, number]): void {
+    const { gl } = this
+    const { at } = program
+    gl.uniform2i(at.u_tag!, ...tag)
+    gl.uniform1f(at.u_bias!, part.bias)
+    if (part.role === 'hand') {
+      const { tone, wristTone } = this.figure.manifest.arms[part.side!].hand
+      gl.uniform3f(at.u_tone!, tone[0] / 255, tone[1] / 255, tone[2] / 255)
+      gl.uniform3f(at.u_wristTone!, wristTone[0] / 255, wristTone[1] / 255, wristTone[2] / 255)
+      return
+    }
+    const picture = (name: string, p: VnextPicture | undefined) => {
+      if (!p) return
+      gl.uniform4f(at[`${name}.place`]!, p.x, p.y, p.w, p.h)
+      gl.uniform2f(at[`${name}.at`]!, p.u, p.v)
+    }
+    picture('u_picture', part.picture)
+    picture('u_plain', part.plain)
+    picture('u_back', part.back)
+    const rings = part.ring !== undefined && part.role !== 'arm'
+    gl.uniform3i(at.u_has!, Number(!!part.plain), Number(!!part.back), Number(rings))
+    gl.uniform4f(at.u_lifted!, 1 - near[0], 1 - near[1], part.split ?? -1, part.side === undefined ? 0 : 1 - near[part.side])
+    const skin = part.material === 'skin'
+    gl.uniform3f(at.u_cut!, (skin ? 100 : 120) / 255, skin || part.plain ? 0 : 205 / 255, skin ? 0.15 : 0.42)
+    gl.uniform1i(at.u_frontOnly!, Number(!!part.frontOnly))
+  }
+
+  private dropTarget(): void {
+    const { gl, target } = this
+    if (!target) return
+    for (const texture of [target.color, target.tags, target.lines]) gl.deleteTexture(texture)
+    gl.deleteRenderbuffer(target.depth)
+    gl.deleteFramebuffer(target.frame)
+    gl.deleteFramebuffer(target.lineFrame)
+    this.target = null
+  }
+
+  dispose(): void {
+    const { gl } = this
+    this.dropTarget()
+    for (const { vao, buffers } of this.drawn) {
+      gl.deleteVertexArray(vao)
+      for (const buffer of buffers) gl.deleteBuffer(buffer)
+    }
+    this.drawn.length = 0
+    for (const texture of this.textures) gl.deleteTexture(texture)
+    this.textures.length = 0
+    for (const made of [this.surface, this.hand, this.lines, this.finish]) {
+      if (made) gl.deleteProgram(made.program)
+    }
+    if (this.whole) gl.deleteVertexArray(this.whole)
+  }
+}
+
+/**
+ * For each vertex of a ring, the drawing x it is painted from once the arm is lifted, and how much: nothing over the
+ * front, all of it past the front's edge, and even at rest (2) behind, which was never drawn.
+ */
+export function repainted(drawn: Float32Array, ring: number): Float32Array {
+  const out = new Float32Array(drawn.length / 3 * 2)
+  const edge = Math.sin(RING_FRONT)
+  for (let r = 0; r < out.length / 2; r += ring) {
+    let low = Infinity
+    let high = -Infinity
+    for (let i = r; i < r + ring; i++) {
+      low = Math.min(low, drawn[i * 3]!)
+      high = Math.max(high, drawn[i * 3]!)
+    }
+    for (let i = 0; i < ring; i++) {
+      const round = 2 * Math.PI * i / ring
+      const angle = Math.atan2(Math.cos(round), Math.sin(round))
+      const away = Math.abs(angle)
+      // Past the edge the drawing is read back inward, and forth again.
+      let across = away <= RING_FRONT ? Math.sin(away) : edge - (away - RING_FRONT)
+      if (across < -edge) across = -2 * edge - across
+      out[(r + i) * 2] = (low + high) / 2 + (angle < 0 ? -1 : 1) * across * (high - low) / 2
+      out[(r + i) * 2 + 1] = Math.min(1, Math.max(0, (away - RING_FRONT) / 0.12)) + (away > Math.PI / 2 ? 1 : 0)
+    }
+  }
+  return out
+}

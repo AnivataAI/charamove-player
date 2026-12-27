@@ -1,0 +1,258 @@
+// The vNext shaders. A frame is drawn at several samples a pixel into two targets, a colour and a tag that says what
+// is there and how near; then the lines where one thing stands in front of another are found from the tags, and all of
+// it is brought down to the canvas.
+
+/** Depths reach this far either side of the figure's middle. */
+export const DEPTH_RANGE = 2048
+
+/** What a tag calls a surface: its material, with a loose end of a band told apart from a band. */
+export const KIND = { skin: 1, cloth: 2, band: 3, garment: 4, ornament: 5, head: 6, hand: 7, lock: 11, looseBand: 12 } as const
+
+const TAG = /* glsl */`
+// 8 bits of part, 4 of kind, 20 of depth in 256ths.
+uint packTag(int part, int kind, float depth) {
+  uint d = uint(clamp((depth + ${DEPTH_RANGE}.0) * 256.0, 0.0, 1048575.0));
+  return uint(part) | (uint(kind) << 8) | (d << 12);
+}
+int partOf(uint tag) { return int(tag & 255u); }
+int kindOf(uint tag) { return int((tag >> 8) & 15u); }
+float depthOf(uint tag) { return float(tag >> 12) / 256.0 - ${DEPTH_RANGE}.0; }
+`
+
+export const SURFACE_VERTEX = /* glsl */`#version 300 es
+precision highp float;
+layout(location = 0) in vec3 a_point;
+layout(location = 1) in float a_light;
+layout(location = 2) in vec3 a_drawn;
+layout(location = 3) in float a_restLight;
+layout(location = 4) in vec2 a_repaint;
+uniform vec3 u_eye;     // the middle of the view in figure x and drawing y, and the viewer's distance
+uniform vec4 u_view;    // the view's left and top in drawing units, and samples to a unit, across and down
+uniform vec2 u_size;    // samples across and down
+uniform float u_bias;
+out vec3 v_drawn;
+out vec2 v_light;
+out vec2 v_repaint;
+out float v_depth;
+void main() {
+  float near = u_eye.z / (u_eye.z - a_point.z);
+  vec2 at = vec2((a_point.x - u_eye.x) * near + u_eye.x, (-a_point.y - u_eye.y) * near + u_eye.y);
+  // Rows run down the picture here; the last pass turns them the canvas's way up. w stays 1: what is painted on was
+  // read from the drawing flat, without perspective of its own.
+  gl_Position = vec4((at - u_view.xy) * u_view.zw / u_size * 2.0 - 1.0, -(a_point.z + u_bias) / ${DEPTH_RANGE}.0, 1.0);
+  v_drawn = a_drawn;
+  v_light = vec2(a_light, a_restLight);
+  v_repaint = a_repaint;
+  v_depth = a_point.z;
+}
+`
+
+/** Reads a picture of the atlas at a place in the drawing, held to its edge. */
+const PICTURES = /* glsl */`
+uniform sampler2D u_atlas;
+uniform sampler2D u_blood;
+uniform float u_bloodShare;
+struct Picture { vec4 place; vec2 at; };
+vec4 texel(Picture p, vec2 drawn) {
+  vec2 at = clamp(drawn - p.place.xy, vec2(0.0), p.place.zw - 1.001) + p.at + 0.5;
+  return textureLod(u_atlas, at / vec2(textureSize(u_atlas, 0)), 0.0);
+}
+vec3 bloodied(Picture p, vec2 drawn, vec3 color) {
+  if (u_bloodShare <= 0.0) return color;
+  vec2 at = clamp(drawn - p.place.xy, vec2(0.0), p.place.zw - 1.001) + p.at + 0.5;
+  vec4 blood = textureLod(u_blood, at / vec2(textureSize(u_blood, 0)), 0.0);
+  // Clear texels are black, so what is read between texels is already multiplied by its alpha.
+  return color * (1.0 - blood.a * u_bloodShare) + blood.rgb * u_bloodShare;
+}
+`
+
+/** Skin, clothes and hair: painted from the drawing, lit only by how far they have turned since it was made. */
+const SURFACE_BODY = /* glsl */`
+in vec3 v_drawn;
+in vec2 v_light;
+in vec2 v_repaint;
+in float v_depth;
+uniform Picture u_picture;
+uniform Picture u_plain;
+uniform Picture u_back;
+uniform bvec3 u_has;     // a plain picture, a back, rings painted anew
+uniform vec4 u_lifted;   // how far each arm is from hanging; the drawing x that parts them, or none below 0; its own arm's
+uniform vec3 u_cut;      // the least alpha; below which alpha it gives way to what it lies on; how strongly light tells
+uniform bool u_frontOnly;
+uniform ivec2 u_tag;     // part and kind
+layout(location = 0) out vec4 o_color;
+layout(location = 1) out uint o_tag;
+void main() {
+  vec2 drawn = v_drawn.xy;
+  float back = v_drawn.z;
+  if (u_frontOnly && back > 0.5) discard;
+  vec2 into = drawn - u_picture.place.xy;
+  if (any(lessThan(into, vec2(-1.0))) || any(greaterThan(into, u_picture.place.zw))) discard;
+  vec4 own = texel(u_picture, drawn);
+  if (own.a < u_cut.x) discard;
+  vec3 color = bloodied(u_picture, drawn, own.rgb);
+  if (u_has.z) {
+    // Round the far side of a ring there is no drawing: what is drawn on its near side is carried round.
+    float share = v_repaint.y >= 1.5 ? 1.0 : min(1.0, v_repaint.y) * u_lifted.w;
+    if (share > 0.004) {
+      vec2 at = vec2(v_repaint.x, drawn.y);
+      vec4 round = u_has.x ? texel(u_plain, at) : texel(u_picture, at);
+      if (round.a >= 200.0 / 255.0) color = mix(color, round.rgb, share);
+    }
+  }
+  else if (u_has.x) {
+    float behind = smoothstep(0.35, 0.65, back);
+    float lifted = u_lifted.z >= 0.0 ? (drawn.x < u_lifted.z ? u_lifted.x : u_lifted.y) : u_lifted.w;
+    float share = max(u_has.y ? 0.0 : behind, lifted);
+    if (share > 0.0) color = mix(color, bloodied(u_plain, drawn, texel(u_plain, drawn).rgb), share);
+    if (u_has.y && behind > 0.0) color = mix(color, texel(u_back, drawn).rgb, behind);
+  }
+  float turned = max(-0.3, v_light.x) - max(-0.3, v_light.y);
+  float light = clamp(1.0 + u_cut.z * turned, 0.62, 1.10);
+  // Brighter runs up to white without reaching it.
+  vec3 room = 1.0 - color + 0.01 / 255.0;
+  color = light <= 1.0 ? color * light : color + room * (1.0 - exp(-color * (light - 1.0) / room));
+  o_color = vec4(color, 1.0);
+  o_tag = packTag(u_tag.x, u_tag.y, v_depth);
+  gl_FragDepth = gl_FragCoord.z + (own.a < u_cut.y ? 2.5 / ${DEPTH_RANGE}.0 : 0.0);
+}
+`
+
+/** The shared hand: its own two pictures, toned to the figure. */
+const HAND_BODY = /* glsl */`
+in vec3 v_drawn;   // across and down the pictures, and how far it faces the viewer
+in vec2 v_light;
+in vec2 v_repaint; // height on the shared arm
+in float v_depth;
+uniform sampler2D u_front;
+uniform sampler2D u_behind;
+uniform vec3 u_handTone;  // the pictures' own
+uniform vec3 u_tone;
+uniform vec3 u_wristTone;
+uniform ivec2 u_tag;
+layout(location = 0) out vec4 o_color;
+layout(location = 1) out uint o_tag;
+void main() {
+  vec3 painted = mix(textureLod(u_behind, v_drawn.xy, 0.0).rgb, textureLod(u_front, v_drawn.xy, 0.0).rgb, smoothstep(-0.12, 0.12, v_drawn.z));
+  vec3 tone = mix(u_wristTone, u_tone, smoothstep(-70.0, 60.0, v_repaint.x));
+  vec3 color = tone * pow(painted / u_handTone, vec3(1.25)) * (0.84 + 0.16 * smoothstep(0.05, 0.3, v_light.x));
+  vec3 room = (1.0 - tone) * 0.25 + 0.01 / 255.0;
+  color = mix(tone + room * (1.0 - exp(min(vec3(0.0), tone - color) / room)), color, vec3(lessThanEqual(color, tone)));
+  o_color = vec4(color, 1.0);
+  o_tag = packTag(u_tag.x, u_tag.y, v_depth);
+  gl_FragDepth = gl_FragCoord.z;
+}
+`
+
+/** A pass over every pixel, from the tags. */
+export const WHOLE_VERTEX = /* glsl */`#version 300 es
+void main() {
+  gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0);
+}
+`
+
+const HEAD = /* glsl */`#version 300 es
+precision highp float;
+precision highp int;
+precision highp usampler2D;
+`
+
+export const surfaceFragment = HEAD + TAG + PICTURES + SURFACE_BODY
+export const handFragment = HEAD + TAG + HAND_BODY
+
+/** Marks each sample in front of a neighbour far enough behind it: where a line is to go. */
+export const linesFragment = `${HEAD}${TAG}${/* glsl */`
+uniform usampler2D u_tags;
+layout(location = 0) out vec4 o_line;
+bool pairOf(int a, int b, int x, int y) { return (a == x && b == y) || (a == y && b == x); }
+/** Whether there is a line between two neighbours, first the upper or left one, and it is on the sample asked for. */
+bool lineBetween(uint first, uint second, bool onFirst) {
+  int a = partOf(first), b = partOf(second);
+  int ka = kindOf(first), kb = kindOf(second);
+  if (a == b && ka != ${KIND.hand}) return false;
+  float gap = a != 0 && b != 0 ? depthOf(first) - depthOf(second) : a != 0 ? 1000.0 : -1000.0;
+  if ((gap > 0.0) != onFirst) return false;
+  float least = ka == ${KIND.hand} && kb == ${KIND.hand} ? 5.0
+    : ka == ${KIND.skin} && kb == ${KIND.skin} ? 26.0
+    : pairOf(ka, kb, ${KIND.skin}, ${KIND.hand}) ? 16.0 : 11.0;
+  gap = abs(gap);
+  if (gap <= least) return false;
+  int front = onFirst ? ka : kb;
+  int behind = onFirst ? kb : ka;
+  bool onSomething = (onFirst ? b : a) != 0;
+  // What is painted with its own outline needs none drawn.
+  if (front == ${KIND.garment} || front == ${KIND.ornament} || front == ${KIND.head} || front >= ${KIND.lock}) return false;
+  if (front == ${KIND.band} && onSomething && gap < 45.0) return false;
+  if (front == ${KIND.cloth} && onSomething && behind == ${KIND.garment} && gap < 45.0) return false;
+  return true;
+}
+void main() {
+  ivec2 at = ivec2(gl_FragCoord.xy);
+  ivec2 last = textureSize(u_tags, 0) - 1;
+  uint here = texelFetch(u_tags, at, 0).r;
+  bool line = false;
+  if (partOf(here) != 0) {
+    line = (at.x < last.x && lineBetween(here, texelFetch(u_tags, at + ivec2(1, 0), 0).r, true))
+      || (at.y < last.y && lineBetween(here, texelFetch(u_tags, at + ivec2(0, 1), 0).r, true))
+      || (at.x > 0 && lineBetween(texelFetch(u_tags, at - ivec2(1, 0), 0).r, here, false))
+      || (at.y > 0 && lineBetween(texelFetch(u_tags, at - ivec2(0, 1), 0).r, here, false));
+  }
+  o_line = vec4(line ? 1.0 : 0.0);
+}
+`}`
+
+/** Brings the samples down to the canvas: the lines inked, a little shade beside what lies on skin, cloth or bands. */
+export const finishFragment = `${HEAD}${TAG}${/* glsl */`
+uniform sampler2D u_colors;
+uniform sampler2D u_lines;
+uniform usampler2D u_tags;
+uniform int u_samples;   // to a pixel, each way
+uniform int u_pen;       // half a line's width, in samples
+uniform ivec4 u_shade;   // where to look for what throws a shade: two places, x and y each
+layout(location = 0) out vec4 o_color;
+const vec3 INK = vec3(52.0, 34.0, 32.0) / 255.0;
+const vec3 SHADE = vec3(0.10, 0.14, 0.13) * 0.7;
+float shadeFrom(ivec2 at, ivec2 off, uint here, int kind) {
+  ivec2 from = at + off;
+  if (from.x < 0 || from.y < 0) return 0.0;
+  uint tag = texelFetch(u_tags, from, 0).r;
+  int k = kindOf(tag);
+  if (partOf(tag) == 0 || k == ${KIND.skin} || k == ${KIND.head} || partOf(tag) == partOf(here)) return 0.0;
+  float gap = depthOf(tag) - depthOf(here);
+  return gap > (kind == ${KIND.band} || kind == ${KIND.looseBand} ? 14.0 : 3.0) && gap < 90.0 ? 1.0 : 0.0;
+}
+bool inked(ivec2 at, ivec2 last) {
+  for (int y = -u_pen; y <= u_pen; y++) {
+    for (int x = -u_pen; x <= u_pen; x++) {
+      ivec2 p = at + ivec2(x, y);
+      if (float(x * x + y * y) > float(u_pen * u_pen) + 0.3 || any(lessThan(p, ivec2(0))) || any(greaterThan(p, last))) continue;
+      if (texelFetch(u_lines, p, 0).r > 0.5) return true;
+    }
+  }
+  return false;
+}
+void main() {
+  ivec2 last = textureSize(u_tags, 0) - 1;
+  ivec2 pixel = ivec2(gl_FragCoord.xy);
+  pixel.y = (last.y + 1) / u_samples - 1 - pixel.y;
+  vec4 sum = vec4(0.0);
+  for (int y = 0; y < u_samples; y++) {
+    for (int x = 0; x < u_samples; x++) {
+      ivec2 at = pixel * u_samples + ivec2(x, y);
+      if (inked(at, last)) {
+        sum += vec4(INK, 1.0);
+        continue;
+      }
+      uint here = texelFetch(u_tags, at, 0).r;
+      if (partOf(here) == 0) continue;
+      vec3 color = texelFetch(u_colors, at, 0).rgb;
+      int kind = kindOf(here);
+      if (kind <= ${KIND.band} || kind == ${KIND.looseBand}) {
+        color *= 1.0 - SHADE * (shadeFrom(at, u_shade.xy, here, kind) + shadeFrom(at, u_shade.zw, here, kind));
+      }
+      sum += vec4(color, 1.0);
+    }
+  }
+  o_color = sum / float(u_samples * u_samples);
+}
+`}`

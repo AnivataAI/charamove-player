@@ -1,0 +1,133 @@
+// Reads a vNext figure and the shared hand from where a host keeps them.
+
+import type { VnextManifest, VnextPart } from './format'
+import type { Vec3 } from './math'
+import { readFloats, readIndices, readVnextHandManifest, readVnextManifest, VnextPackageError } from './format'
+
+/** The hand every figure shares, ready to pose and draw. */
+export interface VnextHand {
+  readonly count: number
+  readonly joints: readonly (readonly Vec3[])[]
+  readonly tone: readonly [number, number, number]
+  /** Three to a vertex, in the shared arm's space. */
+  readonly positions: Float32Array
+  /** Twenty to a vertex. */
+  readonly weights: Float32Array
+  readonly painted: Float32Array
+  readonly triangles: Uint16Array
+  readonly front: ImageBitmap
+  readonly back: ImageBitmap
+}
+
+/** One surface of a figure as it was drawn. A hand's is the shared hand's. */
+export interface VnextSurface {
+  readonly part: VnextPart
+  readonly positions: Float32Array
+  readonly drawn: Float32Array
+  readonly triangles: Uint16Array
+  readonly handVertices?: Uint16Array
+}
+
+/** A figure read whole: drawn by any number of players at once. */
+export interface VnextFigure {
+  readonly manifest: VnextManifest
+  readonly surfaces: readonly VnextSurface[]
+  readonly atlas: ImageBitmap
+  readonly blood: ImageBitmap | null
+}
+
+/** A figure's surfaces from its manifest and geometry file; what decodeVnextFigure does without the pictures. */
+export function readSurfaces(manifest: VnextManifest, geometry: ArrayBuffer): VnextSurface[] {
+  if (geometry.byteLength !== manifest.geometry.bytes) throw new VnextPackageError('geometry.bytes', `This figure package's geometry is ${geometry.byteLength} bytes, not ${manifest.geometry.bytes}`)
+  const none = new Float32Array(0)
+  return manifest.parts.map((part, i) => {
+    if (part.role === 'hand') return { part, positions: none, drawn: none, triangles: new Uint16Array(0) }
+    const drawn = readFloats(geometry, part.drawn!)
+    return {
+      part,
+      positions: part.positions ? readFloats(geometry, part.positions) : none,
+      drawn,
+      triangles: readIndices(geometry, part.triangles!, drawn.length / 3, `parts[${i}].triangles`),
+      handVertices: part.handVertices && new Uint16Array(geometry, part.handVertices.at, part.handVertices.count),
+    }
+  })
+}
+
+/** The hand's mesh from its manifest and geometry file. */
+export function readHandMesh(value: unknown, geometry: ArrayBuffer): Omit<VnextHand, 'front' | 'back'> {
+  const manifest = readVnextHandManifest(value)
+  if (geometry.byteLength !== manifest.geometry.bytes) throw new VnextPackageError('geometry.bytes', `This hand's geometry is ${geometry.byteLength} bytes, not ${manifest.geometry.bytes}`)
+  return {
+    count: manifest.positions.count,
+    joints: manifest.joints,
+    tone: manifest.tone,
+    positions: readFloats(geometry, manifest.positions),
+    weights: readFloats(geometry, manifest.weights),
+    painted: readFloats(geometry, manifest.painted),
+    triangles: readIndices(geometry, manifest.triangles, manifest.positions.count, 'triangles'),
+  }
+}
+
+/** Throws unless every vertex the figure takes from the hand is one of this hand's. */
+export function checkHandFits(surfaces: readonly VnextSurface[], hand: Pick<VnextHand, 'count'>): void {
+  for (const { part, handVertices } of surfaces) {
+    if (handVertices?.some(v => v >= hand.count)) throw new VnextPackageError(part.name, 'This figure was made for another hand')
+  }
+}
+
+async function fetched(url: URL, signal?: AbortSignal): Promise<Response> {
+  const response = await fetch(url, { signal })
+  if (!response.ok) throw new Error(`${url.pathname}: ${response.status}`)
+  return response
+}
+
+/** The picture with its colours as stored: not multiplied by its alpha (clear texels keep theirs), nor converted. */
+async function pictureOf(url: URL, signal?: AbortSignal): Promise<ImageBitmap> {
+  return createImageBitmap(await (await fetched(url, signal)).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
+}
+
+function closing(pictures: (ImageBitmap | null)[]): void {
+  for (const picture of pictures) picture?.close()
+}
+
+/** Either picture or both, or neither: what did load is closed again if another does not. */
+async function pictures(urls: (URL | null)[], signal?: AbortSignal): Promise<(ImageBitmap | null)[]> {
+  const settled = await Promise.allSettled(urls.map(url => url ? pictureOf(url, signal) : null))
+  const failed = settled.find(result => result.status === 'rejected')
+  const loaded = settled.map(result => result.status === 'fulfilled' ? result.value : null)
+  if (!failed) return loaded
+  closing(loaded)
+  throw failed.reason
+}
+
+/** Loads the figure whose `figure.json` is at `url`; its other files are beside it. */
+export async function loadVnextFigure(url: string | URL, options: { signal?: AbortSignal } = {}): Promise<VnextFigure> {
+  const at = new URL(url, globalThis.location?.href)
+  const manifest = readVnextManifest(await (await fetched(at, options.signal)).json())
+  const beside = (file: string) => new URL(file, at)
+  const geometry = await (await fetched(beside(manifest.geometry.file), options.signal)).arrayBuffer()
+  const surfaces = readSurfaces(manifest, geometry)
+  const [atlas, blood] = await pictures([beside(manifest.atlas.file), manifest.blood ? beside(manifest.blood.file) : null], options.signal)
+  for (const [field, stated, picture] of [['atlas', manifest.atlas, atlas], ['blood', manifest.blood, blood]] as const) {
+    if (stated && picture && (picture.width !== stated.width || picture.height !== stated.height)) {
+      closing([atlas!, blood!])
+      throw new VnextPackageError(field, 'This figure package has a picture of another size than it says')
+    }
+  }
+  return { manifest, surfaces, atlas: atlas!, blood: blood! }
+}
+
+/** Loads the shared hand whose `hand.json` is at `url`. One is enough for every figure. */
+export async function loadVnextHand(url: string | URL, options: { signal?: AbortSignal } = {}): Promise<VnextHand> {
+  const at = new URL(url, globalThis.location?.href)
+  const value = await (await fetched(at, options.signal)).json()
+  const manifest = readVnextHandManifest(value)
+  const mesh = readHandMesh(value, await (await fetched(new URL(manifest.geometry.file, at), options.signal)).arrayBuffer())
+  const [front, back] = await pictures([new URL(manifest.front, at), new URL(manifest.back, at)], options.signal)
+  return { ...mesh, front: front!, back: back! }
+}
+
+/** Lets a figure's or a hand's pictures go, once no player draws it. */
+export function closeVnext(loaded: VnextFigure | VnextHand): void {
+  closing('atlas' in loaded ? [loaded.atlas, loaded.blood] : [loaded.front, loaded.back])
+}

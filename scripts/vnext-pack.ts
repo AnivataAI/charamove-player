@@ -1,0 +1,522 @@
+// Packs a figure of the layered-surface pipeline into a vNext package (docs/vnext-format.md), or the hand all of them share:
+//
+//   tsx scripts/vnext-pack.ts figure <scene dir> <out dir> [--webp QUALITY]
+//   tsx scripts/vnext-pack.ts hand <hand dir> <out dir> [--webp QUALITY]
+//
+// <scene dir> holds the pipeline's scene.json and scene.bin; <hand dir> its hand.json, hand.v, hand.t, hand-front.png
+// and hand-back.png. Pictures are written as PNG, or as WebP with cwebp (which must be installed): a QUALITY of 100 is
+// lossless, less is not.
+
+import type { VnextAccessor, VnextArm, VnextHandManifest, VnextManifest, VnextMaterial, VnextPart, VnextPicture, VnextRole, VnextSide } from '../src/vnext/format'
+import { Buffer } from 'node:buffer'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import process from 'node:process'
+import { deflateSync, inflateSync } from 'node:zlib'
+import { readVnextHandManifest, readVnextManifest, VNEXT_FORMAT, VNEXT_HAND_FORMAT, VNEXT_VERSION } from '../src/vnext/format'
+
+const USAGE = 'usage: vnext-pack figure|hand <in dir> <out dir> [--webp QUALITY]'
+
+/** The pipeline's scene.json, as far as it is read here. Offsets are bytes into scene.bin. */
+interface SceneImage { x: number, y: number, w: number, h: number, a: number, b: number }
+interface ScenePart {
+  key: string
+  nv: number
+  nt: number
+  v: number
+  t: number
+  kind: string
+  cls: number
+  tex: SceneImage | null
+  plain?: SceneImage
+  back?: SceneImage
+  order?: number
+  ring?: number
+  front?: number
+  mid?: number
+  hand?: number
+  palm?: number
+  pin?: [number, number, number]
+  nr?: number
+  nc?: number
+  line?: [number, number, number][]
+  on?: string
+}
+interface SceneArm { S: [number, number, number], k: number, E: [number, number], W: [number, number], wide: number, hole: [number, number][] }
+interface Scene {
+  dx: number
+  cy: number
+  lm: Record<'chin' | 'base' | 'sh' | 'pit' | 'waist' | 'h', number>
+  trunk: number[][]
+  cloth: number[][]
+  arm: Record<'0' | '1', SceneArm>
+  hand: { up?: [number, number, number], tone?: [number, number, number], len: number, wrist: number, broad: number }[]
+  tone: [number, number, number]
+  hang?: [number, number]
+  lean?: [[number, number], [number, number]]
+  parts: ScenePart[]
+}
+
+/** The pipeline's own middle of the picture and distance of the viewer: every figure is set on them. */
+const MIDDLE = 585.5
+const DISTANCE = 2800
+/** Vertices of the shared arm's mesh below this height are the hand's. */
+const HAND_FROM = -62
+/** Numbers to a vertex of the hand's file: place, normal, five fingers, fifteen joints, what it is. */
+const HAND_STRIDE = 27
+/** Vertices to a ring of a surface round an arm. */
+const RING = 56
+/** The hand's pictures cover this much of the shared arm's space: left, bottom, width, height. */
+const SHEET = [-200, -1010, 400, 1370] as const
+const MATERIALS: Record<number, VnextMaterial> = { 1: 'skin', 2: 'cloth', 3: 'band', 4: 'garment', 5: 'ornament', 6: 'head', 7: 'hand', 11: 'lock' }
+
+/** Numbers put one after another in a geometry file. */
+class Geometry {
+  private readonly chunks: Uint16Array[] = []
+  private bytes = 0
+
+  private add(data: Uint16Array, entry: Omit<VnextAccessor, 'at' | 'count'>): VnextAccessor {
+    const accessor = { at: this.bytes, count: data.length / entry.size, ...entry }
+    this.chunks.push(data)
+    this.bytes += data.byteLength
+    return accessor
+  }
+
+  /** `size` numbers to an entry, each kept to a 65 535th of its component's range. */
+  floats(values: ArrayLike<number>, size: number): VnextAccessor {
+    const min = Array.from<number>({ length: size }).fill(Infinity)
+    const max = Array.from<number>({ length: size }).fill(-Infinity)
+    for (let i = 0; i < values.length; i++) {
+      min[i % size] = Math.min(min[i % size]!, values[i]!)
+      max[i % size] = Math.max(max[i % size]!, values[i]!)
+    }
+    const data = new Uint16Array(values.length)
+    for (let i = 0; i < data.length; i++) {
+      const range = max[i % size]! - min[i % size]!
+      data[i] = range === 0 ? 0 : Math.round((values[i]! - min[i % size]!) / range * 65535)
+    }
+    return this.add(data, { size, type: 'u16', min, max })
+  }
+
+  indices(values: ArrayLike<number>, size: number): VnextAccessor {
+    for (let i = 0; i < values.length; i++) {
+      if (values[i]! > 65535) throw new Error('a mesh has more than 65536 vertices')
+    }
+    return this.add(Uint16Array.from(values), { size, type: 'index16' })
+  }
+
+  write(path: string): number {
+    writeFileSync(path, Buffer.concat(this.chunks.map(c => Buffer.from(c.buffer, c.byteOffset, c.byteLength))))
+    return this.bytes
+  }
+}
+
+interface Pixels { width: number, height: number, rgba: Uint8Array }
+
+/** An 8-bit PNG with alpha, or without, as straight RGBA. */
+function readPng(path: string): Pixels {
+  const file = readFileSync(path)
+  const width = file.readUInt32BE(16)
+  const height = file.readUInt32BE(20)
+  const channels = ({ 2: 3, 6: 4 } as Record<number, number>)[file[25]!]
+  if (file[24] !== 8 || !channels || file[28] !== 0) throw new Error(`${path}: not an 8-bit RGB or RGBA PNG`)
+  const data: Buffer[] = []
+  for (let at = 8; at < file.length;) {
+    const length = file.readUInt32BE(at)
+    if (file.toString('latin1', at + 4, at + 8) === 'IDAT') data.push(file.subarray(at + 8, at + 8 + length))
+    at += 12 + length
+  }
+  const raw = inflateSync(Buffer.concat(data))
+  const row = width * channels
+  const out = new Uint8Array(row * height)
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (row + 1)]
+    for (let x = 0; x < row; x++) {
+      const left = x >= channels ? out[y * row + x - channels]! : 0
+      const above = y > 0 ? out[(y - 1) * row + x]! : 0
+      const corner = x >= channels && y > 0 ? out[(y - 1) * row + x - channels]! : 0
+      const guess = left + above - corner
+      const [a, b, c] = [Math.abs(guess - left), Math.abs(guess - above), Math.abs(guess - corner)]
+      const predicted = [0, left, above, (left + above) >> 1, a <= b && a <= c ? left : b <= c ? above : corner][filter!]!
+      out[y * row + x] = raw[y * (row + 1) + 1 + x]! + predicted
+    }
+  }
+  if (channels === 4) return { width, height, rgba: out }
+  const rgba = new Uint8Array(width * height * 4)
+  for (let i = 0; i < width * height; i++) rgba.set([out[i * 3]!, out[i * 3 + 1]!, out[i * 3 + 2]!, 255], i * 4)
+  return { width, height, rgba }
+}
+
+const CRC = Uint32Array.from({ length: 256 }, (_, n) => {
+  for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1
+  return n
+})
+function chunk(type: string, data: Uint8Array): Buffer {
+  const body = Buffer.concat([Buffer.from(type, 'latin1'), data])
+  let crc = 0xFFFFFFFF
+  for (const byte of body) crc = CRC[(crc ^ byte) & 0xFF]! ^ (crc >>> 8)
+  const out = Buffer.alloc(body.length + 8)
+  out.writeUInt32BE(data.length, 0)
+  body.copy(out, 4)
+  out.writeUInt32BE((crc ^ 0xFFFFFFFF) >>> 0, body.length + 4)
+  return out
+}
+
+/** A PNG with each row filtered the way that leaves the least. */
+function writePng(path: string, { width, height, rgba }: Pixels): void {
+  const row = width * 4
+  const raw = Buffer.alloc((row + 1) * height)
+  const tries = Array.from({ length: 5 }, () => new Uint8Array(row))
+  for (let y = 0; y < height; y++) {
+    const sums = [0, 0, 0, 0, 0]
+    for (let x = 0; x < row; x++) {
+      const value = rgba[y * row + x]!
+      const left = x >= 4 ? rgba[y * row + x - 4]! : 0
+      const above = y > 0 ? rgba[(y - 1) * row + x]! : 0
+      const corner = x >= 4 && y > 0 ? rgba[(y - 1) * row + x - 4]! : 0
+      const guess = left + above - corner
+      const [a, b, c] = [Math.abs(guess - left), Math.abs(guess - above), Math.abs(guess - corner)]
+      const predictions = [0, left, above, (left + above) >> 1, a <= b && a <= c ? left : b <= c ? above : corner]
+      for (let f = 0; f < 5; f++) {
+        const rest = (value - predictions[f]!) & 0xFF
+        tries[f]![x] = rest
+        sums[f]! += rest < 128 ? rest : 256 - rest
+      }
+    }
+    const best = sums.indexOf(Math.min(...sums))
+    raw[y * (row + 1)] = best
+    raw.set(tries[best]!, y * (row + 1) + 1)
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header.set([8, 6, 0, 0, 0], 8)
+  writeFileSync(path, Buffer.concat([Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), chunk('IHDR', header), chunk('IDAT', deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]))
+}
+
+/** Writes a picture as PNG, or as WebP that keeps the colour under clear texels; returns the file's name. */
+function writePicture(dir: string, name: string, pixels: Pixels, webp: number | null): string {
+  const png = join(dir, `${name}.png`)
+  writePng(png, pixels)
+  if (webp === null) return `${name}.png`
+  execFileSync('cwebp', ['-quiet', '-exact', '-m', '6', ...(webp >= 100 ? ['-lossless'] : ['-q', String(webp), '-alpha_q', '100', '-sharp_yuv']), png, '-o', join(dir, `${name}.webp`)])
+  rmSync(png)
+  return `${name}.webp`
+}
+
+/** The least rectangle that holds every texel that is not clear, and a clear one round it. */
+function trimmed(image: SceneImage, clear: (x: number, y: number) => boolean): { x: number, y: number, w: number, h: number } {
+  let [left, top, right, bottom] = [image.w, image.h, -1, -1]
+  for (let y = 0; y < image.h; y++) {
+    for (let x = 0; x < image.w; x++) {
+      if (clear(x, y)) continue
+      left = Math.min(left, x)
+      right = Math.max(right, x)
+      top = Math.min(top, y)
+      bottom = Math.max(bottom, y)
+    }
+  }
+  if (right < 0) return { x: 0, y: 0, w: 1, h: 1 }
+  left = Math.max(0, left - 1)
+  top = Math.max(0, top - 1)
+  return { x: left, y: top, w: Math.min(image.w, right + 2) - left, h: Math.min(image.h, bottom + 2) - top }
+}
+
+/** Every picture of a figure in one atlas, and again with its blood on in another of the same layout. */
+class Atlas {
+  private readonly pictures: { place: VnextPicture, image: SceneImage, from: { x: number, y: number } }[] = []
+  constructor(private readonly file: Uint8Array) {}
+
+  add(image: SceneImage, keep = trimmed(image, (x, y) => this.file[image.a + (y * image.w + x) * 4 + 3] === 0)): VnextPicture {
+    const place = { x: image.x + keep.x, y: image.y + keep.y, w: keep.w, h: keep.h, u: 0, v: 0 }
+    this.pictures.push({ place, image, from: keep })
+    return place
+  }
+
+  /** The part of `image` that covers `picture`, when the one is read wherever the other shows. */
+  addLike(image: SceneImage, picture: VnextPicture): VnextPicture {
+    return this.add(image, { x: picture.x - image.x, y: picture.y - image.y, w: picture.w, h: picture.h })
+  }
+
+  /** Puts the pictures in rows, tallest first, in the narrowest width that is no narrower than the whole is tall. */
+  private layOut(): { width: number, height: number } {
+    const order = this.pictures.toSorted((a, b) => b.place.h - a.place.h || b.place.w - a.place.w)
+    for (let width = 512; width <= 4096; width += 256) {
+      let [x, y, row] = [0, 0, 0]
+      if (order.some(({ place }) => place.w > width)) continue
+      for (const { place } of order) {
+        if (x + place.w > width) {
+          x = 0
+          y += row
+          row = 0
+        }
+        place.u = x
+        place.v = y
+        x += place.w
+        row = Math.max(row, place.h)
+      }
+      if (y + row <= width) return { width, height: y + row }
+    }
+    throw new Error('the pictures do not fit an atlas of 4096 by 4096')
+  }
+
+  paint(): { atlas: Pixels, blood: Pixels | null } {
+    const { width, height } = this.layOut()
+    const atlas = { width, height, rgba: new Uint8Array(width * height * 4) }
+    const blood = { width, height, rgba: new Uint8Array(width * height * 4) }
+    let bloody = false
+    for (const { place, image, from } of this.pictures) {
+      const plainAt = (x: number, y: number) => image.a + ((from.y + y) * image.w + from.x + x) * 4
+      const bloodAt = (x: number, y: number) => image.b + ((from.y + y) * image.w + from.x + x) * 3
+      const changed = (x: number, y: number) => {
+        if (x < 0 || y < 0 || x >= place.w || y >= place.h) return false
+        const a = plainAt(x, y)
+        const b = bloodAt(x, y)
+        return this.file[a] !== this.file[b] || this.file[a + 1] !== this.file[b + 1] || this.file[a + 2] !== this.file[b + 2]
+      }
+      for (let y = 0; y < place.h; y++) {
+        for (let x = 0; x < place.w; x++) {
+          const a = plainAt(x, y)
+          const to = ((place.v + y) * width + place.u + x) * 4
+          atlas.rgba.set(this.file.subarray(a, a + 4), to)
+          // One texel round what changed too, so that reading between texels mixes with the right colour.
+          let near = false
+          for (let j = -1; j <= 1 && !near; j++) {
+            for (let i = -1; i <= 1 && !near; i++) near = changed(x + i, y + j)
+          }
+          if (!near) continue
+          bloody = true
+          const b = bloodAt(x, y)
+          blood.rgba.set([this.file[b]!, this.file[b + 1]!, this.file[b + 2]!, 255], to)
+        }
+      }
+    }
+    return { atlas, blood: bloody ? blood : null }
+  }
+}
+
+function roleOf(p: ScenePart): VnextRole {
+  if (p.kind === 'strip') return 'strand'
+  if (p.kind === 'charm') return 'charm'
+  if (p.kind === 'trunk') return p.key === 'skin' ? 'body' : p.key === 'head' || p.key === 'beard' ? 'head' : p.key === 'hairback' ? 'backHair' : 'trunk'
+  if (p.hand) return 'hand'
+  if (p.palm) return 'palm'
+  return /^arm\d$/.test(p.key) ? 'arm' : p.key.startsWith('sleeve') ? 'sleeve' : p.key.startsWith('cape') ? 'cape' : 'band'
+}
+
+/** How far in front of where it lies a part is drawn: an arm before the trunk, and layer over layer. */
+function biasOf(p: ScenePart): number {
+  const layer = p.cls === 3 ? (p.order ?? 0) * 0.45 : p.cls === 4 ? 6 : p.cls === 5 ? 10 : 0
+  return (p.kind.startsWith('arm') ? 20 : 0) + layer
+}
+
+/** Which of the shared hand's vertices each of a palm's is, by its place. */
+function handVertices(palm: Float32Array, stride: number, hand: Float32Array): number[] {
+  const key = (v: Float32Array, o: number) => `${v[o]},${v[o + 1]},${v[o + 2]}`
+  const known = new Map<string, number>()
+  for (let i = 0; i < hand.length / 3; i++) known.set(key(hand, i * 3), i)
+  return Array.from({ length: palm.length / stride }, (_, i) => {
+    const at = known.get(key(palm, i * stride))
+    if (at === undefined) throw new Error('a palm has a vertex the shared hand does not')
+    return at
+  })
+}
+
+function packFigure(from: string, out: string, webp: number | null): void {
+  const scene = JSON.parse(readFileSync(join(from, 'scene.json'), 'utf8')) as Scene
+  const file = new Uint8Array(readFileSync(join(from, 'scene.bin')))
+  const geometry = new Geometry()
+  const atlas = new Atlas(file)
+  const floats = (at: number, count: number) => new Float32Array(file.buffer, file.byteOffset + at, count)
+  const handPart = scene.parts.find(p => p.hand)
+  if (!handPart) throw new Error('the scene has no hand')
+  const pick = (values: Float32Array, stride: number, columns: number[]) => {
+    const picked = new Float32Array(values.length / stride * columns.length)
+    for (let i = 0; i < picked.length; i++) picked[i] = values[Math.floor(i / columns.length) * stride + columns[i % columns.length]!]!
+    return picked
+  }
+  const hand = pick(floats(handPart.v, handPart.nv * 30), 30, [0, 1, 2])
+
+  const parts = scene.parts.map((p): VnextPart => {
+    const role = roleOf(p)
+    const material = MATERIALS[p.cls]
+    if (!material) throw new Error(`${p.key}: no material ${p.cls}`)
+    const sided = p.kind.startsWith('arm') ? p.kind : p.on && p.on !== 'trunk' ? p.on : null
+    const part: VnextPart = { name: p.key, role, material, bias: biasOf(p) }
+    if (sided) part.side = Number(sided.at(-1)) as VnextSide
+    if (role === 'hand') return part
+    const stride = p.kind === 'strip' ? 4 : p.kind.startsWith('arm') ? 30 : 6
+    const vertices = floats(p.v, p.nv * stride)
+    const triangles = new Uint32Array(file.buffer, file.byteOffset + p.t, p.nt * 3)
+    if (role === 'strand') {
+      const { nr: rows, nc: columns, line } = p
+      part.strand = { rows: rows!, columns: columns!, line: line!, from: p.key.startsWith('lock') ? 'head' : p.on === 'trunk' ? 'trunk' : 'arm' }
+      const across = pick(vertices, 4, [0, 0, 3])
+      const drawn = pick(vertices, 4, [0, 1, 1])
+      for (let v = 0; v < p.nv; v++) {
+        across[v * 3]! -= line![Math.floor(v / columns!)]![0]
+        across[v * 3 + 1] = 0
+        drawn[v * 3 + 2] = 0
+      }
+      part.positions = geometry.floats(across, 3)
+      part.drawn = geometry.floats(drawn, 3)
+    }
+    else {
+      if (role === 'palm') part.handVertices = geometry.indices(handVertices(vertices, stride, hand), 1)
+      else part.positions = geometry.floats(pick(vertices, stride, [0, 1, 2]), 3)
+      part.drawn = geometry.floats(pick(vertices, stride, stride === 30 ? [27, 28, 29] : [3, 4, 5]), 3)
+    }
+    part.triangles = geometry.indices(triangles, 3)
+    part.picture = atlas.add(p.tex!)
+    // A ring's plain picture is read elsewhere than its own, so it is kept whole; others only where their own shows.
+    if (p.plain) part.plain = p.ring ? atlas.add(p.plain) : atlas.addLike(p.plain, part.picture)
+    if (p.back) part.back = atlas.addLike(p.back, part.picture)
+    if (p.ring || role === 'arm') part.ring = RING
+    if (p.front) part.frontOnly = true
+    if (p.mid !== undefined) part.split = p.mid
+    if (p.pin) part.pin = p.pin
+    return part
+  })
+  const arms = ([0, 1] as const).map((side): VnextArm => {
+    const a = scene.arm[side]
+    const h = scene.hand[side]!
+    const tone = h.tone ?? scene.tone
+    return {
+      shoulder: a.S,
+      elbow: a.E,
+      wrist: a.W,
+      scale: a.k,
+      width: a.wide,
+      opening: a.hole,
+      hang: scene.hang?.[side] ?? 38,
+      lean: scene.lean?.[side] ?? [0, 0],
+      hand: { length: h.len, wrist: h.wrist, breadth: h.broad, tone, wristTone: h.up ?? tone },
+    }
+  }) as [VnextArm, VnextArm]
+
+  mkdirSync(out, { recursive: true })
+  const { atlas: picture, blood } = atlas.paint()
+  const row = (r: number[]) => r.slice(0, 4) as [number, number, number, number]
+  const manifest: VnextManifest = {
+    format: VNEXT_FORMAT,
+    version: VNEXT_VERSION,
+    drawing: { height: scene.lm.h, offsetX: scene.dx, center: [MIDDLE, scene.cy], distance: DISTANCE },
+    landmarks: { chin: scene.lm.chin, collar: scene.lm.base, shoulder: scene.lm.sh, armpit: scene.lm.pit, waist: scene.lm.waist },
+    outline: { trunk: scene.trunk.map(row), lower: scene.cloth.map(row) },
+    arms,
+    geometry: { file: 'geometry.bin', bytes: geometry.write(join(out, 'geometry.bin')) },
+    atlas: { file: writePicture(out, 'atlas', picture, webp), width: picture.width, height: picture.height },
+    ...(blood && { blood: { file: writePicture(out, 'blood', blood, webp), width: blood.width, height: blood.height } }),
+    parts,
+  }
+  writeFileSync(join(out, 'figure.json'), JSON.stringify(readVnextManifest(manifest)))
+}
+
+function packHand(from: string, out: string, webp: number | null): void {
+  const source = JSON.parse(readFileSync(join(from, 'hand.json'), 'utf8')) as { joints: [number, number, number][][], radii: number[][] }
+  const bytes = readFileSync(join(from, 'hand.v'))
+  const v = new Float32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length))
+  const t = readFileSync(join(from, 'hand.t'))
+  const all = new Uint32Array(t.buffer.slice(t.byteOffset, t.byteOffset + t.length))
+  const kept: number[] = []
+  const renumbered = new Map<number, number>()
+  for (let i = 0; i < v.length / HAND_STRIDE; i++) {
+    if (v[i * HAND_STRIDE + 1]! <= HAND_FROM) continue
+    renumbered.set(i, kept.length)
+    kept.push(i)
+  }
+  const triangles: number[] = []
+  for (let i = 0; i < all.length; i += 3) {
+    const corners = [all[i]!, all[i + 1]!, all[i + 2]!].map(c => renumbered.get(c))
+    if (corners.every(c => c !== undefined)) triangles.push(...corners as number[])
+  }
+
+  const front = readPng(join(from, 'hand-front.png'))
+  const back = readPng(join(from, 'hand-back.png'))
+  if (front.width !== back.width || front.height !== back.height) throw new Error('the hand’s two pictures are of different sizes')
+  const painted = kept.map(i => paintedAt(v, i * HAND_STRIDE, source.radii))
+  // Only the rows the hand reaches; the sheets go on up the forearm.
+  const height = Math.min(front.height, Math.ceil(Math.max(...painted.map(p => p[1])) * front.height) + 4)
+  const cut = (p: Pixels): Pixels => ({ width: p.width, height, rgba: p.rgba.subarray(0, p.width * height * 4) })
+  for (const p of painted) p[1] *= front.height / height
+
+  const geometry = new Geometry()
+  mkdirSync(out, { recursive: true })
+  const columns = (list: number[]) => Float32Array.from(kept.flatMap(i => list.map(c => v[i * HAND_STRIDE + c]!)))
+  const positions = geometry.floats(columns([0, 1, 2]), 3)
+  const weights = geometry.floats(columns(Array.from({ length: 20 }, (_, i) => 6 + i)), 20)
+  const manifest: VnextHandManifest = {
+    format: VNEXT_HAND_FORMAT,
+    version: VNEXT_VERSION,
+    joints: source.joints,
+    tone: middleTone(back),
+    positions,
+    weights,
+    painted: geometry.floats(painted.flat(), 3),
+    triangles: geometry.indices(triangles, 3),
+    geometry: { file: 'geometry.bin', bytes: geometry.write(join(out, 'geometry.bin')) },
+    front: writePicture(out, 'front', cut(front), webp),
+    back: writePicture(out, 'back', cut(back), webp),
+  }
+  writeFileSync(join(out, 'hand.json'), JSON.stringify(readVnextHandManifest(manifest)))
+}
+
+/** Where a vertex of the hand is on its two pictures, and how far it faces the viewer. Round the sides the picture is spread out as the skin goes round. */
+function paintedAt(v: Float32Array, o: number, radii: number[][]): [number, number, number] {
+  const [nx, ny, nz] = [v[o + 3]!, v[o + 4]!, v[o + 5]!]
+  const l = Math.hypot(nx, ny, nz) || 1
+  const angle = Math.acos(Math.min(1, Math.abs(nz) / l))
+  const across = Math.max(Math.hypot(nx, ny), 1e-4)
+  const out = radiusAt(v, o, radii) * (angle - Math.sin(angle)) / across
+  return [(v[o]! + nx * out - SHEET[0]) / SHEET[2], 1 - (v[o + 1]! + ny * out - SHEET[1]) / SHEET[3], nz / l]
+}
+
+/** How thick the hand is about a vertex: its fingers' own radii, by how far it goes with each. */
+function radiusAt(v: Float32Array, o: number, radii: number[][]): number {
+  if (v[o + 26] === 20) {
+    const t = Math.min(1, Math.max(0, (v[o + 1]! + 120) / -180))
+    return 30 + 18 * t * t * (3 - 2 * t)
+  }
+  let sum = 0
+  let shares = 0
+  for (let f = 0; f < 5; f++) {
+    const share = v[o + 6 + f]!
+    const along = v[o + 11 + f * 3]! + v[o + 12 + f * 3]! + v[o + 13 + f * 3]!
+    sum += share * (along <= 0 ? 16 : radii[f]![Math.min(3, Math.floor(along))]!)
+    shares += share
+  }
+  return sum / shares
+}
+
+/** The middle of the opaque texels' colours, a channel at a time, of one in every 37. */
+function middleTone({ rgba }: Pixels): [number, number, number] {
+  const channels: number[][] = [[], [], []]
+  for (let i = 0; i < rgba.length; i += 4 * 37) {
+    if (rgba[i + 3]! > 250) channels.forEach((c, z) => c.push(rgba[i + z]!))
+  }
+  return channels.map(c => c.sort((a, b) => a - b)[c.length >> 1]!) as [number, number, number]
+}
+
+function main(): void {
+  const argv = process.argv.slice(2)
+  const at = argv.indexOf('--webp')
+  const webp = at < 0 ? null : Number(argv[at + 1])
+  const [what, from, to, ...rest] = at < 0 ? argv : argv.toSpliced(at, 2)
+  if ((what !== 'figure' && what !== 'hand') || !from || !to || rest.length > 0 || (webp !== null && !(webp >= 0 && webp <= 100))) throw new Error(USAGE)
+  const out = resolve(to)
+  if (existsSync(out)) throw new Error(`${out} already exists`)
+  if (what === 'figure') packFigure(resolve(from), out, webp)
+  else packHand(resolve(from), out, webp)
+  const names = what === 'figure' ? ['figure.json', 'geometry.bin', 'atlas', 'blood'] : ['hand.json', 'geometry.bin', 'front', 'back']
+  let total = 0
+  for (const name of names.flatMap(n => n.includes('.') ? [n] : [`${n}.png`, `${n}.webp`])) {
+    if (!existsSync(join(out, name))) continue
+    const size = statSync(join(out, name)).size
+    total += size
+    console.log(`${name.padEnd(14)} ${(size / 1024).toFixed(0).padStart(6)} KB`)
+  }
+  console.log(`${'total'.padEnd(14)} ${(total / 1024).toFixed(0).padStart(6)} KB`)
+}
+
+main()

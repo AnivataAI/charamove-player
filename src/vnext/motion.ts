@@ -1,0 +1,372 @@
+// A figure's surfaces in a pose: where every vertex is and how it faces the light. This is the processor's half of a
+// frame; renderer.ts draws what it leaves in `surfaces`.
+
+import type { ResolvedArm } from './arm'
+import type { VnextManifest, VnextPart, VnextSide } from './format'
+import type { VnextHand, VnextSurface } from './load'
+import type { Affine } from './math'
+import type { VnextArmPose, VnextPose } from './pose'
+import type { Anchor } from './strand'
+import type { ArmGirth, RestArm } from './worn'
+import { ArmBones, armPlacement, resolveArm } from './arm'
+import { HandRig } from './hand'
+import { DEG, inOrder, mix, rotation, smoothstep, transform } from './math'
+import { facingLight, inflate, normals } from './mesh'
+import { standingPose } from './pose'
+import { CharmMotion, StrandMotion } from './strand'
+import { TrunkMotion } from './trunk'
+import { restArm, ringGirth, WornOnArm } from './worn'
+
+/** An arm, and a charm, are carried by the trunk as at these levels, whatever their own height. */
+const ARM_LEVEL = 560
+const CHARM_LEVEL = 540
+/** The modelled hand is thinner than what is painted on it; what is wound round it lies over it. */
+const HAND_SWELL = 2.8
+const PALM_SWELL = 7
+
+/** How the arm was drawn, for telling how its light has changed: hanging, the fingers easy. */
+const DRAWN_FINGERS = [[16, 24, 12, -1], [22, 28, 14, -5], [27, 32, 16, -11], [31, 32, 16, -20], [12, 10, 14, 22, 0, 0]]
+
+/** A surface as posed. The arrays are the same ones each frame. */
+export interface PosedSurface {
+  readonly surface: VnextSurface
+  /** Three to a vertex, in figure space: y up, z toward the viewer. */
+  readonly points: Float32Array
+  readonly triangles: Uint16Array
+  /** How far each vertex faces the light, now and as drawn. */
+  readonly light: Float32Array
+  readonly restLight: Float32Array
+}
+
+/** What is loose, as it was in a frame: enough to draw that frame again. */
+export interface LooseState {
+  strands: number[][]
+  charms: [number, number][]
+}
+
+interface Moving extends PosedSurface {
+  part: VnextPart
+  /** The way the mesh is wound: 1 or −1. */
+  facing: number
+  headShare?: Float32Array
+  worn?: WornOnArm
+  strand?: StrandMotion
+  charm?: CharmMotion
+  /** What goes with an arm, in the shared arm's space, and the arm it was last posed on. */
+  onArm?: Float32Array
+  posedOn?: PosedArm
+}
+
+interface PosedArm { asked: VnextArmPose, pose: ResolvedArm, worn: ArmBones, hand: ArmBones }
+
+export class FigureMotion {
+  readonly surfaces: readonly PosedSurface[]
+  /** How far each arm still hangs as drawn, 1…0. */
+  readonly near: [number, number] = [1, 1]
+  private readonly moving: Moving[]
+  private readonly trunk: TrunkMotion
+  private readonly rig: HandRig
+  private readonly bent: Float32Array
+  private readonly normal: Float32Array
+  private readonly placement: [Affine, Affine]
+  private readonly arms: [PosedArm?, PosedArm?] = []
+  /** The heights on the shared arm that what is worn on one, and the hand, reach from and to. */
+  private readonly wornReach: [number, number]
+  private readonly handReach: [number, number]
+
+  constructor(private readonly manifest: VnextManifest, surfaces: readonly VnextSurface[], private readonly hand: Omit<VnextHand, 'front' | 'back'>) {
+    this.trunk = new TrunkMotion(manifest)
+    this.rig = new HandRig(hand)
+    this.bent = new Float32Array(hand.positions.length)
+    this.placement = [armPlacement(manifest, 0), armPlacement(manifest, 1)]
+
+    this.wornReach = heights(surfaces.filter(s => s.part.side !== undefined && s.part.role !== 'strand').map(s => s.positions))
+    this.handReach = heights([hand.positions])
+
+    const drawn = standingPose()
+    drawn.left.fingers = drawn.right.fingers = DRAWN_FINGERS
+    const rest = ([0, 1] as const).map(side => restArm(this.armIn(drawn, side).worn)) as [RestArm, RestArm]
+    const girths = ([0, 1] as const).map((side) => {
+      const skin = surfaces.find(s => s.part.role === 'arm' && s.part.side === side)!
+      return ringGirth(skin.positions, skin.part.ring!)
+    }) as [ArmGirth, ArmGirth]
+
+    let most = hand.positions.length
+    this.moving = surfaces.map((surface) => {
+      const { part, positions } = surface
+      const size = part.role === 'hand' ? hand.positions.length : surface.drawn.length
+      most = Math.max(most, size)
+      const moving: Moving = {
+        part,
+        surface,
+        points: new Float32Array(size),
+        triangles: part.role === 'hand' ? hand.triangles : surface.triangles,
+        light: new Float32Array(size / 3),
+        restLight: new Float32Array(size / 3),
+        facing: 1,
+      }
+      if (part.role === 'body') moving.headShare = this.headShares(positions, 'neck')
+      else if (part.role === 'backHair') moving.headShare = this.headShares(positions, 'hair')
+      else if (part.role === 'strand') moving.strand = new StrandMotion(manifest, part, this.trunk)
+      else if (part.role === 'charm') moving.charm = new CharmMotion()
+      else if (part.role === 'arm' || part.role === 'band' || part.role === 'sleeve' || part.role === 'cape') moving.worn = new WornOnArm(manifest, part, positions, surface.drawn, rest[part.side!], girths[part.side!])
+      return moving
+    })
+    this.surfaces = this.moving
+    this.normal = new Float32Array(most)
+
+    // The light each surface was drawn in: how it faces it standing as drawn.
+    this.place(drawn, 0)
+    for (const m of this.moving) {
+      if (m.strand) {
+        m.strand.reset()
+        continue
+      }
+      normals(m.points, m.triangles, this.normal)
+      m.facing = this.facingOf(m)
+      facingLight(this.normal, m.facing, m.restLight)
+      m.charm?.reset()
+    }
+  }
+
+  private headShares(positions: Float32Array, hold: 'neck' | 'hair'): Float32Array {
+    return Float32Array.from({ length: positions.length / 3 }, (_, v) => this.trunk.headShare(-positions[v * 3 + 1]!, hold))
+  }
+
+  /** Whether a mesh is wound with its outside out, from the normals of how it was drawn. */
+  private facingOf(m: Moving): number {
+    if (m.part.role === 'head' || m.part.role === 'backHair' || m.part.role === 'charm') return this.normal[2]! > 0 ? 1 : -1
+    const onArm = m.part.side !== undefined
+    let middle = this.trunk.middle
+    if (onArm) {
+      middle = 0
+      for (let o = 0; o < m.points.length; o += 3) middle += m.points[o]! / (m.points.length / 3)
+    }
+    let out = 0
+    for (let o = 0; o < m.points.length; o += 3) {
+      const nx = this.normal[o]!
+      const nz = this.normal[o + 2]!
+      out += (nx * (m.points[o]! - middle) + nz * m.points[o + 2]!) / (Math.hypot(nx, this.normal[o + 1]!, nz) || 1)
+    }
+    return out > 0 ? 1 : -1
+  }
+
+  /** An arm in this pose; the one it was last in, whole, if that has not changed. */
+  private armIn(pose: Readonly<VnextPose>, side: VnextSide): PosedArm {
+    const asked = side === 0 ? pose.left : pose.right
+    const last = this.arms[side]
+    if (last && sameArm(last.asked, asked)) return last
+    const resolved = resolveArm(this.manifest, side, asked)
+    return this.arms[side] = {
+      asked: structuredClone(asked),
+      pose: resolved,
+      worn: new ArmBones(resolved, 'worn').prepare(...this.wornReach),
+      hand: new ArmBones(resolved, 'hand').prepare(...this.handReach),
+    }
+  }
+
+  /** Every surface in `pose`, what hangs loose `steps` (strand.ts STEP) further on. */
+  update(pose: Readonly<VnextPose>, steps: number): void {
+    this.place(pose, steps)
+    this.shade()
+  }
+
+  /** Every surface in `pose`, what hangs loose as it was in `loose`. */
+  restore(pose: Readonly<VnextPose>, loose: LooseState): void {
+    this.place(pose, 0, loose)
+    this.shade()
+  }
+
+  /** Lets everything loose hang still from the next frame on. */
+  settle(): void {
+    for (const m of this.moving) {
+      m.strand?.reset()
+      m.charm?.reset()
+    }
+  }
+
+  looseState(): LooseState {
+    return {
+      strands: this.moving.flatMap(m => m.strand ? [Array.from(m.strand.points)] : []),
+      charms: this.moving.flatMap(m => m.charm ? [[m.charm.across, m.charm.out]] : []),
+    }
+  }
+
+  /** Whether `loose` is of a figure with the same strands and charms. */
+  fits(loose: LooseState): boolean {
+    const strands = this.moving.flatMap(m => m.strand ? [m.strand] : [])
+    return loose.strands.length === strands.length && loose.strands.every((points, i) => points.length === strands[i]!.count * 3)
+      && loose.charms.length === this.moving.filter(m => m.charm).length
+  }
+
+  private shade(): void {
+    for (const m of this.moving) {
+      // A strand turns every way as it swings: it keeps the light it was drawn in.
+      if (m.strand) continue
+      normals(m.points, m.triangles, this.normal)
+      facingLight(this.normal, m.facing, m.light)
+    }
+  }
+
+  private place(pose: Readonly<VnextPose>, steps: number, loose?: LooseState): void {
+    const { trunk } = this
+    trunk.setPose(pose)
+    const arms = [this.armIn(pose, 0), this.armIn(pose, 1)] as const
+    this.near[0] = arms[0].pose.near
+    this.near[1] = arms[1].pose.near
+    const carryArm = trunk.carrierAt(ARM_LEVEL)
+    const carryCharm = trunk.carrierAt(CHARM_LEVEL)
+    let bentFor: PosedArm | null = null
+    let strands = 0
+    let charms = 0
+    for (const m of this.moving) {
+      const { part, points } = m
+      const { positions } = m.surface
+      switch (part.role) {
+        case 'trunk':
+        case 'head':
+        case 'body':
+        case 'backHair':
+          points.set(positions)
+          for (let o = 0; o < points.length; o += 3) {
+            const share = part.role === 'head' ? 1 : m.headShare ? m.headShare[o / 3]! : 0
+            if (share > 0) trunk.turnHead(points, o, share)
+            trunk.carry(points, o)
+          }
+          break
+        case 'charm':
+          this.swing(m, steps, loose?.charms[charms++], carryCharm)
+          break
+        case 'strand': {
+          const anchor = this.anchorOf(part, pose, arms, carryArm)
+          if (loose) m.strand!.place(anchor, loose.strands[strands++]!)
+          else m.strand!.advance(anchor, steps, pose.wind)
+          m.strand!.ribbon(positions, pose.yaw * DEG, points)
+          break
+        }
+        default: {
+          const arm = arms[part.side!]
+          const onArm = m.onArm ??= new Float32Array(points.length)
+          if (m.posedOn !== arm) {
+            if (m.worn) {
+              m.worn.pose(arm.pose, arm.worn, onArm)
+            }
+            else {
+              if (bentFor !== arm) this.rig.bend(arm.pose, this.bent)
+              bentFor = arm
+              this.placeHand(m, arm, onArm)
+            }
+            m.posedOn = arm
+          }
+          points.set(onArm)
+          for (let o = 0; o < points.length; o += 3) carryArm(points, o, this.placement[part.side!])
+        }
+      }
+    }
+  }
+
+  /** The shared hand on this arm, made as long and as broad as the figure's own. */
+  private placeHand(m: Moving, arm: PosedArm, points: Float32Array): void {
+    const { part } = m
+    const { positions } = this.hand
+    const own = this.manifest.arms[part.side!].hand
+    const wrist = arm.hand.point(0, 0, 0)
+    const above = arm.hand.point(0, -60, 0)
+    const along = [0, 1, 2].map(z => (wrist[z]! - above[z]!) / 60)
+    const fist = smoothstep(0.35, 0.95, arm.pose.fingers.slice(0, 4).reduce((sum, finger) => sum + finger[0]! + finger[1]!, 0) / 680)
+    // A closed hand is as long as it is broad: its fingers' length is folded away.
+    const length = mix(own.length, own.breadth, fist)
+    for (let v = 0, o = 0; o < points.length; v++, o += 3) {
+      const h = (m.surface.handVertices ? m.surface.handVertices[v]! : v) * 3
+      const y = positions[h + 1]!
+      points[o] = this.bent[h]!
+      points[o + 1] = this.bent[h + 1]!
+      points[o + 2] = this.bent[h + 2]!
+      arm.hand.apply(points, o, y)
+      const x0 = points[o]! - wrist[0]
+      const y0 = points[o + 1]! - wrist[1]
+      const z0 = points[o + 2]! - wrist[2]
+      const far = x0 * along[0]! + y0 * along[1]! + z0 * along[2]!
+      const lengthen = far * (1 + (length - 1) * smoothstep(-60, 30, y))
+      const broaden = mix(own.wrist, own.breadth, smoothstep(-25, 70, y))
+      points[o] = wrist[0] + along[0]! * lengthen + (x0 - along[0]! * far) * broaden
+      points[o + 1] = wrist[1] + along[1]! * lengthen + (y0 - along[1]! * far) * broaden
+      points[o + 2] = wrist[2] + along[2]! * lengthen + (z0 - along[2]! * far) * broaden
+    }
+    normals(points, m.triangles, this.normal)
+    inflate(points, this.normal, part.role === 'palm' ? PALM_SWELL : HAND_SWELL)
+  }
+
+  private swing(m: Moving, steps: number, stored: [number, number] | undefined, carry: ReturnType<TrunkMotion['carrierAt']>): void {
+    const charm = m.charm!
+    const pin = m.part.pin!
+    const at = Float64Array.from(pin)
+    this.trunk.carry(at, 0)
+    if (stored) charm.place(...stored)
+    else charm.advance(at[0]!, at[2]!, steps)
+    const hung = inOrder(rotation(pin, [0, 0, 1], charm.across), rotation(pin, [1, 0, 0], -Math.min(0.5, Math.max(0, charm.out))))
+    m.points.set(m.surface.positions)
+    for (let o = 0; o < m.points.length; o += 3) carry(m.points, o, hung)
+  }
+
+  /** What takes a strand's points, as drawn, to where it is held now. */
+  private anchorOf(part: VnextPart, pose: Readonly<VnextPose>, arms: readonly [PosedArm, PosedArm], carryArm: ReturnType<TrunkMotion['carrierAt']>): Anchor {
+    const { trunk } = this
+    const { from, line } = part.strand!
+    if (from === 'trunk') return (out, o) => trunk.carry(out, o)
+    if (from === 'head') {
+      return (out, o) => {
+        trunk.turnHead(out, o, trunk.headShare(-out[o + 1]!, 'hair'))
+        trunk.carry(out, o)
+      }
+    }
+    // On an arm: its top goes with the arm, and the rest hangs down from there, turned with the trunk.
+    const side = part.side!
+    const held = this.heldOnArm(side, line[0]!)
+    const at = Float64Array.from(arms[side].worn.point(...held.onArm))
+    carryArm(at, 0, this.placement[side])
+    const turn = rotation([0, 0, 0], [0, 1, 0], pose.yaw * DEG)
+    const [x0, y0, z0] = held.drawn
+    return (out, o) => {
+      const d = transform(turn, out[o]! - x0, out[o + 1]! - y0, out[o + 2]! - z0)
+      out[o] = at[0]! + d[0]
+      out[o + 1] = at[1]! + d[1]
+      out[o + 2] = at[2]! + z0 - held.depth + d[2]
+    }
+  }
+
+  /** Where on the shared arm a strand's top was drawn. */
+  private heldOnArm(side: VnextSide, [x, y, z]: [number, number, number]): { onArm: [number, number, number], drawn: [number, number, number], depth: number } {
+    const { shoulder, elbow, wrist, scale } = this.manifest.arms[side]
+    const { offsetX } = this.manifest.drawing
+    const middle = this.trunk.middle
+    const top = -shoulder[1]
+    const [elbowX, wristX] = [elbow[0] + offsetX, wrist[0] + offsetX]
+    const up = y < top ? -929 - (top - y) / scale
+      : y < elbow[1] ? -929 + (y - top) / (elbow[1] - top) * 500
+        : y < wrist[1] ? -429 + (y - elbow[1]) / (wrist[1] - elbow[1]) * 429
+          : (y - wrist[1]) / scale
+    const boneX = y < elbow[1] ? mix(shoulder[0], elbowX, (y - top) / (elbow[1] - top)) : mix(elbowX, wristX, (y - elbow[1]) / (wrist[1] - elbow[1]))
+    const ownX = side === 0 ? x + offsetX : 2 * middle - (x + offsetX)
+    const depth = Math.min(20, z)
+    return { onArm: [(ownX - boneX) / scale, up, -depth / scale], drawn: [x + offsetX, -y, z], depth }
+  }
+}
+
+/** The lowest and highest y of some meshes. */
+function heights(meshes: Float32Array[]): [number, number] {
+  let low = Infinity
+  let high = -Infinity
+  for (const points of meshes) {
+    for (let o = 1; o < points.length; o += 3) {
+      low = Math.min(low, points[o]!)
+      high = Math.max(high, points[o]!)
+    }
+  }
+  return [low, high]
+}
+
+function sameArm(a: Readonly<VnextArmPose>, b: Readonly<VnextArmPose>): boolean {
+  const same = (x: readonly number[], y: readonly number[]) => x.length === y.length && x.every((v, i) => v === y[i])
+  return a.twist === b.twist && same(a.elbow, b.elbow) && same(a.forearm, b.forearm) && same(a.wrist, b.wrist) && a.fingers.every((finger, i) => same(finger, b.fingers[i]!))
+}
