@@ -7,7 +7,7 @@
 // and hand-back.png. Pictures are written as PNG, or as WebP with cwebp (which must be installed): a QUALITY of 100 is
 // lossless, less is not.
 
-import type { VnextAccessor, VnextArm, VnextHandManifest, VnextManifest, VnextMaterial, VnextPart, VnextPicture, VnextRole, VnextSide } from '../src/vnext/format'
+import type { VnextArm, VnextHandManifest, VnextManifest, VnextMaterial, VnextPart, VnextPicture, VnextRole, VnextSide } from '../src/vnext/format'
 import { Buffer } from 'node:buffer'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -15,6 +15,7 @@ import { join, resolve } from 'node:path'
 import process from 'node:process'
 import { deflateSync, inflateSync } from 'node:zlib'
 import { readVnextHandManifest, readVnextManifest, VNEXT_FORMAT, VNEXT_HAND_FORMAT, VNEXT_VERSION } from '../src/vnext/format'
+import { GeometryWriter } from '../src/vnext/geometry'
 
 const USAGE = 'usage: vnext-pack figure|hand <in dir> <out dir> [--webp QUALITY]'
 
@@ -70,47 +71,6 @@ const RING = 56
 /** The hand's pictures cover this much of the shared arm's space: left, bottom, width, height. */
 const SHEET = [-200, -1010, 400, 1370] as const
 const MATERIALS: Record<number, VnextMaterial> = { 1: 'skin', 2: 'cloth', 3: 'band', 4: 'garment', 5: 'ornament', 6: 'head', 7: 'hand', 11: 'lock' }
-
-/** Numbers put one after another in a geometry file. */
-class Geometry {
-  private readonly chunks: Uint16Array[] = []
-  private bytes = 0
-
-  private add(data: Uint16Array, entry: Omit<VnextAccessor, 'at' | 'count'>): VnextAccessor {
-    const accessor = { at: this.bytes, count: data.length / entry.size, ...entry }
-    this.chunks.push(data)
-    this.bytes += data.byteLength
-    return accessor
-  }
-
-  /** `size` numbers to an entry, each kept to a 65 535th of its component's range. */
-  floats(values: ArrayLike<number>, size: number): VnextAccessor {
-    const min = Array.from<number>({ length: size }).fill(Infinity)
-    const max = Array.from<number>({ length: size }).fill(-Infinity)
-    for (let i = 0; i < values.length; i++) {
-      min[i % size] = Math.min(min[i % size]!, values[i]!)
-      max[i % size] = Math.max(max[i % size]!, values[i]!)
-    }
-    const data = new Uint16Array(values.length)
-    for (let i = 0; i < data.length; i++) {
-      const range = max[i % size]! - min[i % size]!
-      data[i] = range === 0 ? 0 : Math.round((values[i]! - min[i % size]!) / range * 65535)
-    }
-    return this.add(data, { size, type: 'u16', min, max })
-  }
-
-  indices(values: ArrayLike<number>, size: number): VnextAccessor {
-    for (let i = 0; i < values.length; i++) {
-      if (values[i]! > 65535) throw new Error('a mesh has more than 65536 vertices')
-    }
-    return this.add(Uint16Array.from(values), { size, type: 'index16' })
-  }
-
-  write(path: string): number {
-    writeFileSync(path, Buffer.concat(this.chunks.map(c => Buffer.from(c.buffer, c.byteOffset, c.byteLength))))
-    return this.bytes
-  }
-}
 
 interface Pixels { width: number, height: number, rgba: Uint8Array }
 
@@ -193,6 +153,13 @@ function writePng(path: string, { width, height, rgba }: Pixels): void {
   header.writeUInt32BE(height, 4)
   header.set([8, 6, 0, 0, 0], 8)
   writeFileSync(path, Buffer.concat([Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), chunk('IHDR', header), chunk('IDAT', deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]))
+}
+
+/** Writes the geometry file; returns its size. */
+function writeGeometry(dir: string, geometry: GeometryWriter): number {
+  const bytes = geometry.bytes()
+  writeFileSync(join(dir, 'geometry.bin'), bytes)
+  return bytes.length
 }
 
 /** Writes a picture as PNG, or as WebP that keeps the colour under clear texels; returns the file's name. */
@@ -326,7 +293,7 @@ function handVertices(palm: Float32Array, stride: number, hand: Float32Array): n
 function packFigure(from: string, out: string, webp: number | null): void {
   const scene = JSON.parse(readFileSync(join(from, 'scene.json'), 'utf8')) as Scene
   const file = new Uint8Array(readFileSync(join(from, 'scene.bin')))
-  const geometry = new Geometry()
+  const geometry = new GeometryWriter()
   const atlas = new Atlas(file)
   const floats = (at: number, count: number) => new Float32Array(file.buffer, file.byteOffset + at, count)
   const handPart = scene.parts.find(p => p.hand)
@@ -405,7 +372,7 @@ function packFigure(from: string, out: string, webp: number | null): void {
     landmarks: { chin: scene.lm.chin, collar: scene.lm.base, shoulder: scene.lm.sh, armpit: scene.lm.pit, waist: scene.lm.waist },
     outline: { trunk: scene.trunk.map(row), lower: scene.cloth.map(row) },
     arms,
-    geometry: { file: 'geometry.bin', bytes: geometry.write(join(out, 'geometry.bin')) },
+    geometry: { file: 'geometry.bin', bytes: writeGeometry(out, geometry) },
     atlas: { file: writePicture(out, 'atlas', picture, webp), width: picture.width, height: picture.height },
     ...(blood && { blood: { file: writePicture(out, 'blood', blood, webp), width: blood.width, height: blood.height } }),
     parts,
@@ -441,7 +408,7 @@ function packHand(from: string, out: string, webp: number | null): void {
   const cut = (p: Pixels): Pixels => ({ width: p.width, height, rgba: p.rgba.subarray(0, p.width * height * 4) })
   for (const p of painted) p[1] *= front.height / height
 
-  const geometry = new Geometry()
+  const geometry = new GeometryWriter()
   mkdirSync(out, { recursive: true })
   const columns = (list: number[]) => Float32Array.from(kept.flatMap(i => list.map(c => v[i * HAND_STRIDE + c]!)))
   const positions = geometry.floats(columns([0, 1, 2]), 3)
@@ -455,7 +422,7 @@ function packHand(from: string, out: string, webp: number | null): void {
     weights,
     painted: geometry.floats(painted.flat(), 3),
     triangles: geometry.indices(triangles, 3),
-    geometry: { file: 'geometry.bin', bytes: geometry.write(join(out, 'geometry.bin')) },
+    geometry: { file: 'geometry.bin', bytes: writeGeometry(out, geometry) },
     front: writePicture(out, 'front', cut(front), webp),
     back: writePicture(out, 'back', cut(back), webp),
   }

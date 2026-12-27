@@ -5,7 +5,7 @@
 import type { VnextArm, VnextManifest, VnextSide } from './format'
 import type { Affine, Frame, Vec3 } from './math'
 import type { VnextArmPose } from './pose'
-import { compose, cross, DEG, identity, inOrder, rotate, rotation, smoothstep, transform, unit } from './math'
+import { clamp, compose, cross, DEG, identity, inOrder, rotate, rotation, smoothstep, transform, unit } from './math'
 
 const ELBOW: Vec3 = [5, -429, 0]
 const UPPER_ARM = 500
@@ -43,7 +43,7 @@ export function resolveArm(manifest: VnextManifest, side: VnextSide, pose: Reado
   const upperSlant = Math.atan2(sx - arm.elbow[0], arm.elbow[1] - sy)
   const foreSlant = Math.atan2(arm.elbow[0] - arm.wrist[0], arm.wrist[1] - arm.elbow[1])
   let elbow = unit(pose.elbow)
-  const away = Math.acos(Math.min(1, elbow[0] * HANG.elbow[0] + elbow[1] * HANG.elbow[1])) / DEG
+  const away = Math.acos(clamp(elbow[0] * HANG.elbow[0] + elbow[1] * HANG.elbow[1], -1, 1)) / DEG
   const near = (1 - smoothstep(4, 45, away)) * (1 - smoothstep(5, 60, Math.abs(180 - pose.forearm[0])))
   elbow = rotate(elbow, ORIGIN, Z, -(upperSlant - Math.asin(HANG.elbow[0])) * near)
   return {

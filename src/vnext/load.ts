@@ -2,7 +2,8 @@
 
 import type { VnextManifest, VnextPart } from './format'
 import type { Vec3 } from './math'
-import { readFloats, readIndices, readVnextHandManifest, readVnextManifest, VnextPackageError } from './format'
+import { readVnextHandManifest, readVnextManifest, VnextPackageError } from './format'
+import { readFloats, readIndices } from './geometry'
 
 /** The hand every figure shares, ready to pose and draw. */
 export interface VnextHand {

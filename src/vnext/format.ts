@@ -186,17 +186,15 @@ function head(value: unknown, format: string): Json {
   return manifest
 }
 
-function accessor(value: unknown, size: number, bytes: number, field: string): number {
+function accessor(value: unknown, type: VnextAccessor['type'], size: number, bytes: number, field: string): number {
   const a = object(value, field)
+  if (a.type !== type) throw new VnextPackageError(`${field}.type`, 'This figure package is malformed')
   const whole = (n: unknown) => typeof n === 'number' && Number.isInteger(n) && n >= 0
   if (!whole(a.at) || !whole(a.count) || a.size !== size || (a.at as number) % 2 !== 0) throw new VnextPackageError(field, 'This figure package is malformed')
   if ((a.at as number) + (a.count as number) * size * 2 > bytes) throw new VnextPackageError(field, 'This figure package points past the end of its geometry')
-  if (a.type === 'u16') {
+  if (type === 'u16') {
     numbers(a.min, size, `${field}.min`)
     numbers(a.max, size, `${field}.max`)
-  }
-  else if (a.type !== 'index16') {
-    throw new VnextPackageError(`${field}.type`, 'This figure package is malformed')
   }
   return a.count as number
 }
@@ -254,9 +252,9 @@ export function readVnextManifest(value: unknown): VnextManifest {
     const strand = role === 'strand' ? object(p.strand, `${field}.strand`) : undefined
     if ((isOnArm(role) || strand?.from === 'arm') && p.side !== 0 && p.side !== 1) throw new VnextPackageError(`${field}.side`, 'This figure package has an arm’s part without its side')
     if (role === 'hand') return
-    const count = role === 'palm' ? accessor(p.handVertices, 1, bytes, `${field}.handVertices`) : accessor(p.positions, 3, bytes, `${field}.positions`)
-    if (accessor(p.drawn, 3, bytes, `${field}.drawn`) !== count) throw new VnextPackageError(`${field}.drawn`, 'This figure package has a vertex without its place in the drawing')
-    accessor(p.triangles, 3, bytes, `${field}.triangles`)
+    const count = role === 'palm' ? accessor(p.handVertices, 'index16', 1, bytes, `${field}.handVertices`) : accessor(p.positions, 'u16', 3, bytes, `${field}.positions`)
+    if (accessor(p.drawn, 'u16', 3, bytes, `${field}.drawn`) !== count) throw new VnextPackageError(`${field}.drawn`, 'This figure package has a vertex without its place in the drawing')
+    accessor(p.triangles, 'index16', 3, bytes, `${field}.triangles`)
     picture(p.picture, atlas, `${field}.picture`)
     if (p.plain !== undefined) picture(p.plain, atlas, `${field}.plain`)
     if (p.back !== undefined) picture(p.back, atlas, `${field}.back`)
@@ -286,29 +284,8 @@ export function readVnextHandManifest(value: unknown): VnextHandManifest {
   const geometry = object(m.geometry, 'geometry')
   if (typeof geometry.file !== 'string' || !Number.isInteger(geometry.bytes) || typeof m.front !== 'string' || typeof m.back !== 'string') throw new VnextPackageError('geometry', 'This hand is malformed')
   const bytes = geometry.bytes as number
-  const count = accessor(m.positions, 3, bytes, 'positions')
-  if (accessor(m.weights, 20, bytes, 'weights') !== count || accessor(m.painted, 3, bytes, 'painted') !== count) throw new VnextPackageError('weights', 'This hand is malformed')
-  accessor(m.triangles, 3, bytes, 'triangles')
+  const count = accessor(m.positions, 'u16', 3, bytes, 'positions')
+  if (accessor(m.weights, 'u16', 20, bytes, 'weights') !== count || accessor(m.painted, 'u16', 3, bytes, 'painted') !== count) throw new VnextPackageError('weights', 'This hand is malformed')
+  accessor(m.triangles, 'index16', 3, bytes, 'triangles')
   return value as VnextHandManifest
-}
-
-/** An accessor's numbers, spread back over their range. */
-export function readFloats(geometry: ArrayBuffer, a: VnextAccessor): Float32Array {
-  const packed = new Uint16Array(geometry, a.at, a.count * a.size)
-  const out = new Float32Array(packed.length)
-  for (let i = 0; i < packed.length; i++) {
-    const c = i % a.size
-    const min = a.min![c]!
-    out[i] = min + packed[i]! / 65535 * (a.max![c]! - min)
-  }
-  return out
-}
-
-/** An accessor of indices, each below `below`. */
-export function readIndices(geometry: ArrayBuffer, a: VnextAccessor, below: number, field: string): Uint16Array {
-  const out = new Uint16Array(geometry, a.at, a.count * a.size)
-  for (const index of out) {
-    if (index >= below) throw new VnextPackageError(field, 'This figure package names a vertex that is not there')
-  }
-  return out
 }

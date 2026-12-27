@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict'
+import { Buffer } from 'node:buffer'
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import process from 'node:process'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { deflateSync } from 'node:zlib'
+import { readVnextHandManifest, readVnextManifest } from '../src/vnext/format'
+import { readHandMesh, readSurfaces } from '../src/vnext/load'
+
+const SCRIPT = fileURLToPath(new URL('vnext-pack.ts', import.meta.url))
+function pack(...args: string[]) {
+  return spawnSync(process.execPath, ['--import', 'tsx', SCRIPT, ...args], { encoding: 'utf8' })
+}
+function read(path: string): ArrayBuffer {
+  return Uint8Array.from(readFileSync(path)).buffer
+}
+
+/** The pipeline's scene.bin, a run at a time. */
+class Bin {
+  private readonly runs: Buffer[] = []
+  length = 0
+  add(data: Float32Array | Uint32Array | Uint8Array): number {
+    const at = this.length
+    const padded = Buffer.alloc(Math.ceil(data.byteLength / 4) * 4)
+    padded.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength))
+    this.runs.push(padded)
+    this.length += padded.length
+    return at
+  }
+
+  bytes = () => Buffer.concat(this.runs)
+}
+
+/** A trunk's skin, two arms of one ring and a bit, the hand and a palm on it, with a picture that is bloody at one texel. */
+function writeScene(dir: string): void {
+  const bin = new Bin()
+  // 6 by 4 texels, the outer ones clear.
+  const rgba = Uint8Array.from({ length: 96 }, (_, i) => {
+    const [x, y] = [(i >> 2) % 6, Math.floor((i >> 2) / 6)]
+    return i % 4 === 3 ? (x > 0 && x < 5 && y > 0 && y < 3 ? 255 : 0) : 10 * x + y
+  })
+  const bloody = Uint8Array.from({ length: 72 }, (_, i) => rgba[Math.floor(i / 3) * 4 + i % 3]!)
+  bloody[(6 + 1) * 3] = 200
+  const tex = { x: 500, y: 300, w: 6, h: 4, a: bin.add(rgba), b: bin.add(bloody) }
+  const mesh = (count: number, stride: number, at: (v: number, c: number) => number) => ({
+    nv: count,
+    nt: 1,
+    v: bin.add(Float32Array.from({ length: count * stride }, (_, i) => at(Math.floor(i / stride), i % stride))),
+    t: bin.add(Uint32Array.of(0, 1, 2)),
+    tex,
+  })
+  const ofHand = (v: number, c: number) => c < 3 ? v * 10 + c : 0
+  const parts = [
+    { key: 'skin', kind: 'trunk', cls: 1, ...mesh(3, 6, (v, c) => v * 100 + c) },
+    ...[0, 1].flatMap(side => [
+      { key: `arm${side}`, kind: `arm${side}`, cls: 1, ...mesh(112, 30, (v, c) => c === 28 ? v : c) },
+      { key: `hand${side}`, kind: `arm${side}`, cls: 7, hand: 1, ...mesh(5, 30, ofHand), tex: null },
+    ]),
+    { key: 'palm0', kind: 'arm0', cls: 3, order: 2, palm: 1, ...mesh(3, 30, (v, c) => c < 3 ? ofHand(4 - v, c) : c) },
+    { key: 'end', kind: 'strip', cls: 3, on: 'arm1', nr: 4, nc: 2, line: [0, 1, 2, 3].map(r => [50, 100 + r * 10, 5]), ...mesh(8, 4, (v, c) => [50 + (v % 2 ? 3 : -3), 100 + Math.floor(v / 2) * 10, 0, 1][c]!) },
+  ]
+  const arm = { S: [420, -300, 0], k: 0.5, E: [400, 500], W: [390, 700], wide: 60, hole: [[430, 290], [440, 380]] }
+  writeFileSync(join(dir, 'scene.json'), JSON.stringify({
+    dx: 12,
+    cy: 640,
+    lm: { chin: 200, base: 240, sh: 300, pit: 380, waist: 600, h: 1200 },
+    trunk: [[200, 400, 700, 50, 9], [600, 420, 680, 40, 9]],
+    cloth: [[600, 400, 700, 50], [1200, 400, 700, 50]],
+    arm: { 0: arm, 1: arm },
+    hand: [{ len: 1, wrist: 1, broad: 1 }, { len: 1, wrist: 1, broad: 1, tone: [1, 2, 3] }],
+    tone: [200, 150, 120],
+    parts,
+  }))
+  writeFileSync(join(dir, 'scene.bin'), bin.bytes())
+}
+
+/** An 8-bit RGBA PNG, its checksums left out. */
+function png(width: number, height: number, value: number): Buffer {
+  const chunk = (type: string, data: Uint8Array) => {
+    const out = Buffer.alloc(data.length + 12)
+    out.writeUInt32BE(data.length, 0)
+    out.write(type, 4, 'latin1')
+    out.set(data, 8)
+    return out
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header.set([8, 6], 8)
+  const rows = Buffer.alloc((width * 4 + 1) * height, value)
+  for (let y = 0; y < height; y++) rows[y * (width * 4 + 1)] = 0
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4E, 0x47, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', new Uint8Array(0))])
+}
+
+test('a scene of the pipeline becomes a package the player reads', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'vnext-pack-'))
+  t.after(() => rmSync(dir, { recursive: true }))
+  mkdirSync(join(dir, 'scene'))
+  writeScene(join(dir, 'scene'))
+  const out = join(dir, 'out')
+  const run = pack('figure', join(dir, 'scene'), out)
+  assert.equal(run.status, 0, run.stderr)
+
+  const manifest = readVnextManifest(JSON.parse(readFileSync(join(out, 'figure.json'), 'utf8')))
+  assert.deepEqual(manifest.parts.map(p => [p.name, p.role, p.side, p.bias]), [
+    ['skin', 'body', undefined, 0],
+    ['arm0', 'arm', 0, 20],
+    ['hand0', 'hand', 0, 20],
+    ['arm1', 'arm', 1, 20],
+    ['hand1', 'hand', 1, 20],
+    ['palm0', 'palm', 0, 20.9],
+    ['end', 'strand', 1, 0],
+  ])
+  assert.deepEqual([manifest.arms[0].hand.tone, manifest.arms[1].hand.tone], [[200, 150, 120], [1, 2, 3]])
+  assert.deepEqual(manifest.outline.trunk[0], [200, 400, 700, 50])
+  // The picture is kept to what is not clear and a texel round it; the blood only as far as it goes.
+  const { x, y, w, h } = manifest.parts[0]!.picture!
+  assert.deepEqual([x, y, w, h], [500, 300, 6, 4])
+  assert.deepEqual([manifest.blood!.width, manifest.blood!.height], [manifest.atlas.width, manifest.atlas.height])
+
+  const surfaces = readSurfaces(manifest, read(join(out, 'geometry.bin')))
+  const near = (a: ArrayLike<number>, b: number[]) => b.forEach((v, i) => assert.ok(Math.abs(a[i]! - v) < 0.01, `${i}: ${a[i]} for ${v}`))
+  near(surfaces[0]!.positions, [0, 1, 2, 100, 101, 102, 200, 201, 202])
+  near(surfaces[0]!.drawn, [3, 4, 5, 103, 104, 105, 203, 204, 205])
+  near(surfaces[1]!.drawn.subarray(0, 6), [27, 0, 29, 27, 1, 29])
+  assert.deepEqual([...surfaces[5]!.handVertices!], [4, 3, 2])
+  near(surfaces[6]!.positions, [-3, 0, 1, 3, 0, 1])
+
+  const again = pack('figure', join(dir, 'scene'), out)
+  assert.notEqual(again.status, 0)
+  assert.match(again.stderr, /already exists/)
+})
+
+test('the pipeline’s hand is cut off above the wrist and its vertices numbered anew', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'vnext-pack-'))
+  t.after(() => rmSync(dir, { recursive: true }))
+  const from = join(dir, 'hand')
+  mkdirSync(from)
+  const joints = Array.from({ length: 5 }, () => [[0, 0, 0], [0, 10, 0], [0, 20, 0], [0, 30, 0]])
+  writeFileSync(join(from, 'hand.json'), JSON.stringify({ joints, radii: Array.from({ length: 5 }, () => [9, 9, 8, 7]) }))
+  // Two vertices of the forearm, then four of the hand; the first triangle hangs on the forearm.
+  const vertices = Float32Array.from({ length: 6 * 27 }, (_, i) => {
+    const [v, c] = [Math.floor(i / 27), i % 27]
+    return c === 0 ? v : c === 1 ? (v < 2 ? -200 : v * 10) : c === 5 || c === 6 ? 1 : 0
+  })
+  writeFileSync(join(from, 'hand.v'), vertices)
+  writeFileSync(join(from, 'hand.t'), Uint32Array.of(0, 1, 2, 2, 3, 4, 3, 4, 5))
+  writeFileSync(join(from, 'hand-front.png'), png(40, 137, 255))
+  writeFileSync(join(from, 'hand-back.png'), png(40, 137, 255))
+  const out = join(dir, 'out')
+  const run = pack('hand', from, out)
+  assert.equal(run.status, 0, run.stderr)
+  const manifest = readVnextHandManifest(JSON.parse(readFileSync(join(out, 'hand.json'), 'utf8')))
+  const mesh = readHandMesh(manifest, read(join(out, 'geometry.bin')))
+  assert.deepEqual([mesh.count, [...mesh.triangles], [...mesh.tone]], [4, [0, 1, 2, 1, 2, 3], [255, 255, 255]])
+  assert.ok(mesh.painted.every(v => v >= 0 && v <= 1))
+})

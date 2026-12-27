@@ -1,5 +1,5 @@
 // Draws a vNext package in the poses of a job of the pipeline's own renderer and tells how far the two pictures are
-// apart. The job is that renderer's JSON (w, h, frames with cam, and names if any); the reference its raw RGB frames.
+// apart. The job is that renderer's JSON (w, h, frames with cam, names if any, and which frames only); the reference its raw RGB frames.
 //
 //   tsx scripts/vnext-compare.ts <package dir> <hand dir> <job.json> <frames.rgb> [--out DIR] [--samples N] [--bench]
 //
@@ -22,7 +22,7 @@ const CLEARLY = 24
 
 interface JobArm { to: [number, number, number], arm: [number, number, number], f: number[][], twist?: number, wrist?: [number, number] }
 interface JobFrame { yaw: number, side?: number, fwd?: number, head?: { yaw?: number, roll?: number, nod?: number }, breath?: number, L: JobArm, R: JobArm, blood?: number, wind?: number, cam: { x: number, y: number, s: number } }
-interface Job { w: number, h: number, bg?: [number, number, number], names?: string[], frames: JobFrame[] }
+interface Job { w: number, h: number, only?: number[], bg?: [number, number, number], names?: string[], frames: JobFrame[] }
 
 function armOf(a: JobArm): VnextPose['left'] {
   return { elbow: a.to, forearm: a.arm, twist: a.twist ?? 0, wrist: a.wrist ?? [0, 0], fingers: a.f.map((f, i) => i < 4 ? f : [...f, 0, 0, 0].slice(0, 6)) }
@@ -56,7 +56,8 @@ async function main(): Promise<void> {
   const job = JSON.parse(readFileSync(jobPath, 'utf8')) as Job
   const expected = readFileSync(reference)
   const size = job.w * job.h * 3
-  if (expected.length !== size * job.frames.length) throw new Error(`${reference} is not ${job.frames.length} frames of ${job.w}x${job.h}`)
+  const kept = job.only ?? job.frames.map((_, i) => i)
+  if (expected.length !== size * kept.length) throw new Error(`${reference} is not ${kept.length} frames of ${job.w}x${job.h}`)
   const ground = job.bg ?? [238, 237, 240]
   if (out) mkdirSync(out, { recursive: true })
 
@@ -80,8 +81,11 @@ async function main(): Promise<void> {
 
     for (const [i, frame] of job.frames.entries()) {
       const encoded = await page.evaluate(([pose, cut]) => (globalThis as any).Vnext.frame(pose, 1 / 24, cut), [poseOf(frame), i === 0] as const) as string
+      // Every frame is drawn, for what hangs loose goes on from each to the next; only some are there to compare.
+      const at = kept.indexOf(i)
+      if (at < 0) continue
       const drawn = Buffer.from(encoded, 'base64')
-      const theirs = expected.subarray(i * size, (i + 1) * size)
+      const theirs = expected.subarray(at * size, (at + 1) * size)
       const ours = Buffer.alloc(size)
       const apart = Buffer.alloc(size)
       let [figure, sum, wrong, outline] = [0, 0, 0, 0]
