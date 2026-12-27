@@ -18,13 +18,13 @@ import { runSteps } from '../bind/steps'
 import { applyBodyLift } from '../body/bodyLift'
 import { isAnime25DLiningPiece } from '../package/anime25dLayerSemantics'
 import { readLayerPixels } from '../render/webglRuntime'
-import { ARM3D_ELBOW_FROM } from './arm3dBake'
 import { arm3DBoneAt, arm3DCarried, arm3DFolded, arm3DOnUpperArm, arm3DWornAt, arm3DWornHanging, arm3DWornNow, arm3DWornOn } from './arm3dCarry'
 import { Arm3DClothLayer } from './arm3dClothLayer'
+import { arm3DElbowCloth, arm3DPlainSleeve } from './arm3dElbowCloth'
 import { arm3DHungSleeve, arm3DRestCorners } from './arm3dHung'
 import { ARM3D_BUST_LIFTED, arm3DInLook, arm3DMixedWear, arm3DOneLook, arm3DPlainLifted, arm3DTurnWear, arm3DWearDrawn } from './arm3dLook'
 import { add, handExactness, mul, norm, smoothstep, sub } from './arm3dMath'
-import { arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DSameFace, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh, sleeveAside } from './arm3dMesh'
+import { arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DSameFace, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
 import { arm3DFlatHand, Arm3DMotion, arm3DShape, forearmOver } from './arm3dMotion'
 import { ARM3D_INK, arm3DBodyOver, arm3DCutEdge, arm3DForeAside, arm3DGroundClipSteps, arm3DHeldClipSteps, arm3DInk, arm3DMendHandSteps, arm3DProject, arm3DUpperArmAlone, arm3DWholeHand, arm3DWristTone, composeArm3DPictureSteps, splitArm3DLayerSteps } from './arm3dPrepare'
 import { arm3DAimBones, arm3DAimHand, arm3DAimOf, arm3DBared, arm3DCarryHand, arm3DHeldOff, arm3DHeldStance, Arm3DTransit } from './arm3dReach'
@@ -573,6 +573,7 @@ export class Arm3DSide {
       kept.hand = split.hand
       kept.body = split.body
       const toLayer = (x: number, y: number): [number, number] => [(x - layer.source.x) / layer.source.w * size.width, (y - layer.source.y) / layer.source.h * size.height]
+      const cloth = laid ? null : arm3DElbowCloth(shape, raised, arm3DPlainSleeve(split.arm, pixels.width, pixels.height, shape, raised, toLayer))
       const share = (r: { x: number; y: number; w: number; h: number }): [number, number, number, number] => [r.x / canvas.width, r.y / canvas.height, r.w / canvas.width, r.h / canvas.height]
       const layerRect = share(layer.source)
       making.push(() => {
@@ -752,10 +753,7 @@ export class Arm3DSide {
               { src: tex.key, rect: layerRect, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, over, inset: 6 * px },
               // Turned past what it drew of the elbow, the forearm's cloth (from up it): that sleeve's folds and pattern
               // go on round the elbow, where one plain tone stood as a bare ball.
-              ...ARM3D_ELBOW_FROM.map((along): Arm3DBakePass => {
-                const [ax, ay] = sleeveAside(shape, raised, 0.5 + 0.5 * Math.min(1, along / Math.max(1e-6, shape.cuff)), 0)
-                return { src: tex.key, rect: layerRect, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, inset: 6 * px, shift: [(raised.w[0] - raised.e[0]) * along + ax, (raised.w[1] - raised.e[1]) * along + ay] }
-              }),
+              ...cloth!.shifts.map((shift): Arm3DBakePass => ({ src: tex.key, rect: layerRect, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, inset: 6 * px, shift, ...(cloth!.upTo ? { upTo: cloth!.upTo } : {}) })),
             ]),
           )
           drop()

@@ -187,8 +187,11 @@ uniform sampler2D uSrc; uniform vec4 uRect; uniform float uMinFace; uniform floa
 uniform vec4 uOver; uniform float uOverR; uniform vec2 uView; uniform vec2 uOverRows;
 // Only this far (uInset, the picture's pixels) inside what the picture draws of the arm: its outline left out.
 uniform float uInset;
+// Nothing of the picture (its pixels) past this line: x * uUpTo.x + y * uUpTo.y over uUpTo.z.
+uniform vec3 uUpTo;
 out vec4 o;
 void main() {
+  if (dot(vSrc * uView, uUpTo.xy) > uUpTo.z) discard;
   if (uOverR > 0.0 && vV >= uOverRows.x && vV < uOverRows.y) {
     vec2 p = vSrc * uView - uOver.xy, d = uOver.zw - uOver.xy;
     if (length(p - d * clamp(dot(p, d) / max(1e-6, dot(d, d)), 0.0, 1.0)) < uOverR) discard;

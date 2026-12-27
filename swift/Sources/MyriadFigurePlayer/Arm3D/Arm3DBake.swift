@@ -10,8 +10,6 @@ import Foundation
 extension Arm3D {
     /// `BAKE_W`, `BAKE_H`, `ELBOW_SIZE`.
     static let bakeWidth = 1024, bakeHeight = 2048, elbowSize = 512
-    /// How far up the forearm (elbow 0, wrist 1) the elbow's undrawn cloth is taken from, first to last.
-    static let elbowFrom = [0.45, 0.3, 0.6]
     /// How far past what is drawn of the elbow (its texels) that cloth comes in.
     private static let elbowReach = 24
 
@@ -149,6 +147,8 @@ extension Arm3D {
         /// The elbow's own pieces': what the others leave undrawn is worn from this one, read this far off where the
         /// sleeve lies in the picture (its pixels).
         var shift: P2?
+        /// None of the picture past this line: `x * upTo.x + y * upTo.y <= upTo.z` (its pixels).
+        var upTo: V3?
     }
 
     /// One baked texture: straight RGBA, and how many texels a picture wrote.
@@ -246,6 +246,10 @@ extension Arm3D {
 
     /// `BAKE_FS` at one texel: the picture's colour at the level of detail `lod`, or none.
     fileprivate static func fragment(_ at: Vary, _ pass: BakePass, _ view: P2, _ overRows: (Double, Double), _ lod: Double) -> SIMD3<Double>? {
+        if let to = pass.upTo {
+            let along: Double = at.src.x * view.x * to.x + at.src.y * view.y * to.y
+            if along > to.z { return nil }
+        }
         if let over = pass.over, over.r > 0, at.v >= overRows.0, at.v < overRows.1 {
             let p = P2(at.src.x * view.x - over.from.x, at.src.y * view.y - over.from.y)
             let d = P2(over.to.x - over.from.x, over.to.y - over.from.y)
