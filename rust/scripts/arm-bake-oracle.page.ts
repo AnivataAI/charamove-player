@@ -10,6 +10,7 @@ export interface Pass {
   vmax: number
   over: number[] | null
   inset: number
+  upTo?: number[]
   /** Where in the picture's canvas each vertex is (shares), then how far it faces you. */
   at: number[]
 }
@@ -74,6 +75,7 @@ export function run(picture: { width: number; height: number; pixels: number[] }
       gl.uniform2fv(at('uView'), job.view)
       gl.uniform1f(at('uInset'), pass.inset)
       gl.uniform2fv(at('uOverRows'), job.overRows)
+      gl.uniform3fv(at('uUpTo'), pass.upTo ?? [0, 0, 0])
       gl.drawElements(gl.TRIANGLES, job.idx.length, gl.UNSIGNED_INT, 0)
     }
     const pixels = new Uint8Array(W * H * 4)

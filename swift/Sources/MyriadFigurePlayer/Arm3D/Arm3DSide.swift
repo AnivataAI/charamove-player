@@ -412,13 +412,11 @@ extension Arm3D {
         }
 
         /// What a bust's elbow is baked from: its gesture's drawing, as it lies and from up the forearm.
-        private static func elbowPasses(_ key: BakeSource, _ rect: SIMD4<Double>, _ shape: Shape, _ raised: Pose, _ over: (from: P2, to: P2, r: Double), _ inset: Double) -> [BakePass] {
+        static func elbowPasses(_ key: BakeSource, _ rect: SIMD4<Double>, _ raised: Pose, _ over: (from: P2, to: P2, r: Double), _ inset: Double, _ cloth: ElbowCloth) -> [BakePass] {
             var list = [BakePass(src: key, rect: rect, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, over: over, inset: inset)]
             // Turned past what it drew of the elbow, the forearm's cloth (from up it).
-            for along in elbowFrom {
-                let aside = sleeveAside(shape, raised.e, raised.w, 0.5 + 0.5 * fmin(along / fmax(shape.cuff, 1e-6), 1), 0)
-                list.append(BakePass(src: key, rect: rect, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, over: nil, inset: inset,
-                                     shift: P2((raised.w.x - raised.e.x) * along + aside.x, (raised.w.y - raised.e.y) * along + aside.y)))
+            for shift in cloth.shifts {
+                list.append(BakePass(src: key, rect: rect, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, over: nil, inset: inset, shift: shift, upTo: cloth.upTo))
             }
             return list
         }
@@ -668,7 +666,8 @@ extension Arm3D {
                     let lifted = bakeShape.restBand.map { baked(passes($0.x, !laid), false) }
                     var elbow: Tex?
                     if !laid {
-                        let list = Self.elbowPasses(from.key, layerShare, shape, raised, over, 6 * px)
+                        let cloth = elbowCloth(shape, raised, plainSleeve(parted.arm, pw, ph, shape, raised, toLayer))
+                        let list = Self.elbowPasses(from.key, layerShare, raised, over, 6 * px, cloth)
                         let b = baked(list, true)
                         if Double(b.written) >= 0.005 * Double(elbowSize * elbowSize) { elbow = Tex(pixels: b.pixels, width: b.width, height: b.height, mip: true) }
                     }

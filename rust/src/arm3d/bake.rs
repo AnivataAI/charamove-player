@@ -18,8 +18,6 @@ use super::prepare::{bare_below_sleeve, cloth_cuff_mouth, cloth_fill, ring_fill,
 pub(crate) const BAKE_W: usize = 1024;
 pub(crate) const BAKE_H: usize = 2048;
 pub(crate) const ELBOW_SIZE: usize = 512;
-/// How far up the forearm (elbow 0, wrist 1) the elbow's undrawn cloth is taken from, first to last.
-pub(crate) const ELBOW_FROM: [f64; 3] = [0.45, 0.3, 0.6];
 /// How far past what is drawn of the elbow (its texels) that cloth comes in.
 const ELBOW_REACH: usize = 24;
 
@@ -147,6 +145,8 @@ pub(crate) struct Pass {
     /// The elbow's own pieces': what the others leave undrawn is worn from this one, read this far
     /// off where the sleeve lies in the picture (its pixels).
     pub(crate) shift: Option<[f64; 2]>,
+    /// None of the picture past this line: `x * up_to[0] + y * up_to[1] <= up_to[2]` (its pixels).
+    pub(crate) up_to: Option<[f64; 3]>,
 }
 
 /// One baked texture: straight RGBA, and how many texels a picture wrote.
@@ -255,6 +255,11 @@ fn slopes([(a, va), (b, vb), (c, vc)]: &[([f64; 2], Vary); 3]) -> [[f64; 2]; 2] 
 
 /// `BAKE_FS` at one texel: the picture's colour at the level of detail `lod`, or none.
 fn fragment(at: Vary, pass: &Pass, view: [f64; 2], over_rows: (f64, f64), lod: f64) -> Option<[f64; 3]> {
+    if let Some([nx, ny, to]) = pass.up_to
+        && at.src[0] * view[0] * nx + at.src[1] * view[1] * ny > to
+    {
+        return None;
+    }
     if let Some((from, to, r)) = pass.over
         && r > 0.0
         && at.v >= over_rows.0

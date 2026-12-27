@@ -92,6 +92,8 @@ for (const mip of [true, false]) {
   // farther than the hole is wide (found by the nearer ring of samples alone).
   jobs.push({ ...m, view, overRows: rows, passes: [{ ...whole, mip: false, rect: [-0.1, -0.15, 1.3, 1.2], inset: 24, at: places(m.uv, [-0.05, -0.05, 1.05, 1.02], 0.01) }] })
   jobs.push({ ...m, view, overRows: rows, passes: [{ ...whole, mip: false, rect: [0.1, 0.05, 0.8, 0.7], inset: 100, at: places(m.uv, [0.1, 0.05, 0.9, 0.75], 0.01) }] })
+  // None of it past a line across it.
+  jobs.push({ ...m, view, overRows: rows, passes: [{ ...whole, mip: false, upTo: [0.8, 0.6, 210], at: places(m.uv, [0.1, 0.05, 0.9, 0.75], 0.01) }] })
 }
 
 const bundled = await build({

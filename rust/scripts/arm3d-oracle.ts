@@ -14,6 +14,7 @@ import { arm3DAway } from './arm3d/arm3dGap'
 import { Arm3DClothSim, arm3DClothMesh, arm3DClothOver, arm3DClothPin, cutArm3DCloth } from './arm3d/arm3dCloth'
 import { runSteps } from './bind/steps'
 import { arm3DCutEdge, arm3DForeAside, arm3DGroundClipSteps, arm3DInk, arm3DProject, arm3DUpperArmAlone, arm3DWristTone, bareBelowSleeve, clothCuffMouth, clothFill, ringFill, splitArm3DLayer, spreadFill } from './arm3d/arm3dPrepare'
+import { arm3DElbowCloth, arm3DPlainSleeve } from './arm3d/arm3dElbowCloth'
 import { arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DSameFace, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3d/arm3dMesh'
 import { IDENTITY_DRIVER } from './motion/driver'
 import { installPaintPage } from './arms/armFigure.test-support'
@@ -361,6 +362,36 @@ for (let i = 0; i < 60; i += 1) {
 }
 sim.settle(restCloth, 0.5)
 out.cloth = { frames: clothFrames, settled: Array.from(sim.x) }
+// How far the forearm's sleeve is the elbow's own cloth, and where the elbow takes it from: a pale cuff from `band` up a blue
+// sleeve, its edge aslant, its light in flecks; none; one of the sleeve's own shade; a striped sleeve; a cuff with a line of the
+// sleeve's across it; a sleeve in shade at the elbow; a fold's light down it; on its bone and off it; up
+// straight and leaning over.
+const armLayer = (band: number, pale: number[], look: string) => {
+  const px = new Uint8ClampedArray(200 * 400 * 4)
+  for (let y = 0; y < 400; y += 1) {
+    for (let x = 0; x < 200; x += 1) {
+      const t = (345 - y) / 135 + (x - 100) * 0.0005
+      const off = (x * 7 + y * 13) % 11
+      const lined = look === 'lined' && t > band + 0.08 && t < band + 0.11
+      const c = (t > band && !lined) || (look === 'striped' && x % 8 < 3) || (look === 'folded' && x > 103 && x < 108) ? pale : off === 0 ? [150, 170, 230] : [90, 100, 170]
+      px.set([c[0] + off, c[1] + off, c[2] + off, Math.abs(x - 100) < 32 && y > 20 ? 255 : 0], (y * 200 + x) * 4)
+    }
+  }
+  return px
+}
+const pale = [235, 225, 220]
+out.elbowCloth = ([
+  ['bust', 0.35, pale, ''], ['bust', 0.44, pale, ''], ['bust', 9, pale, ''], ['bust', 0.35, [110, 120, 190], ''], ['bust', 0.35, pale, 'striped'],
+  ['bust', 0.35, pale, 'lined'], ['bustLong', 0.13, [150, 165, 230], ''], ['bust', 0.4, pale, 'folded'], ['bustLeaning', 0.35, pale, ''],
+  ['shifted', 0.3, pale, ''], ['shiftedBare', 0.2, pale, ''], ['bustWide', 0.35, pale, ''], ['bustShort', 0.35, pale, ''], ['bustBare', 0.05, pale, ''],
+] as const).map(([kind, band, tone, look]) => {
+  const model = { bust, shifted: kinds.shifted, shiftedBare: kinds.shiftedBare, bustWide: { ...bust, drawnRadius: bust.radius.map(r => r * 1.3) }, bustShort: { ...bust, shortSleeve: 0.3 }, bustBare: { ...bust, cuff: 0.15 }, bustLong: { ...bust, cuff: 0.9 }, bustLeaning: bust }[kind] as Anime25DArmModel
+  const shape = arm3DShape(model, 100, 50)
+  const pose = new Arm3DMotion(shape, false).keyPose(1, shape.rest.s)
+  if (kind === 'bustLeaning') pose.w = [pose.w[0] + 40, pose.w[1], pose.w[2]]
+  const plain = arm3DPlainSleeve(armLayer(band, [...tone], look), 200, 400, shape, pose, (x, y) => [(x - 100) / 2, (y - 50) / 2])
+  return { kind, band, tone, look, plain: plain === Infinity ? null : plain, ...arm3DElbowCloth(shape, pose, plain) }
+})
 // (Drawn in one patch across the seam, its cloth with gaps of its own.)
 const patch = picture(32, 64, (x, y) => (x < 9 || x > 27) && y > 11 && y < 30 ? 255 : 0)
 const cloth = picture(32, 64, (x, y) => (x * 5 + y) % 7 < 5 ? 255 : 0).map((v, i) => i % 4 === 3 ? v : 255 - v)

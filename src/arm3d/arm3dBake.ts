@@ -13,12 +13,10 @@ const BAKE_W = 1024
 const BAKE_H = 2048
 // The elbow's own pieces' texture: they are a small part of the sleeve.
 export const ARM3D_ELBOW_SIZE = 512
-/** How far up the forearm (elbow 0, wrist 1) the elbow's undrawn cloth is taken from, first to last. */
-export const ARM3D_ELBOW_FROM = [0.45, 0.3, 0.6] as const
 // How far past what is drawn of the elbow (its texels) that cloth comes in.
 const ELBOW_REACH = 24
-/** One picture laid on the sleeve's texture: where the picture is, the pose it shows, and how much of the sleeve it may give. With a `shift` (the elbow's own pieces'), what the others leave undrawn is worn from it, read this far off where the sleeve lies in the picture (its pixels). */
-export interface Arm3DBakePass { src: WebGLTexture; rect: [number, number, number, number]; pose: Arm3DPose; rest: number; minFace: number; maskFrom: number; vmax: number; over?: { from: [number, number]; to: [number, number]; r: number }; inset?: number; shift?: [number, number] }
+/** One picture laid on the sleeve's texture: where the picture is, the pose it shows, and how much of the sleeve it may give. With a `shift` (the elbow's own pieces'), what the others leave undrawn is worn from it, read this far off where the sleeve lies in the picture (its pixels); and none past `upTo` (`x * upTo[0] + y * upTo[1] <= upTo[2]`, its pixels). */
+export interface Arm3DBakePass { src: WebGLTexture; rect: [number, number, number, number]; pose: Arm3DPose; rest: number; minFace: number; maskFrom: number; vmax: number; over?: { from: [number, number]; to: [number, number]; r: number }; inset?: number; shift?: [number, number]; upTo?: [number, number, number] }
 
 /** What the sleeve's programs read of it: where it is, which way it faces, its rows, and where it was drawn. */
 export const ARM3D_BAKE_LAYOUT: Arm3DLayout = [['aPos', 'pos', 3], ['aNrm', 'nrm', 3], ['aUv', 'uv', 2], ['aPic', 'pic', 2]]
@@ -134,6 +132,7 @@ function bakeInto(b: Arm3DBaking, out: WebGLTexture, W: number, H: number, shape
     p.set1f('uOverR', pass.over?.r ?? 0)
     p.set2f('uView', view.width, view.height)
     p.set1f('uInset', pass.inset ?? 0)
+    p.set3f('uUpTo', pass.upTo?.[0] ?? 0, pass.upTo?.[1] ?? 0, pass.upTo?.[2] ?? 0)
     // Under the forearm: the upper sleeve; of the elbow's pieces, what goes on past the elbow as the upper sleeve does.
     p.set2f('uOverRows', elbow ? ARM3D_ELBOW_CHART.past[0] - 0.01 : -10, elbow ? 10 : 0.5)
     gl.drawElements(gl.TRIANGLES, n, gl.UNSIGNED_INT, 0)
