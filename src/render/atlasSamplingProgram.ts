@@ -62,7 +62,7 @@ export class AtlasSamplingProgram {
     // Whatever the link comes to, the program's uniforms are new: none is taken as set.
     this.variant = variant
     this.lodBias = 0
-    linkProgram(this.gl, this.program, variant)
+    linkProgram(this.gl, this.program, variant, Boolean(this.bindings.shareOf))
     refreshAnime25DRendererBindings(this.gl, this.program, this.bindings)
   }
 }

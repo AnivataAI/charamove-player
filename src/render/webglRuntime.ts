@@ -38,6 +38,9 @@ void main() {
   v_uv = a_uv;
 }`
 
+/** What the layer shader ends with: its colours, multiplied. */
+const LAYER_COLOUR = 'out_color.rgb *= u_multiply;'
+
 const FRAGMENT_SHADER = `#version 300 es
 precision mediump float;
 in vec2 v_uv;
@@ -191,8 +194,11 @@ void main() {
     eye_mask *= texelFetch(u_eye_mask, ivec2(gl_FragCoord.xy), 0).b;
   }
   out_color = color * (u_opacity * neck_opacity * crown_opacity * eye_mask);
-  out_color.rgb *= u_multiply;
+  ${LAYER_COLOUR}
 }`
+
+/** The same coverage to the pixel, drawn as `u_multiply` alone in place of the layer's colours (partShares.ts). */
+const SHARES_FRAGMENT_SHADER = FRAGMENT_SHADER.replace(LAYER_COLOUR, 'out_color.rgb = u_multiply * out_color.a;')
 
 export interface CroppedLayerPixels {
   pixels: Uint8ClampedArray
@@ -445,13 +451,13 @@ export const ANIME25D_ATTRIBUTE_LOCATIONS = { a_pos: 0, a_uv: 1 } as const
 /**
  * Links `program` with the layer shaders, the fragment one in its atlas sampling variant (atlasSampling.ts). Linking
  * the same program again keeps what holds it (meshes, glints, poses) valid; its uniforms' locations and values are
- * new, and are looked up again (refreshAnime25DRendererBindings).
+ * new, and are looked up again (refreshAnime25DRendererBindings). `shares`: it draws parts' shares, not colours (partShares.ts).
  */
-export function linkProgram(gl: WebGL2RenderingContext, program: WebGLProgram, variant: AtlasShaderVariant = 'default'): void {
+export function linkProgram(gl: WebGL2RenderingContext, program: WebGLProgram, variant: AtlasShaderVariant = 'default', shares = false): void {
   const vertex = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER)
   let fragment: WebGLShader
   try {
-    fragment = compileShader(gl, gl.FRAGMENT_SHADER, fragmentShaderVariant(FRAGMENT_SHADER, variant))
+    fragment = compileShader(gl, gl.FRAGMENT_SHADER, fragmentShaderVariant(shares ? SHARES_FRAGMENT_SHADER : FRAGMENT_SHADER, variant))
   } catch (error) {
     gl.deleteShader(vertex)
     throw error
@@ -478,11 +484,11 @@ export function linkProgram(gl: WebGL2RenderingContext, program: WebGLProgram, v
   }
 }
 
-export function compileProgram(gl: WebGL2RenderingContext): WebGLProgram {
+export function compileProgram(gl: WebGL2RenderingContext, shares = false): WebGLProgram {
   const program = gl.createProgram()
   if (!program) throw new FigureError('anime25dPlaybackFailed')
   try {
-    linkProgram(gl, program)
+    linkProgram(gl, program, 'default', shares)
     return program
   } catch (error) {
     gl.deleteProgram(program)
@@ -491,7 +497,7 @@ export function compileProgram(gl: WebGL2RenderingContext): WebGLProgram {
 }
 
 /** The layer shaders' sources, for the sampling variants' tests. */
-export const __layerShaderSourcesForTests = { vertex: VERTEX_SHADER, fragment: FRAGMENT_SHADER }
+export const __layerShaderSourcesForTests = { vertex: VERTEX_SHADER, fragment: FRAGMENT_SHADER, shares: SHARES_FRAGMENT_SHADER }
 
 function compileShader(
   gl: WebGL2RenderingContext,

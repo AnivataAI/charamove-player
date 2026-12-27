@@ -187,6 +187,7 @@ export class Anime25DAccessoryGlints {
           positions,
           multiply,
           follower: {
+            glint: true,
             source: layer.source,
             packageName: layer.packageName,
             vao: mesh.vao,

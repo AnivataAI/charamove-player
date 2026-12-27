@@ -131,6 +131,21 @@ export class FigurePlayer {
     return this.stage.renderPose(pose)
   }
 
+  /**
+   * Which part of the figure each pixel on the canvas shows: draws the frame shown now once more with red, green and
+   * blue for how much of a pixel is of the first, second and third of `groups` (roles of layers, partRoles) and alpha for
+   * how much is the figure, calls `read` to copy the canvas, and draws the frame back. False, and `read` not called,
+   * without a frame or while an outfit is being taken in (see Anime25DStage.renderParts).
+   */
+  renderParts(groups: readonly (readonly string[])[], read: () => void): boolean {
+    return this.stage.renderParts(groups, read)
+  }
+
+  /** The roles of the layers this figure can draw, for renderParts: also those only some expression or gesture shows. */
+  partRoles(): string[] {
+    return this.stage.partRoles()
+  }
+
   /** What was drawn this frame, copied out. */
   inspect(): Anime25DInspection {
     return this.stage.inspect()

@@ -538,6 +538,8 @@ void main() {
   o = vec4(uTone * m.r, m.r);
 }`
 
+const ARM_FLAT = 'if (uFlat > 0.0) o = vec4(vec2(128.0 / 255.0), uFlat, 1.0) * o.a;'
+
 /**
  * The arm's target laid on the figure, nothing below the picture's foot (uFoot: x, y pairs left to right) nor past its cut sides.
  * With uFlat, not its colours but its surface for the light (docs/light.md §5): flat, at that height.
@@ -561,5 +563,10 @@ void main() {
   // One pixel's slack: the edge pixel itself, half the figure's, keeps the arm's half too.
   if (p.x < uSides.x - uToView.x || p.x > uSides.y + uToView.x) discard;
   o = texture(uArm, uv) * uAlpha;
-  if (uFlat > 0.0) o = vec4(vec2(128.0 / 255.0), uFlat, 1.0) * o.a;
+  ${ARM_FLAT}
 }`
+
+/** The same coverage to the pixel, drawn as `uPart` alone in place of the arm's colours (partShares.ts). */
+export const COMPOSITE_SHARES_FS = COMPOSITE_FS
+  .replace('uniform float uFlat;', 'uniform vec3 uPart;')
+  .replace(ARM_FLAT, 'o = vec4(uPart, 1.0) * o.a;')

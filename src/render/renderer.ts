@@ -6,6 +6,7 @@ import type { Anime25DPlaybackLayer } from '../package/types'
 import type { Anime25DFrameWork } from '../player/performanceTelemetry'
 import type { NeckSurfaceContour } from '../skin/neckSurfaceContour'
 import type { AtlasDensity } from './atlasSampling'
+import type { PartShare } from './partShares'
 import { bodyPitchUniform } from '../body/bodyLift'
 import { atlasLayerFiner, texelsFiner } from './atlasSampling'
 import { ClipMasks } from './clipMasks'
@@ -48,6 +49,8 @@ export interface Anime25DRenderableLayer {
   followers?: Anime25DRenderableLayer[]
   /** Drawn in another layer's place (its followers), not in its own. */
   follows?: boolean
+  /** A glint passing over the layer it follows: light on the figure, no part of it. */
+  glint?: boolean
   /**
    * The share of it drawn again over the front hair this frame: a brow raised
    * or knit shows through the bangs that hide it at rest (browOverHair).
@@ -113,6 +116,8 @@ export interface Anime25DRendererBindings {
   eyeMask: Anime25DEyeMaskTarget
   /** The masks of a package that cuts layers to others (docs/format.md §5.15.2); absent until one does. */
   clipMasks?: ClipMasks
+  /** For the program that draws which part of the figure is seen (partShares.ts): what each layer is drawn as, in place of its colours. */
+  shareOf?: (layer: Anime25DRenderableLayer) => PartShare
 }
 
 /**
@@ -144,9 +149,11 @@ export interface Anime25DRenderFrame {
 export function createAnime25DRendererBindings(
   gl: WebGL2RenderingContext,
   program: WebGLProgram,
+  shareOf?: Anime25DRendererBindings['shareOf'],
 ): Anime25DRendererBindings {
   const bindings: Anime25DRendererBindings = {
-    ...rendererUniforms(gl, program),
+    ...rendererUniforms(gl, program, Boolean(shareOf)),
+    ...(shareOf ? { shareOf } : {}),
     eyeMask: { framebuffer: null, texture: null, width: 0, height: 0 },
   }
   bindSamplerUnits(gl, program)
@@ -165,7 +172,7 @@ export function refreshAnime25DRendererBindings(
   program: WebGLProgram,
   bindings: Anime25DRendererBindings,
 ): void {
-  Object.assign(bindings, rendererUniforms(gl, program))
+  Object.assign(bindings, rendererUniforms(gl, program, Boolean(bindings.shareOf)))
   bindSamplerUnits(gl, program)
 }
 
@@ -178,34 +185,33 @@ function bindSamplerUnits(gl: WebGL2RenderingContext, program: WebGLProgram): vo
 function rendererUniforms(
   gl: WebGL2RenderingContext,
   program: WebGLProgram,
+  shares = false,
 ): Omit<Anime25DRendererBindings, 'eyeMask'> {
+  // (Drawing shares, the colours' own uniforms are not in the program, and setting them does nothing.)
+  const uniform = shares ? (name: string) => gl.getUniformLocation(program, name)! : (name: string) => requiredUniform(gl, program, name)
   return {
-    view: requiredUniform(gl, program, 'u_view'),
-    layerTransform: requiredUniform(gl, program, 'u_layer_transform'),
-    bodyTransform: requiredUniform(gl, program, 'u_body_transform'),
-    bodyLift: requiredUniform(gl, program, 'u_body_lift'),
-    bodyPitch: requiredUniform(gl, program, 'u_body_pitch'),
-    opacity: requiredUniform(gl, program, 'u_opacity'),
-    multiply: requiredUniform(gl, program, 'u_multiply'),
-    cut: requiredUniform(gl, program, 'u_cut'),
-    cryTime: requiredUniform(gl, program, 'u_cry_time'),
-    cry: requiredUniform(gl, program, 'u_cry'),
-    atlasRect: requiredUniform(gl, program, 'u_atlas_rect'),
-    ownUv: requiredUniform(gl, program, 'u_own_uv'),
-    neckSurfaceFade: requiredUniform(gl, program, 'u_neck_surface_fade'),
-    neckSurfaceContour: requiredUniform(
-      gl,
-      program,
-      'u_neck_surface_contour[0]',
-    ),
-    neckSurfaceBounds: requiredUniform(gl, program, 'u_neck_surface_bounds'),
-    crownBand: requiredUniform(gl, program, 'u_crown_band'),
-    eyeMaskChannel: requiredUniform(gl, program, 'u_eye_mask_channel'),
-    eyeMaskPass: requiredUniform(gl, program, 'u_eye_mask_pass'),
-    faceMask: requiredUniform(gl, program, 'u_face_mask'),
-    editShift: requiredUniform(gl, program, 'u_edit_shift'),
-    editTint: requiredUniform(gl, program, 'u_edit_tint'),
-    editSelected: requiredUniform(gl, program, 'u_edit_selected'),
+    view: uniform('u_view'),
+    layerTransform: uniform('u_layer_transform'),
+    bodyTransform: uniform('u_body_transform'),
+    bodyLift: uniform('u_body_lift'),
+    bodyPitch: uniform('u_body_pitch'),
+    opacity: uniform('u_opacity'),
+    multiply: uniform('u_multiply'),
+    cut: uniform('u_cut'),
+    cryTime: uniform('u_cry_time'),
+    cry: uniform('u_cry'),
+    atlasRect: uniform('u_atlas_rect'),
+    ownUv: uniform('u_own_uv'),
+    neckSurfaceFade: uniform('u_neck_surface_fade'),
+    neckSurfaceContour: uniform('u_neck_surface_contour[0]'),
+    neckSurfaceBounds: uniform('u_neck_surface_bounds'),
+    crownBand: uniform('u_crown_band'),
+    eyeMaskChannel: uniform('u_eye_mask_channel'),
+    eyeMaskPass: uniform('u_eye_mask_pass'),
+    faceMask: uniform('u_face_mask'),
+    editShift: uniform('u_edit_shift'),
+    editTint: uniform('u_edit_tint'),
+    editSelected: uniform('u_edit_selected'),
   }
 }
 
@@ -271,7 +277,10 @@ export function drawAnime25DFrame(
     drawLayer(gl, bindings, layer, atlasTexture, collarClip, frame, work)
     // A layer an editor hides takes what follows it (a glint on it) along.
     if (!layer.editLook?.hidden) {
-      for (const follower of layer.followers ?? []) drawLayer(gl, bindings, follower, atlasTexture, collarClip, frame, work)
+      for (const follower of layer.followers ?? []) {
+        if (follower.glint && bindings.shareOf) continue
+        drawLayer(gl, bindings, follower, atlasTexture, collarClip, frame, work)
+      }
     }
     if (past) gl.disable(gl.STENCIL_TEST)
     if (index === overHairAfter) {
@@ -642,7 +651,7 @@ function bindLayerUniforms(
     ? layer.frameOpacity * faded
     : layer.frameOpacity * share * faded)
   const multiply = layer.frameMultiply
-  const tint = drawingSurface ? undefined : multiply
+  const tint = bindings.shareOf ? bindings.shareOf(layer) : drawingSurface ? undefined : multiply
   gl.uniform3f(bindings.multiply, tint ? tint[0] : 1, tint ? tint[1] : 1, tint ? tint[2] : 1)
   // The light atlas is drawn as it is: a preview's colours are the figure's, not its surface's.
   const look = drawingSurface ? undefined : layer.editLook

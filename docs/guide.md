@@ -130,6 +130,25 @@ player.setLight(null) // 渐变到关闭
 
 半身像默认在画布下沿直接截断。`player.setBustFade(true)` 后改为在下沿最后 12% 的高度里平滑淡出（smoothstep）。淡出作用在画完的整个人物上，光照也包括在内，所以叠在一起的图层会一起淡出。全身像（包里有 `groundY`）不受影响。宿主如果已经在自己的视图里给人物做了淡出，就不要打开，否则会淡两次。Rust 端是 `Renderer::set_bust_fade`，Swift 端是 `RigSceneRenderer.bustFade`。
 
+### 画面上每个像素是哪类部件（`renderParts`，仅网页版）
+
+要让一个效果只作用于头发、衣服或脸，需要知道这一帧里每个像素看到的是什么。`player.renderParts(groups, read)` 把画布上正在显示的那一帧（`tick` 画的，或 `renderPose` 显示的）再画一遍，画的是占比，不是颜色；画好后同步调用 `read`，返回后再把那一帧按当前的光照和淡出设置画回去：
+
+```ts
+const mask = new OffscreenCanvas(canvas.width, canvas.height)
+player.renderParts([['front-hair', 'back-hair'], ['topwear', 'bottomwear']], () => {
+  // 只有在这里面，画布上才是占比图，要当场拷走
+  mask.getContext('2d')!.drawImage(canvas, 0, 0)
+})
+```
+
+- **读法**：预乘，红、绿、蓝是第 1、2、3 组在这个像素上各占多少，透明度是整个人物占多少，和正常画面一样。前后遮挡、遮罩和软边都照旧，所以得到的是这一帧里真正看得见的那部分。最多 3 组，多了抛 `RangeError`。
+- **分组**：每组是若干部件类别（图层的 `role`，见 [`format.md`](format.md) §5.3.1）。不在任何一组里的部件是黑色，照样挡住后面；写进两组的，两组都算。`player.partRoles()` 列出这个包里会画的类别，有些要等表情或手势用到才出现。
+- **手臂和皮肤**：手臂一律算 `handwear`，立体手臂和手势图也是，袖子和手不分开。`handwear`、`legwear` 里皮肤和衣服画在同一张图上，也分不开。
+- **不画进去的**：光照与氛围、思考时的转圈贴纸、首饰的闪光。胸像的下沿淡出照算。
+- **返回 `false`**：还没有画过、正在换装，或者显卡编译不了这个着色器。这时不调用 `read`，画面不变。
+- **开销**：一次调用等于多画两遍，第一次还要编译着色器；不调用就没有任何开销，画面也不变。
+
 ### 录成首尾相接的循环（`setLoop`）
 
 举着的手会自己轻轻晃，挥手会来回摆，头发和衣服里有微风（`hairWind`）。这些动作各走各的节奏，录成循环时首尾对不上。`player.setLoop(秒数)` 让它们各自取离原来最近、又能在这段时间里走完整数圈的节奏，录满这么长就能接回开头；`setLoop(null)`（默认）时一切照旧。
