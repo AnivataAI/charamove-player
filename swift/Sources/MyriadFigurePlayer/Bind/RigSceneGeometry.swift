@@ -48,12 +48,15 @@ public struct RigSceneGeometry: Sendable {
         if let neckID = sources.firstIndex(where: { $0.role == "neck" }), let collarID = sources.indices.first(where: { contacts[$0] != nil }), let contact = contacts[collarID] {
             collar = .init(neckID: neckID,collarID: collarID,mesh: try .init(model: contact,neck: bounds(sources[neckID]),collar: bounds(sources[collarID]),atlas: sources[neckID].atlas))
         }
+        // Where each layer is drawn among them all, by its place in the package.
+        var places = [Int](repeating: 0,count: sources.count)
+        for (place,id) in document.drawnOrder.enumerated() { places[id] = place }
         var grids = [Int:RigLayerMesh]()
         let figure = RigFigureSkeleton.rest(document.anchors) != nil
         func grid(_ entry: RigArtworkPlan.Entry) throws -> RigLayerMesh {
             if let mesh = grids[entry.id] { return mesh }
             let c = contacts[entry.id], own = document.drawing?.ownFace
-            let mesh = try RigLayerMesh(.init(source: entry.source.meshSource,canvasWidth: document.pixelCanvas.width,face: .init(cx: face.cx,x0: face.x0,x1: face.x1,y0: face.y0,y1: face.y1),layerZ: entry.source.z ?? Double(entry.originalID),extraGridX: c?.gridX,extraGridY: c?.gridY,faceShell: document.shellProfile.enabled && document.shellProfile.blend > 0 ? document.shellProfile : nil,figure: figure,hairKeyed: RigTurnKeyforms.turnsAndNodsByKey(document.turnKeyforms,.init(entry.source)),leastCells: own?.cells(entry.source.name).map { .init($0.across,$0.down) } ?? RigGivenChains.cells(entry.source,document.partProfile))).laid(entry.source.name,entry.source.meshSource,in: own)
+            let mesh = try RigLayerMesh(.init(source: entry.source.meshSource,canvasWidth: document.pixelCanvas.width,face: .init(cx: face.cx,x0: face.x0,x1: face.x1,y0: face.y0,y1: face.y1),layerZ: entry.source.z ?? Double(places[entry.originalID]),extraGridX: c?.gridX,extraGridY: c?.gridY,faceShell: document.shellProfile.enabled && document.shellProfile.blend > 0 ? document.shellProfile : nil,figure: figure,hairKeyed: RigTurnKeyforms.turnsAndNodsByKey(document.turnKeyforms,.init(entry.source)),leastCells: own?.cells(entry.source.name).map { .init($0.across,$0.down) } ?? RigGivenChains.cells(entry.source,document.partProfile))).laid(entry.source.name,entry.source.meshSource,in: own)
             grids[entry.id] = mesh; return mesh
         }
         // A layer as it is bound (layerGpuBinding.ts bindingFor): its even cells, or a garment along its drawing with its

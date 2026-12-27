@@ -294,6 +294,28 @@ test('a hanging piece\'s pose is what the GPU has of it, sent whenever it has mo
   }
 })
 
+test('a brow the package orders under the face is drawn over it, as loaded and as changed into', async () => {
+  const page = fakePage({ width: 200, height: 240 })
+  const restore = installStagePage(page, true)
+  const plain = conformancePackage()
+  const under = structuredClone(plain)
+  const face = under.layers.find(layer => layer.role === 'face')!
+  under.layers.unshift({ ...face, name: 'eyebrow-R', role: 'eyebrow', side: 'R' })
+  const drawn = (player: FigurePlayer) => (player as unknown as { stage: { layers: Anime25DGpuLayer[] } }).stage.layers.map(layer => layer.source.name)
+  const wanted = plain.layers.flatMap(layer => layer.role === 'face' ? [layer.name, 'eyebrow-R'] : [layer.name])
+  try {
+    for (const first of [under, plain]) {
+      const player = new FigurePlayer(fakeCanvas({ live: {}, draws: 0 }), first, undefined, () => 0.5)
+      await player.loadAtlas(ATLAS)
+      if (first === plain) await player.replaceLivePackage(under, undefined, ATLAS)
+      assert.deepEqual(drawn(player), wanted)
+      player.dispose()
+    }
+  } finally {
+    restore()
+  }
+})
+
 for (const onPageOnly of [false, true]) {
   const where = onPageOnly ? 'read on the page' : 'read in a worker'
   test(`the live outfit goes on being drawn while the next is made (${where})`, async () => {

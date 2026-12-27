@@ -442,6 +442,10 @@ before it. On a standing figure the player may swap the order of the two legs fr
 package may move layers to another place as the head turns (§5.15.1); the array is their order with the head at rest. A
 layer's `z` (§5.3) does not reorder drawing.
 
+One order is not drawn as written: a head layer of role `eyebrow` before the head's first `face` layer would lie behind
+the skin and never be seen. The player draws such layers just after that `face`, in their own order. A writer still puts
+the brows after the face: earlier players draw the array as it is.
+
 ### 5.3 `layers`
 
 An array of 1 to 128 layers. The maximum is the rig contract's `limits.maxParts` (`MAX_RIG_PARTS`, 128 in
@@ -483,7 +487,7 @@ Meaning of each field:
 - **`z`**: the layer's place in the original drawing's stacking order. It does not reorder drawing (§5.2). The
   player uses it where it compares two layers' stacking, for example whether a head ornament lies over the front hair,
   or whether a garment lies over a leg. It also seeds a per-layer motion phase. When absent, the layer's index in
-  `layers` stands in.
+  `layers`, once in the order they are drawn (§5.2), stands in.
 - **`depth`**: the layer's depth for head-turn parallax. 1 is the plane of the face. Greater than 1 is nearer the
   viewer, less than 1 is further away. The head-turn offsets scale with `depth − 1`. For example, the horizontal offset
   at full `headYaw` is `faceScale · (14 + 40·(depth − 1) + 0.028·neckPivot.y)` pixels for a layer that follows the head

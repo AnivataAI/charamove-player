@@ -35,7 +35,10 @@ public struct RigSceneBindings: Sendable {
         // lean from their soles (standingLegOf, 512c58b37).
         let bodyKeys = RigBodyTurnKeyforms.playbackKeys(document)
         // The package's layers as its limbs' hems and drawing order are read from them (bindLimbColumn, layerGpuAssembly.ts:275).
-        let limbs = document.layers.enumerated().map { RigFigureColumns.Limb(name: $0.element.name,role: $0.element.role,x: $0.element.x,y: $0.element.y,w: $0.element.w,h: $0.element.h,z: $0.element.z,id: $0.offset) }
+        let limbs = document.drawnOrder.map { id in
+            let l = document.layers[id]
+            return RigFigureColumns.Limb(name: l.name,role: l.role,x: l.x,y: l.y,w: l.w,h: l.h,z: l.z,id: id)
+        }
         // (Each in a function of its own: what it holds would otherwise stay on the stack under the surfaces bound after,
         // and a debug build's would not fit them on a background thread's 512 KB.)
         for g in geometry.layers { try Self.bind(g,geometry: geometry,chestWeights: chestWeights,figure: figure,bodyKeys: bodyKeys,limbs: limbs,layers: &layers,hosts: &hosts,surfaceLayers: &surfaceLayers,limbSources: &limbSources) }
