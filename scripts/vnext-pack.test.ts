@@ -59,7 +59,7 @@ function writeScene(dir: string): void {
   })
   const ofHand = (v: number, c: number) => c < 3 ? v * 10 + c : 0
   const parts = [
-    { key: 'skin', kind: 'trunk', cls: 1, ...mesh(3, 6, (v, c) => v * 100 + c) },
+    { key: 'skin', kind: 'trunk', cls: 1, neck: [[204, 480, 620], [230, 470, 630]], ...mesh(3, 6, (v, c) => v * 100 + c) },
     ...[0, 1].flatMap(side => [
       { key: `arm${side}`, kind: `arm${side}`, cls: 1, ...mesh(112, 30, (v, c) => c === 28 ? v : c) },
       { key: `hand${side}`, kind: `arm${side}`, cls: 7, hand: 1, ...mesh(5, 30, ofHand), tex: null },
@@ -124,6 +124,7 @@ test('a scene of the pipeline becomes a package the player reads', (t) => {
   ])
   assert.deepEqual([manifest.arms[0].hand.tone, manifest.arms[1].hand.tone], [[200, 150, 120], [1, 2, 3]])
   assert.deepEqual(manifest.outline.trunk[0], [200, 400, 700, 50])
+  assert.deepEqual(manifest.parts[0]!.neck, [[204, 480, 620], [230, 470, 630]])
   // The picture is kept to what is not clear and a texel round it; the blood only as far as it goes.
   const { x, y, w, h, u, v } = manifest.parts[0]!.picture!
   assert.deepEqual([x, y, w, h], [502, 301, 9, 7])

@@ -106,6 +106,7 @@ The second arm's drawing coordinates are mirrored onto the first's side.
 | `ring` | `arm`, `sleeve`; optional on others | vertices to a ring, at least 3, for a surface built of rings round an arm, at most 1024 of them, one after another from the shoulder down. A ring's vertices all have one y and are evenly spaced round the arm, the first at its +x side, a quarter on the one nearest the viewer (−z), then −x, then the far side. As the arm lifts, a worn ring's far side is painted from its near side; the arm's own skin has its `back` for that |
 | `frontOnly` | optional | only its front is drawn |
 | `split` | optional | drawing x that parts the picture between the arms: each half shows `plain` as its own arm lifts |
+| `neck` | optional, on the `body` | at least two rows `[y, left, right]` in the drawing, every y below the one before: where the neck's own colour is. What the drawing has beside it is outline and hair, so as the body or the head turns its sides are painted from within, down to the last row |
 | `pin` | `charm` | the point it swings from, figure space |
 | `strand` | `strand` | `rows`, `columns`: how its vertices lie, row after row; `line`: its middle as drawn, `[x, y, depth]` a row, at least 4; `from`: what holds it, `trunk`, `head` or `arm` |
 

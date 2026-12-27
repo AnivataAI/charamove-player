@@ -34,6 +34,18 @@ test('a head is found where it lies in the drawing', () => {
   assert.ok(error.places > 20 && error.most < 0.25, JSON.stringify(error))
 })
 
+test('a head with long hair is found where the drawing has it cut short', () => {
+  const long = (x: number, y: number): ReturnType<typeof shape> => {
+    const own = shape(x, y)
+    if (own[3] > 0 || y < 300 || Math.abs(x - 300) > 260) return own
+    const strands = 0.4 + 0.2 * Math.sin(x / 9)
+    return [strands, strands * 0.7, strands * 0.6, 1]
+  }
+  const { place, error } = align({ x: 0.5, y: 0.5, width: 600, height: 1300, texels: picture(0.5, 0.5, 600, 1300, 1, long) }, drawn())
+  assert.ok(Math.abs(place.scale - PLACE.scale) < 2e-3, String(place.scale))
+  assert.ok(error.median < 0.3 && error.unlike < 0.4, JSON.stringify(error))
+})
+
 test('two heads that do not agree are told by how much', () => {
   const { error } = align(HEAD, drawn(2.4))
   assert.ok(error.most > 0.8 && error.most < 3, JSON.stringify(error))

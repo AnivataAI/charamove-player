@@ -48,6 +48,7 @@ interface ScenePart {
   mid?: number
   hand?: number
   palm?: number
+  neck?: [number, number, number][]
   pin?: [number, number, number]
   nr?: number
   nc?: number
@@ -350,6 +351,7 @@ function packFigure(from: string, out: string, webp: number | null): void {
     if (p.ring || role === 'arm') part.ring = RING
     if (p.front) part.frontOnly = true
     if (p.mid !== undefined) part.split = p.mid
+    if (p.neck?.length) part.neck = p.neck
     if (p.pin) part.pin = p.pin
     return part
   })

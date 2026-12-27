@@ -79,6 +79,8 @@ export class FigureMotion {
   readonly surfaces: readonly PosedSurface[]
   /** How far each arm still hangs as drawn, 1…0. */
   readonly near: [number, number] = [1, 1]
+  /** How far the body and the head have turned from how they were drawn, in degrees, the head's own turn told less. */
+  turned = 0
   private readonly moving: Moving[]
   /** What carries the trunk and the head, as in the pose last placed. */
   readonly trunk: TrunkMotion
@@ -259,6 +261,7 @@ export class FigureMotion {
     const { trunk } = this
     trunk.setPose(pose)
     const arms = [this.armIn(pose, 0), this.armIn(pose, 1)] as const
+    this.turned = Math.abs(pose.yaw) + 0.7 * Math.abs(pose.head.yaw)
     this.near[0] = arms[0].pose.near
     this.near[1] = arms[1].pose.near
     const carryArm = trunk.carrierAt(ARM_LEVEL)

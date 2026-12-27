@@ -85,6 +85,11 @@ export interface VnextPart {
   frontOnly?: boolean
   /** Drawing x that parts the picture between the two arms: each half shows `plain` as its own arm lifts. */
   split?: number
+  /**
+   * For the body: where the neck's own colour is, a row at a time downwards: drawing y, left, right. What the drawing
+   * shows beside it there is outline and hair, so as the body or the head turns the neck's sides are painted from within.
+   */
+  neck?: [number, number, number][]
   pin?: [number, number, number]
   strand?: VnextStrand
 }
@@ -313,6 +318,11 @@ export function readVnextManifest(value: unknown): VnextManifest {
     if (p.back !== undefined) picture(p.back, atlas, `${field}.back`)
     if (p.ring !== undefined && !(Number.isInteger(p.ring) && (p.ring as number) >= 3 && count % (p.ring as number) === 0 && count / (p.ring as number) <= MOST_RINGS)) throw new VnextPackageError(`${field}.ring`, 'This figure package has a broken ring')
     if ((role === 'sleeve' || role === 'arm') && p.ring === undefined) throw new VnextPackageError(`${field}.ring`, 'This figure package has an arm or a sleeve not made of rings')
+    if (p.neck !== undefined) {
+      if (role !== 'body') throw new VnextPackageError(`${field}.neck`, 'This figure package has a neck that is not the body’s')
+      rows(p.neck, 3, 2, `${field}.neck`)
+      rising(p.neck as [number, ...number[]][], `${field}.neck`)
+    }
     if (role === 'charm') numbers(p.pin, 3, `${field}.pin`)
     if (strand) {
       if (!['trunk', 'head', 'arm'].includes(strand.from as string) || ![strand.rows, strand.columns].every(n => Number.isInteger(n) && (n as number) > 0) || (strand.rows as number) * (strand.columns as number) !== count) throw new VnextPackageError(`${field}.strand`, 'This figure package has a broken strand')

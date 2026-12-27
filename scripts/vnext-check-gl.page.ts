@@ -3,6 +3,7 @@
 
 import type { Anime25DPlaybackDocument } from '../src/package/types'
 import type { HeadPainter } from '../src/vnext/face'
+import type { VnextPart } from '../src/vnext/format'
 import type { VnextFigure, VnextHand, VnextPosePatch } from '../src/vnext/index'
 import { BROAD, madeFigure, madeHand, madePicture, SLIGHT } from '../src/vnext/figure.test-support'
 import { layersBehind, makeVnextHead, VNEXT_HEAD_FORMAT, VNEXT_HEAD_VERSION } from '../src/vnext/head'
@@ -365,11 +366,64 @@ async function paintedHead(figures: VnextFigure[], hand: VnextHand, document_: A
   return failures
 }
 
+/** The neck's sides are painted from within once the head turns; and no line is drawn where the trunk's skin comes before what it wears. */
+function neckAndCollar(slight: VnextFigure, hand: VnextHand, counts: Record<string, number>): string[] {
+  const failures: string[] = []
+  const { center: [x], offsetX } = slight.manifest.drawing
+  const { chin, collar } = slight.manifest.landmarks
+  const draw = (figure: VnextFigure, pose: VnextPosePatch): Uint8Array => {
+    const canvas = document.createElement('canvas')
+    const player = new VnextPlayer(canvas, figure, hand, { samples: 2 })
+    player.setBreathing(false)
+    player.resize(WIDTH, HEIGHT, 1)
+    player.setView({ x, y: (chin + collar) / 2, scale: 1.2 })
+    player.drawPose(patchPose(standingPose(), pose), 0, { cut: true })
+    const gl = canvas.getContext('webgl2')!
+    const pixels = new Uint8Array(WIDTH * HEIGHT * 4)
+    gl.readPixels(0, 0, WIDTH, HEIGHT, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+    player.dispose()
+    gl.getExtension('WEBGL_lose_context')?.loseContext()
+    return pixels
+  }
+  const tell = (what: string, count: number, right: boolean) => {
+    counts[what] = count
+    if (!right) failures.push(`${what}: ${count} pixels`)
+  }
+  // Without its head, which hides much of the neck, and with one narrow band of colour for it.
+  const bare = slight.surfaces.filter(s => s.part.role !== 'head' && s.part.role !== 'strand')
+  const withNeck = (neck: VnextPart['neck']): VnextFigure => ({ ...slight, surfaces: bare.map(s => s.part.role === 'body' ? { ...s, part: { ...s.part, neck } } : s) })
+  const middle = x - offsetX
+  const [none, narrow] = [withNeck(undefined), withNeck([[chin, middle - 4, middle + 4], [collar + 20, middle - 4, middle + 4]])]
+  const still = differing(draw(none, {}), draw(narrow, {}), 2)
+  tell('the neck painted from within, standing', still, still === 0)
+  const turned = differing(draw(none, { head: { yaw: 25 } }), draw(narrow, { head: { yaw: 25 } }), 8)
+  tell('the neck painted from within, the head turned', turned, turned > 1000)
+
+  // A sheet of skin well before the coat has no line about it; of cloth it has.
+  const inks = (role: 'body' | 'trunk'): number => {
+    const surfaces = bare.filter(s => s.part.role === 'body' || s.part.name === 'coat').map(s => s.part.role === 'body'
+      ? { ...s, part: { ...s.part, role, neck: undefined }, positions: s.positions.map((v, o) => o % 3 === 2 ? 120 : o % 3 === 0 ? x + (v - x) * 0.6 : v) }
+      : s)
+    const pixels = draw({ ...slight, surfaces: [...surfaces, ...slight.surfaces.filter(s => s.part.role === 'arm')] }, {})
+    let count = 0
+    for (let i = 0; i < pixels.length; i += 4) {
+      const y = HEIGHT - Math.floor(i / 4 / WIDTH)
+      if (y > HEIGHT / 2 + (collar - chin) / 2 * 1.2 + 20 && Math.abs(i / 4 % WIDTH - WIDTH / 2) < 130 && pixels[i + 3] === 255 && pixels[i]! < 70 && pixels[i + 2]! < 60) count++
+    }
+    return count
+  }
+  const [skin, cloth] = [inks('body'), inks('trunk')]
+  tell('a line about skin over the coat', skin, skin < 20)
+  tell('a line about cloth over the coat', cloth, cloth > 150)
+  return failures
+}
+
 export async function run(playback: Anime25DPlaybackDocument, playbackAtlas: string): Promise<VnextGlReport> {
   const [slight, broad, clear, hand] = await Promise.all([figureOf(SLIGHT), figureOf(BROAD), figureOf(SLIGHT, true), handOf()])
   const failures = wrongTurns(slight, broad, hand)
   const counts: Record<string, number> = {}
   failures.push(...cardAgrees([slight, broad], hand, counts))
+  failures.push(...neckAndCollar(slight, hand, counts))
   failures.push(...await paintedHead([slight, broad], hand, playback, playbackAtlas, counts))
   let renderer = ''
   const canvas = document.createElement('canvas')

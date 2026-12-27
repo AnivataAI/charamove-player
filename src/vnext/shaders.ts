@@ -11,6 +11,9 @@ export const DEPTH_RANGE = 2048
 /** What a tag calls a surface: its material, with a loose end of a band told apart from a band. */
 export const KIND = { skin: 1, cloth: 2, band: 3, garment: 4, ornament: 5, head: 6, hand: 7, lock: 11, looseBand: 12 } as const
 
+/** What the search for lines is told of a part besides its kind: that it is the trunk's skin, or worn on the trunk over what lies close to it. */
+export const TRAIT = { body: 1, worn: 2 } as const
+
 /** The part a painted head goes by in a tag: one more than a figure's own may be. */
 export const HEAD_PART = 255
 
@@ -130,11 +133,17 @@ uniform bvec3 u_has;     // a plain picture, a back, rings painted anew
 uniform vec4 u_lifted;   // how far each arm is from hanging; the drawing x that parts them, or none below 0; its own arm's
 uniform vec3 u_cut;      // the least alpha; below which alpha it gives way to what it lies on; how strongly light tells
 uniform bool u_frontOnly;
+uniform vec2 u_neck;     // how far the neck's sides are painted from within, and the drawing y it ends at
 uniform ivec2 u_tag;     // part and kind
 layout(location = 0) out vec4 o_color;
 layout(location = 1) out uint o_tag;
 void main() {
   vec2 drawn = v_drawn.xy;
+  if (u_neck.x > 0.0 && drawn.y < u_neck.y) {
+    // v_repaint: from where to where the neck's own colour goes at this height.
+    float within = clamp(drawn.x, v_repaint.x, max(v_repaint.x, v_repaint.y));
+    drawn.x = mix(drawn.x, within, u_neck.x * (1.0 - smoothstep(u_neck.y - 14.0, u_neck.y, drawn.y)));
+  }
   float back = v_drawn.z;
   if (u_frontOnly && back > 0.5) discard;
   vec2 into = drawn - u_picture.place.xy;
@@ -254,7 +263,9 @@ export const headFragment = HEAD + TAG + HEAD_BODY
 /** Marks each sample in front of a neighbour far enough behind it: where a line is to go. */
 export const linesFragment = `${HEAD}${TAG}${/* glsl */`
 uniform usampler2D u_tags;
+uniform uvec4 u_traits[64];  // what each part is, by its number: TRAIT
 layout(location = 0) out vec4 o_line;
+bool is(int part, uint trait) { return (u_traits[part >> 2][part & 3] & trait) != 0u; }
 bool pairOf(int a, int b, int x, int y) { return (a == x && b == y) || (a == y && b == x); }
 /** Whether there is a line between two neighbours, first the upper or left one, and it is on the sample asked for. */
 bool lineBetween(uint first, uint second, bool onFirst) {
@@ -271,6 +282,9 @@ bool lineBetween(uint first, uint second, bool onFirst) {
   int front = onFirst ? ka : kb;
   int behind = onFirst ? kb : ka;
   bool onSomething = (onFirst ? b : a) != 0;
+  // Where the trunk's skin comes before what the trunk wears, as inside a collar, the drawing has its line at the
+  // cloth's edge; the skin's own edge was cut out under it, and is ragged.
+  if (onSomething && is(onFirst ? a : b, ${TRAIT.body}u) && is(onFirst ? b : a, ${TRAIT.worn}u)) return false;
   // What is painted with its own outline needs none drawn.
   if (front == ${KIND.garment} || front == ${KIND.ornament} || front == ${KIND.head} || front >= ${KIND.lock}) return false;
   if (front == ${KIND.band} && onSomething && gap < 45.0) return false;

@@ -99,7 +99,8 @@ export function madeFigure(build: Build = SLIGHT): MadeFigure {
     return mesh
   }
 
-  add({ name: 'skin', role: 'body', material: 'skin', bias: 0 }, front(landmarks.chin - 10, landmarks.waist, half * 0.94, depth * 0.9))
+  const neck = [0, 1, 2, 3].map((i): [number, number, number] => [landmarks.chin + 5 + i * 10, middle - offsetX - half * 0.4, middle - offsetX + half * 0.4])
+  add({ name: 'skin', role: 'body', material: 'skin', bias: 0, neck }, front(landmarks.chin - 10, landmarks.waist, half * 0.94, depth * 0.9))
   add({ name: 'cloth', role: 'trunk', material: 'cloth', bias: 0 }, front(landmarks.waist - 20, height, half, depth))
   for (const side of [0, 1] as const) {
     add({ name: `arm${side}`, role: 'arm', material: 'skin', side, ring: RING, bias: 20 }, round(side, -950, 0, 42))

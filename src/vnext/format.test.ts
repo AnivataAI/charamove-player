@@ -61,6 +61,8 @@ test('a broken package is refused, naming what is wrong', () => {
   assert.equal(refusedFor(m => delete part(m, 'tail').side), `${at('tail')}.side`)
   assert.equal(refusedFor(m => delete part(m, 'sleeve1').ring), `${at('sleeve1')}.ring`)
   assert.equal(refusedFor(m => part(m, 'band').ring = 7), `${at('band')}.ring`)
+  assert.equal(refusedFor(m => part(m, 'coat').neck = part(m, 'skin').neck), `${at('coat')}.neck`)
+  assert.equal(refusedFor(m => part(m, 'skin').neck!.reverse()), `${at('skin')}.neck[1]`)
   assert.equal(refusedFor(m => delete part(m, 'charm').pin), `${at('charm')}.pin`)
   assert.equal(refusedFor(m => part(m, 'lock').strand!.rows++), `${at('lock')}.strand`)
   assert.equal(refusedFor(m => m.parts = m.parts.filter(p => p.name !== 'arm1')), 'parts')

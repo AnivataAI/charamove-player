@@ -121,14 +121,70 @@ function box({ x, y, width, height, texels }: Painted): [number, number, number,
   return out
 }
 
+/** How many drawing pixels go into one where the place is first looked for, and a texel's cost at most there. */
+const ROUGH = 14
+const MOST_ROUGH_COST = 1
+/** The scales first looked at: so many to a doubling, from half what the outlines say to four times that. */
+const TO_A_DOUBLING = 8
+
+/** The picture with `size` texels each way averaged into one, everything measured in those. */
+function shrunk({ x, y, width, height, texels }: Painted, size: number): Painted {
+  const [w, h] = [Math.ceil(width / size), Math.ceil(height / size)]
+  const out = new Float32Array(w * h * 4)
+  for (let i = 0; i < width * height; i++) {
+    const at = (Math.floor(Math.floor(i / width) / size) * w + Math.floor(i % width / size)) * 4
+    for (let c = 0; c < 4; c++) out[at + c]! += texels[i * 4 + c]! / size ** 2
+  }
+  return { x: (x + (size - 1) / 2) / size, y: (y + (size - 1) / 2) / size, width: w, height: h, texels: out }
+}
+
+/**
+ * Whereabouts `head` lies. Their outlines tell little: one of the two may have hair that the other keeps apart from the
+ * head. What the target shows is looked for in the head at every scale and place, both made small; what the head has
+ * besides costs nothing. That alone would take a plain head for a part of a larger one, so align() weighs both.
+ */
+function whereabouts(head: Painted, target: Painted, byOutline: number): Place | undefined {
+  const small = shrunk(target, ROUGH)
+  const shown = Array.from({ length: small.width * small.height }, (_, i) => i).filter(i => small.texels[i * 4 + 3]! > 0.9)
+  const [left, top, right, bottom] = box(small)
+  const a = new Float64Array(4)
+  let least = Infinity
+  let place: Place | undefined
+  for (let k = -TO_A_DOUBLING; k <= 2 * TO_A_DOUBLING; k++) {
+    const wanted = byOutline * 2 ** (k / TO_A_DOUBLING)
+    const size = Math.max(1, Math.round(ROUGH / wanted))
+    const source = shrunk(head, size)
+    const scale = wanted * size / ROUGH
+    // Every shift that keeps most of what the target shows inside the head's picture.
+    const spare = [(right - left) / 4, (bottom - top) / 4] as const
+    for (let y = top + spare[1] - scale * source.y; y >= bottom - spare[1] - scale * (source.y + source.height); y--) {
+      for (let x = left + spare[0] - scale * source.x; x >= right - spare[0] - scale * (source.x + source.width); x--) {
+        let sum = 0
+        for (const at of shown) {
+          sample(source, (small.x + at % small.width - x) / scale, (small.y + Math.floor(at / small.width) - y) / scale, a)
+          let apart = 0
+          for (let c = 0; c < 4; c++) apart += Math.abs(a[c]! - small.texels[at * 4 + c]!)
+          sum += Math.min(MOST_ROUGH_COST, apart)
+          if (sum >= least) break
+        }
+        if (sum < least) {
+          least = sum
+          place = { scale: wanted, x: x * ROUGH, y: y * ROUGH }
+        }
+      }
+    }
+  }
+  return place
+}
+
 /** Where `head` lies in the drawing `target` is a cut of. Throws when one of the two shows nothing. */
 export function align(head: Painted, target: Painted): Alignment {
   const own = box(head)
   const there = box(target)
   if (!own.every(Number.isFinite) || !there.every(Number.isFinite)) throw new Error('there is no head to align')
   const scale = Math.sqrt((there[2] - there[0]) * (there[3] - there[1]) / ((own[2] - own[0]) * (own[3] - own[1])))
-  let place: Place = { scale, x: (there[0] + there[2] - scale * (own[0] + own[2])) / 2, y: (there[1] + there[3] - scale * (own[1] + own[3])) / 2 }
-  const source = softened(head, Math.max(1, 1 / scale))
+  const byOutline = { scale, x: (there[0] + there[2] - scale * (own[0] + own[2])) / 2, y: (there[1] + there[3] - scale * (own[1] + own[3])) / 2 }
+  const byPicture = whereabouts(head, target, scale)
   const a = new Float64Array(4)
 
   // The head's own box in its texels, and a little round it.
@@ -141,7 +197,7 @@ export function align(head: Painted, target: Painted): Alignment {
   ]
 
   /** The mean difference over a part of the target, one texel in `stride` each way, `source` put `dx`, `dy` aside. */
-  const cost = (p: Place, stride: number, [left, top, right, bottom] = whole, dx = 0, dy = 0) => {
+  const cost = (source: Painted, p: Place, stride: number, [left, top, right, bottom] = whole, dx = 0, dy = 0) => {
     let sum = 0
     let count = 0
     for (let row = top!; row < bottom!; row += stride) {
@@ -159,13 +215,15 @@ export function align(head: Painted, target: Painted): Alignment {
 
   const middle = [(own[0] + own[2]) / 2, (own[1] + own[3]) / 2] as const
   const span = own[3] - own[1]
-  for (const [first, last, stride] of [[8, 1, 4], [1, 0.1, 2], [0.1, 0.01, 1]] as const) {
-    let least = cost(place, stride)
+  /** From `start` to where the two are least apart, by steps from `first` down to `last`. */
+  const settled = (source: Painted, start: Place, first: number, last: number, stride: number): { place: Place, least: number } => {
+    let place = start
+    let least = cost(source, place, stride)
     for (let step = first; step >= last;) {
       // A change of scale holds the head's middle where it is, and moves its ends by `step`.
       const grown = 2 * step / span
       const tried = [[step, 0, 0], [-step, 0, 0], [0, step, 0], [0, -step, 0], [0, 0, grown], [0, 0, -grown]].map(([x, y, s]): Place => ({ scale: place.scale + s!, x: place.x + x! - s! * middle[0], y: place.y + y! - s! * middle[1] }))
-      const costs = tried.map(p => cost(p, stride))
+      const costs = tried.map(p => cost(source, p, stride))
       const best = Math.min(...costs)
       if (best < least) {
         least = best
@@ -175,7 +233,15 @@ export function align(head: Painted, target: Painted): Alignment {
         step /= 2
       }
     }
+    return { place, least }
   }
+  const [nearer] = [byOutline, byPicture ?? byOutline].map((start) => {
+    const source = softened(head, Math.max(1, 1 / start.scale))
+    return { source, ...settled(source, start, 8, 1, 4) }
+  }).toSorted((a, b) => a.least - b.least)
+  const { source } = nearer!
+  let { place } = nearer!
+  for (const [first, last, stride] of [[1, 0.1, 2], [0.1, 0.01, 1]] as const) ({ place } = settled(source, place, first, last, stride))
 
   const apart: number[] = []
   let places = 0
@@ -184,10 +250,10 @@ export function align(head: Painted, target: Painted): Alignment {
       const part = [left, top, left + PLACE, top + PLACE]
       if (detail(target, part) < LEAST_DETAIL) continue
       let [x, y] = [0, 0]
-      let least = cost(place, 2, part)
+      let least = cost(source, place, 2, part)
       for (let step = LOOK / 2; step >= 0.05; step /= 2) {
         for (const [dx, dy] of [[step, 0], [-step, 0], [0, step], [0, -step], [step, step], [-step, step], [step, -step], [-step, -step]] as const) {
-          const tried = cost(place, 2, part, x + dx, y + dy)
+          const tried = cost(source, place, 2, part, x + dx, y + dy)
           if (tried < least) [least, x, y] = [tried, x + dx, y + dy]
         }
       }

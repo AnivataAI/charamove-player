@@ -7,8 +7,9 @@ import type { FigureMotion, PosedSurface } from './motion'
 import type { HeadRelief } from './relief'
 import { FigureError } from '../package/errors'
 import { isOfHead } from './format'
+import { clamp, onLine, smoothstep } from './math'
 import { RELIEF_COLUMNS, RELIEF_ROWS } from './relief'
-import { finishFragment, handFragment, HEAD_VERTEX, headFragment, KIND, linesFragment, SURFACE_VERTEX, surfaceFragment, WHOLE_VERTEX } from './shaders'
+import { finishFragment, handFragment, HEAD_VERTEX, headFragment, KIND, linesFragment, SURFACE_VERTEX, surfaceFragment, TRAIT, WHOLE_VERTEX } from './shaders'
 
 /** Where the canvas looks: the drawing's point at its middle (figure x, drawing y), and canvas pixels to a drawing unit. */
 export interface VnextView { x: number, y: number, scale: number }
@@ -60,6 +61,8 @@ export class VnextRenderer {
   private readonly trunk: WebGLTexture
   private readonly table: Float32Array
   private readonly whole: WebGLVertexArrayObject
+  /** What each part is to the search for lines (shaders.ts TRAIT), by its number in a tag. */
+  private readonly traits = new Uint32Array(256)
   private readonly most: number
   private target: Target | null = null
 
@@ -78,7 +81,10 @@ export class VnextRenderer {
       this.handBack = this.texture(sharedHand.back)
       this.table = new Float32Array(motion.trunk.cardRows * 16)
       this.trunk = this.trunkTexture(motion.trunk.cardRows)
-      motion.surfaces.forEach((posed, i) => this.drawn.push(this.load(posed, i)))
+      motion.surfaces.forEach((posed, i) => {
+        this.drawn.push(this.load(posed, i))
+        this.traits[i + 1] = traitsOf(posed.surface.part)
+      })
       if (gl.getError() !== gl.NO_ERROR && !gl.isContextLost()) throw new FigureError('anime25dPlaybackFailed')
     }
     catch (error) {
@@ -172,6 +178,7 @@ export class VnextRenderer {
     attribute(3, 1, posed.restLight)
     if (isHand) attribute(4, 2, Float32Array.from({ length: posed.light.length * 2 }, (_, k) => k % 2 === 0 ? this.sharedHand.positions[k / 2 * 3 + 1]! : 0))
     else if (part.ring && part.role !== 'arm' && !handVertices) attribute(4, 2, repainted(drawn, part.ring))
+    else if (part.neck) attribute(4, 2, neckWithin(drawn, part.neck))
     const indices = gl.createBuffer()
     buffers.push(indices)
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices)
@@ -258,7 +265,7 @@ export class VnextRenderer {
       if (program !== current && program === this.hand) this.useHand()
       else if (program !== current) this.useAtlas(this.blood ? blood : 0)
       current = program
-      this.setPart(program, drawn, motion.near)
+      this.setPart(program, drawn, motion)
       gl.bindVertexArray(drawn.vao)
       if (drawn.light) {
         gl.bindBuffer(gl.ARRAY_BUFFER, drawn.points)
@@ -276,6 +283,7 @@ export class VnextRenderer {
     gl.bindFramebuffer(gl.FRAMEBUFFER, target.lineFrame)
     gl.useProgram(this.lines.program)
     this.bind(0, target.tags, this.lines.at.u_tags!)
+    gl.uniform4uiv(this.lines.at['u_traits[0]']!, this.traits)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
@@ -406,7 +414,7 @@ export class VnextRenderer {
     gl.uniform3f(this.hand.at.u_handTone!, r / 255, g / 255, b / 255)
   }
 
-  private setPart(program: Program, { part, tag, light }: Drawn, near: readonly [number, number]): void {
+  private setPart(program: Program, { part, tag, light }: Drawn, { near, turned }: FigureMotion): void {
     const { gl } = this
     const { at } = program
     gl.uniform2i(at.u_tag!, ...tag)
@@ -432,6 +440,7 @@ export class VnextRenderer {
     const skin = part.material === 'skin'
     gl.uniform3f(at.u_cut!, (skin ? 100 : 120) / 255, skin || part.plain ? 0 : 205 / 255, skin ? 0.15 : 0.42)
     gl.uniform1i(at.u_frontOnly!, Number(!!part.frontOnly))
+    gl.uniform2f(at.u_neck!, part.neck ? smoothstep(3, 16, turned) : 0, part.neck?.at(-1)![0] ?? 0)
   }
 
   private dropTarget(): void {
@@ -460,6 +469,28 @@ export class VnextRenderer {
     }
     if (this.whole) gl.deleteVertexArray(this.whole)
   }
+}
+
+function traitsOf({ role, material }: VnextPart): number {
+  if (role === 'body') return TRAIT.body
+  return role === 'trunk' && (material === 'band' || material === 'garment' || material === 'ornament') ? TRAIT.worn : 0
+}
+
+/** The neck's own colour is taken a little inside of where it was measured: this much of its width. */
+const NECK_MARGIN = 0.05
+
+/** For each vertex of the body, from which drawing x to which the neck's own colour goes at its height. */
+export function neckWithin(drawn: Float32Array, neck: [number, number, number][]): Float32Array {
+  const [heights, lefts, rights] = [0, 1, 2].map(i => neck.map(row => row[i]!)) as [number[], number[], number[]]
+  const out = new Float32Array(drawn.length / 3 * 2)
+  for (let v = 0; v < out.length / 2; v++) {
+    const y = clamp(drawn[v * 3 + 1]!, heights[0]!, heights.at(-1)!)
+    const left = onLine(heights, lefts, y)
+    const right = onLine(heights, rights, y)
+    out[v * 2] = left + (right - left) * NECK_MARGIN
+    out[v * 2 + 1] = right - (right - left) * NECK_MARGIN
+  }
+  return out
 }
 
 /**
