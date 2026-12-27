@@ -73,10 +73,9 @@ fn script() -> String {
     }
     // Turned far with a brow up, crying, speaking: her redraws, her clips, her tears and her painted mouth.
     s += "rest 0\nrest 1\nlids 1 0.3 0.8\npointer 1 0 0 0\nloop 0 3.4\n";
-    for (name, value) in [("headYaw", 0.9), ("browY", 1.0), ("jaw", 0.6), ("mouthWide", 0.4), ("eyeCry", 1.0), ("torsoTurn", -0.5)] {
-        if numbers.iter().any(|n| n.0 == name) {
-            writeln!(s, "set 0 {name} {value}\nset 1 {name} {}", -value).unwrap();
-        }
+    for (name, value) in [("headYaw", 0.9), ("browLift", 1.0), ("jaw", 0.6), ("mouthWide", 0.4), ("eyeCry", 1.0), ("torsoTurn", -0.5)] {
+        assert!(numbers.iter().any(|n| n.0 == name), "no {name}");
+        writeln!(s, "set 0 {name} {value}\nset 1 {name} {}", -value).unwrap();
     }
     for _ in 0..8 {
         s += "step 0 0.0333333\nstep 1 0.0333333\n";
@@ -300,7 +299,7 @@ fn a_host_in_c_is_handed_what_the_core_says() {
         assert_eq!(c, rust, "line {i}, the C host's first");
     }
     assert_eq!(told.lines().count(), asked.lines().count());
-    // All of the interface was used: what a frame can hold, some frame held.
+    // (The tests' figures have no glint, painted mouth, neck fade or crying eye: src/figure.rs tests those by hand.)
     let held = |line: &str| told.lines().filter(|l| l.starts_with(line)).count();
     let seen: Vec<(&str, usize)> = ["frame ", "at ", "mask ", "draw ", "glint ", "patch ", "neck ", "crying ", "missing "].map(|l| (l, held(l))).to_vec();
     eprintln!("{} lines the same: {seen:?}", told.lines().count());

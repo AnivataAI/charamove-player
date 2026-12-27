@@ -3,7 +3,7 @@
 
 use std::ffi::{CString, c_char};
 
-use myriad_figure_player::frame::{ByFace, Channel, Clip, DrawKind, FigureCore, Frame, UNSUPPORTED, UNSUPPORTED_NUMBERS};
+use myriad_figure_player::frame::{AtlasPatch, ByFace, Channel, Clip, Draw, DrawKind, FigureCore, Frame, Glint, MaskDraw, NeckFade, UNSUPPORTED, UNSUPPORTED_NUMBERS};
 use myriad_figure_player::{RigError, Side};
 
 use crate::abi;
@@ -100,9 +100,6 @@ impl Figure {
 
     pub fn layout(&self) -> abi::Layout {
         let layout = self.core.layout();
-        let neck = layout.neck.as_ref().map_or(abi::NeckFade { layer: -1, fade_start: 0.0, fade_end: 0.0, left: 0.0, right: 0.0, atlas: [0.0; 4], columns: [[0.0; 2]; 16] }, |n| {
-            abi::NeckFade { layer: index(n.layer), fade_start: n.fade_start, fade_end: n.fade_end, left: n.left, right: n.right, atlas: n.atlas, columns: n.columns }
-        });
         abi::Layout {
             atlas: layout.atlas.as_ptr(),
             uvs: layout.uvs.as_ptr().cast(),
@@ -118,43 +115,25 @@ impl Figure {
             canvas_width: layout.canvas[0],
             canvas_height: layout.canvas[1],
             bottom_fade: layout.bottom_fade.unwrap_or(0.0),
-            neck,
-            crying: layout.crying.map(|eye| eye.map_or(abi::CryingEye { layer: -1, atlas: [0.0; 4] }, |(layer, atlas)| abi::CryingEye { layer: index(layer), atlas })),
+            neck: neck(layout.neck.as_ref()),
+            crying: layout.crying.map(crying),
         }
     }
 
     pub fn step(&mut self, seconds: f64) -> abi::Frame {
         let frame = self.frame.insert(self.core.step(seconds));
         self.masks.clear();
-        // (A draw of several runs of triangles is as many draws, one after the other.)
-        self.masks.extend(frame.masks.iter().flat_map(|m| {
-            m.triangles.iter().map(|run| abi::MaskDraw {
-                layer: count(m.layer),
-                channel: match m.channel {
-                    Channel::LeftEye => 0,
-                    Channel::RightEye => 1,
-                    Channel::FaceSilhouette => 2,
-                    Channel::FaceCoverage => 3,
-                },
-                first_index: run.start,
-                index_count: run.end - run.start,
-                weight: m.weight,
-            })
-        }));
+        self.masks.extend(frame.masks.iter().flat_map(masks));
         self.draws.clear();
         self.draws.extend(frame.draws.iter().map(draw));
         self.glints.clear();
-        self.glints.extend(frame.glints.iter().map(|g| abi::Glint { layer: count(g.layer), after: count(g.after), corners: g.corners, tint: g.tint, opacity: g.opacity }));
-        let patch = frame.atlas_patch.as_ref().map_or(abi::Patch { pixels: std::ptr::null(), x: 0, y: 0, width: 0, height: 0 }, |p| {
-            let [x, y, width, height] = p.block;
-            abi::Patch { pixels: p.pixels.as_ptr(), x, y, width, height }
-        });
+        self.glints.extend(frame.glints.iter().map(glint));
         abi::Frame {
             positions: frame.positions.as_ptr().cast(),
             masks: self.masks.as_ptr(),
             draws: self.draws.as_ptr(),
             glints: self.glints.as_ptr(),
-            patch,
+            patch: patch(frame.atlas_patch.as_ref()),
             vertex_count: count(frame.positions.len()),
             mask_count: count(self.masks.len()),
             draw_count: count(self.draws.len()),
@@ -172,7 +151,50 @@ fn index(layer: usize) -> i32 {
     i32::try_from(layer).expect("a figure has fewer than 2^31 layers")
 }
 
-fn draw(d: &myriad_figure_player::frame::Draw) -> abi::Draw {
+fn neck(fade: Option<&NeckFade>) -> abi::NeckFade {
+    fade.map_or(abi::NeckFade { layer: -1, fade_start: 0.0, fade_end: 0.0, left: 0.0, right: 0.0, atlas: [0.0; 4], columns: [[0.0; 2]; 16] }, |n| abi::NeckFade {
+        layer: index(n.layer),
+        fade_start: n.fade_start,
+        fade_end: n.fade_end,
+        left: n.left,
+        right: n.right,
+        atlas: n.atlas,
+        columns: n.columns,
+    })
+}
+
+fn crying(eye: Option<(usize, [f32; 4])>) -> abi::CryingEye {
+    eye.map_or(abi::CryingEye { layer: -1, atlas: [0.0; 4] }, |(layer, atlas)| abi::CryingEye { layer: index(layer), atlas })
+}
+
+/// A mask draw of several runs of triangles is as many draws, one after the other.
+fn masks(m: &MaskDraw) -> impl Iterator<Item = abi::MaskDraw> {
+    m.triangles.iter().map(|run| abi::MaskDraw {
+        layer: count(m.layer),
+        channel: match m.channel {
+            Channel::LeftEye => 0,
+            Channel::RightEye => 1,
+            Channel::FaceSilhouette => 2,
+            Channel::FaceCoverage => 3,
+        },
+        first_index: run.start,
+        index_count: run.end - run.start,
+        weight: m.weight,
+    })
+}
+
+fn glint(g: &Glint) -> abi::Glint {
+    abi::Glint { layer: count(g.layer), after: count(g.after), corners: g.corners, tint: g.tint, opacity: g.opacity }
+}
+
+fn patch(patch: Option<&AtlasPatch>) -> abi::Patch {
+    patch.map_or(abi::Patch { pixels: std::ptr::null(), x: 0, y: 0, width: 0, height: 0 }, |p| {
+        let [x, y, width, height] = p.block;
+        abi::Patch { pixels: p.pixels.as_ptr(), x, y, width, height }
+    })
+}
+
+fn draw(d: &Draw) -> abi::Draw {
     let mut flat = abi::Draw {
         layer: count(d.layer),
         kind: match d.kind {
@@ -248,3 +270,44 @@ pub fn parameters() -> &'static Parameters {
 }
 
 const _: () = assert!(UNSUPPORTED.len() <= 32, "Frame::missing has a bit for each");
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What the figures tests/host.rs moves have none of, each value its own, so that no two changed places.
+    #[test]
+    fn what_the_tests_figures_lack_is_laid_out_as_it_is() {
+        let n = neck(Some(&NeckFade { layer: 3, fade_start: 0.1, fade_end: 0.2, left: 0.3, right: 0.4, atlas: [0.5, 0.6, 0.7, 0.8], columns: std::array::from_fn(|i| [i as f32, i as f32 + 0.5]) }));
+        assert_eq!((n.layer, n.fade_start, n.fade_end, n.left, n.right, n.atlas), (3, 0.1, 0.2, 0.3, 0.4, [0.5, 0.6, 0.7, 0.8]));
+        assert_eq!((n.columns[0], n.columns[15]), ([0.0, 0.5], [15.0, 15.5]));
+        let eye = crying(Some((9, [0.1, 0.2, 0.3, 0.4])));
+        assert_eq!((eye.layer, eye.atlas), (9, [0.1, 0.2, 0.3, 0.4]));
+        assert_eq!((neck(None).layer, crying(None).layer, patch(None).pixels.is_null()), (-1, -1, true));
+
+        let pixels = std::sync::Arc::new(vec![7; 3 * 4 * 4]);
+        let p = patch(Some(&AtlasPatch { block: [1, 2, 3, 4], pixels: pixels.clone() }));
+        assert_eq!((p.pixels, p.x, p.y, p.width, p.height), (pixels.as_ptr(), 1, 2, 3, 4));
+
+        let g = glint(&Glint { layer: 5, after: 6, corners: [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0], [7.0, 8.0]], tint: [0.1, 0.2, 0.3], opacity: 0.4 });
+        assert_eq!((g.layer, g.after, g.corners, g.tint, g.opacity), (5, 6, [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0], [7.0, 8.0]], [0.1, 0.2, 0.3], 0.4));
+
+        let runs: Vec<_> = masks(&MaskDraw { layer: 2, triangles: vec![3..9, 12..15], channel: Channel::FaceCoverage, weight: 0.5 }).map(|m| (m.layer, m.channel, m.first_index, m.index_count, m.weight)).collect();
+        assert_eq!(runs, [(2, 3, 3, 6, 0.5), (2, 3, 12, 3, 0.5)]);
+    }
+
+    /// Each kind, clip and place by the face as the header numbers them.
+    #[test]
+    fn a_draw_is_laid_out_as_it_is() {
+        let of = |kind, clip, by_face, neck_fade| draw(&Draw { layer: 1, kind, triangles: 6..18, opacity: 0.5, tint: [0.1, 0.2, 0.3], clip, by_face, neck_fade });
+        let d = of(DrawKind::Behind, Clip::None, Some(ByFace::On { painted: 0.25 }), true);
+        assert_eq!((d.layer, d.first_index, d.index_count, d.opacity, d.tint), (1, 6, 12, 0.5, [0.1, 0.2, 0.3]));
+        assert_eq!((d.kind, d.clip, d.by_face, d.painted, d.neck_fade), (1, 0, 1, 0.25, 1));
+        let d = of(DrawKind::Own, Clip::Eye(Side::Left), Some(ByFace::Past { painted: 0.75 }), false);
+        assert_eq!((d.kind, d.clip, d.by_face, d.painted, d.neck_fade), (0, 1, 2, 0.75, 0));
+        let d = of(DrawKind::Crown, Clip::Crown { start: 0.1, end: 0.2, atlas_y: 0.3, atlas_h: 0.4 }, None, false);
+        assert_eq!((d.kind, d.clip, d.crown_start, d.crown_end, d.crown_atlas_y, d.crown_atlas_height, d.by_face, d.painted), (2, 3, 0.1, 0.2, 0.3, 0.4, 0, 0.0));
+        assert_eq!((of(DrawKind::BrowOverHair, Clip::FaceCoverage, None, false).kind, of(DrawKind::Own, Clip::FaceCoverage, None, false).clip), (3, 4));
+        assert_eq!(of(DrawKind::Own, Clip::Eye(Side::Right), None, false).clip, 2);
+    }
+}

@@ -3,7 +3,7 @@
  * frame, for a host that draws it with its own meshes and shaders. Nothing here is any engine's.
  *
  * What the numbers mean and how a frame is drawn: docs/engine-export.md, section 8, in
- * https://github.com/Myriad-You/myriad-figure-player. In short:
+ * https://github.com/Myriad-You/charamove-player. In short:
  *
  *   CharamoveFigure *figure = NULL;
  *   if (charamove_abi_version() != CHARAMOVE_ABI_VERSION) ...another library than this header's...
@@ -28,6 +28,7 @@
  *   - A layout's pointers hold until charamove_replace succeeds on that figure, or charamove_free.
  *   - A frame's pointers hold until the next charamove_step, a charamove_replace that succeeds or charamove_free of
  *     that figure.
+ *   - Any call on a figure that returns CHARAMOVE_BROKEN ends both.
  *   - What charamove_numbers, charamove_switches, charamove_unsupported and charamove_version give holds as long as
  *     the library is loaded.
  *   - What charamove_last_error gives holds until this library's next failed call on the same thread, or its end.
@@ -79,7 +80,8 @@ enum {
 CHARAMOVE_API uint32_t charamove_abi_version(void);
 /* The player's own version, as "0.5.3". */
 CHARAMOVE_API const char *charamove_version(void);
-/* Why this thread's last failed call failed, in English; empty when none has. A call that succeeds leaves it. */
+/* Why this thread's last failed call failed, in English; empty when none has. A call that succeeds leaves it. A list or
+ * index asked for in vain (0, -1) is a failed call too: read the reason of a status before asking for more. */
 CHARAMOVE_API const char *charamove_last_error(void);
 
 /* ---- What moves a figure: parameters.json (docs/driver.json), in its order ---- */
@@ -200,14 +202,16 @@ typedef struct CharamoveCryingEye {
 
 typedef struct CharamoveLayout {
     /* The atlas: atlas_width * atlas_height * 4 bytes, RGBA premultiplied, in gamma space, top row first. Upload it as
-     * it is, with no sRGB decode, and blend in gamma space. */
+     * it is, with no sRGB decode, and blend in gamma space. Its regions are 8 pixels apart: sample its mipmaps no
+     * coarser than level 1.5, or a region drawn small takes in its neighbours. It is the atlas as read, without the
+     * patches frames bring: a host that makes its texture again puts the last patch into it again. */
     const uint8_t *atlas;
     /* Two for each vertex: its place in the atlas, 0 to 1, y down. */
     const float *uvs;
     /* Three for each triangle. */
     const uint32_t *indices;
     const CharamoveLayer *layers;
-    /* The star a glint draws: star_size * star_size * 4 bytes, as the atlas is. */
+    /* The star a glint draws: star_size * star_size * 4 bytes, as the atlas is. Sampled bilinearly, with no mipmaps. */
     const uint8_t *star;
     uint32_t atlas_width;
     uint32_t atlas_height;
@@ -334,7 +338,7 @@ typedef struct CharamoveFrame {
     const CharamoveDraw *draws;
     const CharamoveGlint *glints;
     /* Her painted mouth, told once each time it is painted anew: a host that steps her more often than it draws puts
-     * every step's into its atlas, not only the last's. */
+     * every step's into its atlas, not only the last's. Always the same block while the package is the same. */
     CharamovePatch patch;
     uint32_t vertex_count;
     uint32_t mask_count;
@@ -350,8 +354,8 @@ typedef struct CharamoveFrame {
     double time;
 } CharamoveFrame;
 
-/* Moves her on by `seconds` (at least a millisecond; at most a quarter second is caught up on, the rest let go) and
- * computes the frame. */
+/* Moves her on by `seconds` (at least a millisecond) and computes the frame. At most a quarter second of them is moved
+ * through; her clock takes the rest too, so what goes by it (her breath) is further on. */
 CHARAMOVE_API CharamoveStatus charamove_step(CharamoveFigure *figure, double seconds, CharamoveFrame *frame);
 
 #ifdef __cplusplus

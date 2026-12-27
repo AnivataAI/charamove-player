@@ -19,6 +19,9 @@ cargo build --locked --release
 on Linux and `charamove_player.dll` with `charamove_player.dll.lib` on Windows. For a system that takes no shared library:
 `cargo rustc --locked --release --lib --crate-type staticlib`.
 
+From C#, declare the functions with `CallingConvention.Cdecl`; every struct is blittable, its sizes explicit and with no
+booleans. It has not been built for WebGL, Android or iOS.
+
 ## Checking it
 
 ```sh
@@ -29,7 +32,8 @@ compiles `tests/host.c`, a host in C that knows only the header, moves two figur
 number at both ends of its range, every switch, a change of package) and writes down all it is handed; the test asks
 `FigureCore` the same in Rust and compares every number bit for bit. The figures are the two drawn for this
 repository's tests; `CHARAMOVE_PACKAGES=<package folder>:<package folder>` takes others. It also gives every misuse the
-header names, and compiles the header as C++. It needs a C compiler: `cc`, on Windows `clang`, or the one `CC` names.
+header names, and compiles the header as C++. What those two figures have none of (a glint, a painted mouth, a neck's fade, a
+crying eye) is tested by hand-made values, and by real packages where there are some at hand. It needs a C compiler: `cc`, on Windows `clang`, or the one `CC` names.
 CI runs it on Linux, macOS and Windows.
 
 ## What it does not carry

@@ -8,7 +8,7 @@ CI make the same bundle from the same package.
 Why our own bundle and not a generic 2D skeleton format: a figure is not bones and slots. Its head turns by turn
 keyforms and a ball-shaped shell, what it wears rides on the part it hangs from, its hair, chest and cloth swing by
 their own physics, and each iris is clipped by its eye white. A bone format keeps none of that. So an engine gets the
-package itself and a thin plugin around the player's core (Godot first, `engines/godot/`; Unity and Unreal later,
+package itself and a thin plugin around the player's core (Godot first, `engines/godot/`; Unity later,
 on the same engine-neutral core), and, for any engine without a plugin, the figure drawn by the player as sequence
 frames.
 
@@ -269,7 +269,7 @@ bundle is called after the package's folder unless `--name` is given.
 
 An engine plugin does not draw with the player's renderer; it asks the Rust crate (`rust/`,
 `myriad_figure_player::FigureCore`) for each frame as numbers and draws them with the engine's own meshes and
-shaders. Nothing in it is any engine's: Godot's plugin wraps it first, Unity's and Unreal's will wrap the same.
+shaders. Nothing in it is any engine's: Godot's plugin wraps it first, Unity's will wrap the same.
 A plugin that is not in Rust calls it through its C interface, `engines/native/` (§8.1).
 
 ```rust

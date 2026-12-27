@@ -5,13 +5,14 @@ description = "Charamove Player's native core (rust/, FigureCore) behind a C int
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
-repository = "https://github.com/Myriad-You/myriad-figure-player"
+repository = "https://github.com/Myriad-You/charamove-player"
 publish = false
 
 [lib]
 name = "charamove_player"
 # A static library, for a system that takes no other: cargo rustc --release --lib --crate-type staticlib
-crate-type = ["cdylib"]
+# (A library for Rust too: without one, `cargo test` would not build the shared library its C host is linked to.)
+crate-type = ["cdylib", "rlib"]
 doc = false
 
 [dependencies]
