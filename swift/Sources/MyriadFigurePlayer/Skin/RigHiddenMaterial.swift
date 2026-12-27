@@ -190,17 +190,26 @@ enum RigHiddenMaterial {
         // Each band's tone with its neighbours', so that no step shows where one reaches further than the next.
         let shadows = (0..<bands).map { band -> [Double] in
             let above = read[max(0,band - 1)], under = read[min(bands - 1,band + 1)]
-            return (0..<3).map { (above[$0] + read[band][$0] * 2 + under[$0]) / 4 }
+            let own = read[band]
+            return (0..<3).map { (channel: Int) -> Double in
+                let sum: Double = above[channel] + own[channel] * 2 + under[channel]
+                return sum / 4
+            }
         }
         let distance = RigPixelMasks.insideDistance(covered,width: width,height: height), feather = max(1,8 / pixelX)
         var out = pixels
         for y in 0..<height {
             // Between the middles of two bands, between their tones.
-            let at = min(Double(bands - 1),max(0,(Double(y) + 0.5) * Double(bands) / Double(height) - 0.5)), above = min(bands - 2,Int(floor(at)))
-            let inner = (0..<3).map { shadows[above][$0] + (shadows[above + 1][$0] - shadows[above][$0]) * (at - Double(above)) }
+            let middle: Double = (Double(y) + 0.5) * Double(bands) / Double(height) - 0.5
+            let at: Double = min(Double(bands - 1),max(0,middle)), above = min(bands - 2,Int(floor(at)))
+            let share: Double = at - Double(above), upper = shadows[above], lower = shadows[above + 1]
+            let inner = (0..<3).map { (channel: Int) -> Double in upper[channel] + (lower[channel] - upper[channel]) * share }
             for p in y * width..<(y + 1) * width where covered[p] != 0 && pixels[p * 4 + 3] != 0 {
                 let weight = min(1,Double(distance[p]) / feather)
-                for channel in 0..<3 { out[p * 4 + channel] = RigPixelMasks.byte(Double(pixels[p * 4 + channel]) * (1 - weight) + inner[channel] * weight) }
+                for channel in 0..<3 {
+                    let drawn: Double = Double(pixels[p * 4 + channel]) * (1 - weight)
+                    out[p * 4 + channel] = RigPixelMasks.byte(drawn + inner[channel] * weight)
+                }
             }
         }
         return .init(width: width,height: height,pixels: out)
@@ -224,7 +233,7 @@ enum RigHiddenMaterial {
             }
             if here.0 == 0 { continue }
             // The share of these pixels that lies in the shadow's part of the order.
-            let part = min(below + here.0,count * 0.15) - max(below,count * 0.05)
+            let part: Double = min(below + here.0,count * 0.15) - max(below,count * 0.05)
             below += here.0
             if part <= 0 { continue }
             sums[0] += here.1 / here.0 * part; sums[1] += here.2 / here.0 * part; sums[2] += here.3 / here.0 * part
