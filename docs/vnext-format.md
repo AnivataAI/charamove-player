@@ -44,7 +44,7 @@ A surface has at most 65 536 vertices.
   the viewer. Something at depth z shows larger by `distance / (distance − z)` about `center`; its figure x is its
   drawing x plus `offsetX`.
 - **Shared arm**: one arm for every figure, the wrist at the origin, the elbow at (5, −429, 0) and the shoulder 500
-  further up; the hand reaches to about 220. z is away from the viewer. `arms[i].scale` and `shoulder` set it on the
+  further up; the fingertips reach to about 310. z is away from the viewer. `arms[i].scale` and `shoulder` set it on the
   figure. The arm on the picture's right is the same, mirrored.
 
 ## 3. `figure.json`
