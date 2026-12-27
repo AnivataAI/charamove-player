@@ -20,3 +20,8 @@ test('a brow ordered under the face is drawn just over it, and nothing else move
 test('brows over the face already, or without a face, stay where they are', () => {
   for (const playback of [playbackOf(neck, face, nose, left, right, hair), playbackOf(neck, left, right, hair)]) assert.equal(browsOverFace(playback), playback)
 })
+
+test('what a layer is goes by its name and role as the player reads them', () => {
+  const unnamed = layer('eyebrow-R', 'unknown', 'body')
+  assert.deepEqual(browsOverFace(playbackOf(unnamed, face, hair)).layers, [face, unnamed, hair])
+})

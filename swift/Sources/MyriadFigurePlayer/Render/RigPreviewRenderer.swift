@@ -18,7 +18,7 @@ import Metal
 
     public init(asset: RigPreviewAsset, device: MTLDevice) throws {
         self.device = device; document = asset.document
-        order = RigBrowOrder.drawn(document.layers.map { ($0.role, $0.group) })
+        order = RigBrowOrder.drawn(document.layers.map { RigLayerSemantics.resolved(name: $0.name, role: $0.role, group: $0.group) })
         guard let queue = device.makeCommandQueue() else { throw FigureError.invalid(String(localized: "rigAsset.error.metalQueue", defaultValue: "Metal 命令队列不可用")) }
         self.queue = queue
         let library = try device.makeLibrary(source: Self.shader, options: nil)

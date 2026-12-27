@@ -267,7 +267,8 @@ export const VARIANTS: Record<string, (p: Json) => void> = {
   // An import may order a brow under the face, one or both: drawn over it all the same (§5.2).
   'brow-under-face': p => underFace(p, 'eyebrow-R'),
   'brows-under-face': p => underFace(p, 'eyebrow-L', 'eyebrow-R'),
-  'brow-under-face-no-z': (p) => { underFace(p, 'eyebrow-R'); for (const layer of p.layers) delete layer.z },
+  // Her back hair between them: without a z, it is seeded by its place as drawn.
+  'brow-under-hair-no-z': (p) => { p.layers.unshift(at(p, 'eyebrow-R')); p.layers.splice(p.layers.lastIndexOf(p.layers[0]), 1); for (const layer of p.layers) delete layer.z },
   'legs-of-no-side': (p) => { for (const name of ['legwear-L', 'legwear-R', 'footwear-L', 'footwear-R']) at(p, name).side = null },
   // Places no import measures.
   'neck-above-her': (p) => { p.anchors.neckTop = -60; p.anchors.neckBottom = -20 },

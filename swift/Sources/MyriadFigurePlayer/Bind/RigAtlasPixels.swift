@@ -82,7 +82,7 @@ public struct RigPreparedArtwork: Sendable {
     public func wornTopImage() -> RigContactRaster? { wornTop.flatMap { RigPieces.surfacePixels($0,read: torsoImage) } }
     public init(document: RigPlaybackDocument, atlas: RigAtlasPixels) throws {
         // Told by their places in the package, in the order they are drawn.
-        let layers = RigBrowOrder.drawn(document.layers.map { ($0.role,$0.group) }).map { RigAccessoryArtwork.Layer(id: $0,source: document.layers[$0]) }
+        let layers = document.drawnOrder.map { RigAccessoryArtwork.Layer(id: $0,source: document.layers[$0]) }
         var images = [Int:RigContactRaster]()
         for layer in layers { images[layer.id] = try atlas.crop(layer.source.atlas) }
         plan = try .init(layers: layers,images: images,neckTop: document.anchors.neckTop,faceCenterX: document.anchors.face.cx,turnKeyforms: document.turnKeyforms,parts: document.partProfile,canvas: document.pixelCanvas,

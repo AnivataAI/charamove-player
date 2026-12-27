@@ -134,6 +134,8 @@ public struct RigPlaybackDocument: Sendable {
         public let mouthProfile: RigMouthProfile, chestProfile: RigChestProfile, shellProfile: RigShellProfile
     }
     public let originalData: Data
+    /// The places in `layers` in the order they are drawn: no brow under her face (RigBrowOrder).
+    let drawnOrder: [Int]
     /// The version the package is written in; what an edit writes back into originalData is written in it.
     public let version: RigPackageFormat.Version
     /// The works the package credits (version 8's `credits`; version 7's `engine`, `engineUrl`, `license` and
@@ -203,6 +205,7 @@ public struct RigPlaybackDocument: Sendable {
         let nine = preview.version.rawValue >= RigPackageFormat.Version.v9.rawValue
         pieces = nine ? RigPieces.table(json.object["pieces"]) : nil
         layers = RigPieces.play(raw.layers.map { var layer = $0; layer.resolve(); layer.piece = nine ? layer.pieceAsCame?.value : nil; return layer },table: pieces)
+        drawnOrder = RigBrowOrder.drawn(layers.map { ($0.role,$0.group) })
     }
     public var features: [RigFeatureLayer] { layers.map(\.feature) }
     public var physicalConfiguration: RigPhysicalMotion.Configuration {
