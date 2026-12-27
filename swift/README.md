@@ -78,8 +78,8 @@ Charamove Player 的 Swift/Metal 实现，包名和模块名是 `MyriadFigurePla
 清单在仓库根的 `Package.swift`：
 
 ```swift
-.package(url: "https://github.com/Myriad-You/myriad-figure-player.git", revision: "<提交>")
-// target 里：.product(name: "MyriadFigurePlayer", package: "myriad-figure-player")
+.package(url: "https://github.com/Myriad-You/charamove-player.git", revision: "<提交>")
+// target 里：.product(name: "MyriadFigurePlayer", package: "charamove-player")
 ```
 
 ```swift
