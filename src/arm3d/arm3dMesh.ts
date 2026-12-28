@@ -32,7 +32,7 @@ const ROUND_Z = new Float64Array(ARM3D_AROUND + 1)
 const SHORT_SLEEVE_FLARE = 0.6
 
 /** The sleeve's radius at v (shoulder 0, elbow 0.5, cuff 1), between the measured places; gathered at the cuff. */
-function sleeveRadius(d: Arm3DShape, v: number): number {
+export function sleeveRadius(d: Arm3DShape, v: number): number {
   const R = d.radius
   const x = Math.max(0, Math.min(1, v)) * (R.length - 1)
   const i = Math.min(R.length - 2, Math.floor(x))

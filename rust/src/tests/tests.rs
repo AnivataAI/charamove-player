@@ -2814,7 +2814,7 @@ fn her_brows_show_through_her_hair_as_the_typescript_player_has_them() {
     let mut stage = Stage::new(&playback, &mesh, None);
     for frame in oracle["browOverHair"].as_array().unwrap() {
         let f: Vec<f64> = frame.as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
-        let d = crate::tests_support::driver_from_ts(&json!({"browLift": f[1], "browTilt": f[2], "browTiltL": f[3], "browTiltR": f[4]}));
+        let d = crate::tests_support::driver_from_ts(&json!({"browLift": f[1], "browTilt": f[2], "browTiltL": f[3], "browTiltR": f[4], "browLiftL": f[7], "browLiftR": f[8]}));
         let target = crate::stage::brow_over_hair(&d);
         assert!((target - f[5]).abs() < 1e-6, "{frame}: {target}");
         let shown = stage.brows_over_hair(f[5], f[0]);
@@ -3827,6 +3827,25 @@ fn her_side_hair_hangs_back_from_a_tilt_all_across_and_goes_with_her_bangs_over_
     assert!(most(&bang) > 0.1 && most(&bang) < 2.0 && most(&side) < 2.0, "{} {}", most(&bang), most(&side));
 }
 
+/// `isCutOffLock`: a lock that starts below the middle of her face, 130, is not held at the hairline.
+#[test]
+fn front_hair_cut_off_the_hair_it_lies_on_is_held_by_no_hairline() {
+    let lock = |name: &str, y: f32| {
+        let mut lock = layer(name, "front-hair", None, None, [60.0, y, 180.0, 120.0]);
+        (lock["group"], lock["phys"]) = (json!("head"), json!("hair"));
+        lock["strands"] = json!([{"x": 100, "rootY": y + 1.0, "tipY": y + 119.0}, {"x": 200, "rootY": y + 1.0, "tipY": y + 119.0}]);
+        lock
+    };
+    let mut profile = shell();
+    (profile["hair"]["hairlinePin"]["enabled"], profile["hair"]["hairlinePin"]["mode"]) = (json!(true), json!("strand-roots"));
+    let layers = vec![lock("front-hair-1", 120.0), lock("front-hair-2", 140.0), layer("face", "face", None, None, [90.0, 60.0, 120.0, 140.0])];
+    let playback = Playback::read(&manifest_with(layers, json!({"shellProfile": profile}))).unwrap();
+    let mesh = Mesh::build(&playback).unwrap();
+    let hair = crate::hair::Hair::new(&playback, &mesh);
+    let held = |i: usize| hair.held(&mesh.ranges[i].clone().unwrap()).unwrap().0.is_some();
+    assert_eq!([held(0), held(1)], [true, false]);
+}
+
 #[test]
 fn a_lock_is_set_where_it_hangs_by_its_first_step_with_time_in_it() {
     let mut hair = layer("back-hair", "back-hair", None, None, [60.0, 20.0, 180.0, 360.0]);
@@ -4760,12 +4779,12 @@ fn the_atlas_on_the_gpu_is_the_packages_own_size_and_her_painted_mouth_its_own_p
     assert_eq!(playback.atlas_read_height, Some(254));
     assert!(rig.atlas.height > 254, "the block is laid below the atlas: {}", rig.atlas.height);
     // Nothing but her painted mouth is read below the package's rows; her skirt reaches down to them.
-    assert_eq!(crate::render::past_rows(playback, rig.atlas.height, 254), Vec::<usize>::new());
+    assert_eq!(crate::package::past_rows(playback, rig.atlas.height, 254), Vec::<usize>::new());
     let skirt_at = playback.layers.iter().position(|l| l.name == "skirt").unwrap();
-    assert_eq!(crate::render::past_rows(playback, rig.atlas.height, 238), vec![skirt_at]);
+    assert_eq!(crate::package::past_rows(playback, rig.atlas.height, 238), vec![skirt_at]);
     // Only the package's rows go on the GPU, unless a layer reaches below them: then all of them.
-    assert_eq!(crate::render::upload_rows(playback, rig.atlas.height, 254), 254);
-    assert_eq!(crate::render::upload_rows(playback, rig.atlas.height, 238), rig.atlas.height);
+    assert_eq!(crate::package::upload_rows(playback, rig.atlas.height, 254), 254);
+    assert_eq!(crate::package::upload_rows(playback, rig.atlas.height, 238), rig.atlas.height);
     assert_eq!(playback.atlas_rows, Some((rig.atlas.height as usize, 254)), "as her mesh has them");
 
     let mut renderer = Renderer::new(&device, &queue, ATLAS_FORMAT, &rig, &Mesh::build(playback).unwrap()).unwrap();

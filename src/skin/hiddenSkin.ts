@@ -13,6 +13,8 @@ export interface SkinCover {
 
 /** Covered: what is drawn over the skin hides it all but completely. */
 const COVERED = 230
+/** Skin no more opaque than this is the soft edge of its drawing, not skin that shows. */
+const SHOWING = 192
 /** The skin read for the colour lies within this share of the face's width of what is hidden. */
 const NEAR = 0.2
 /** The darkest tenth of what shows is shadow, not skin. */
@@ -132,7 +134,7 @@ export function clearHiddenTemples(
   for (let x = 0; x < width; x++) {
     for (let y = 0; y < height; y++) {
       const p = y * width + x
-      if (!covered[p] && pixels[p * 4 + 3] > 192) {
+      if (!covered[p] && pixels[p * 4 + 3] > SHOWING) {
         seen[x] = y
         break
       }
@@ -156,9 +158,10 @@ export function clearHiddenTemples(
     }
   }
   if (templeCount === 0) return null
-  // It fades in from the skin that stays, and goes all at once out to the drawing's edge.
+  // It fades in from the skin that stays, and goes all at once out to the drawing's edge: its soft edge too, which a
+  // lock not quite opaque leaves uncovered, is no skin to fade in from.
   const cleared = new Uint8Array(width * height)
-  for (let p = 0; p < width * height; p++) cleared[p] = temple[p] || pixels[p * 4 + 3] === 0 ? 1 : 0
+  for (let p = 0; p < width * height; p++) cleared[p] = temple[p] || pixels[p * 4 + 3] === 0 || (!covered[p] && pixels[p * 4 + 3] <= SHOWING) ? 1 : 0
   const distance = maskInsideDistance(cleared, width, height)
   const feather = Math.max(1, FEATHER / pixelX)
   const out = new Uint8ClampedArray(pixels)

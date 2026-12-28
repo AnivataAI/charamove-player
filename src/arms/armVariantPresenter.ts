@@ -9,6 +9,7 @@ import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
 import type { Steps } from '../bind/steps'
 import type { Anime25DDriver } from '../motion/driver'
 import type { Anime25DArmLift } from '../package/types'
+import type { PartShare } from '../render/partShares'
 import type { Anime25DRenderableLayer } from '../render/renderer'
 import type { AtlasSource } from '../render/webglRuntime'
 import type { Anime25DSecondaryDeformationFrame } from '../stage/secondaryDeformation'
@@ -334,7 +335,7 @@ export class Anime25DArmVariants {
     return { L: of('L'), R: of('R') }
   }
 
-  /** Raises on each side the gesture whose driver is strongest past RAISED_AT, or puts it down. */
+  /** Raises on each side the gesture whose driver is strongest past RAISED_AT, or puts it down; a modelled arm waves as the driver says. */
   follow(driver: Readonly<Anime25DDriver>): void {
     for (const side of ['L', 'R'] as const) {
       let best: string | null = null
@@ -348,6 +349,7 @@ export class Anime25DArmVariants {
         }
       }
       this.request(side, best)
+      this.modelled[side]?.waveAt(driver[`handWaveRate${side}`], driver[`handWaveReach${side}`])
     }
   }
 
@@ -517,9 +519,10 @@ export class Anime25DArmVariants {
    * The modelled arms over the drawn frame (the figure's buffer bound, `width` × `height`), then
    * `redraw` of what the portrait draws in front of each upper arm, within the stencil marked for it
    * (`cut`: only where it is that opaque). With `surface`, each arm is laid on the figure's surface for the light
-   * too, flat, and what the portrait draws in front of it there by `surface.redraw`.
+   * too, flat, and what the portrait draws in front of it there by `surface.redraw`. With `share`, each arm is laid
+   * on the figure as that in place of its colours (partShares.ts).
    */
-  drawModelled(arms: readonly DrawnArms[], width: number, height: number, redraw: (layers: readonly Anime25DRenderableLayer[], cut?: number) => void, surface?: Arm3DSurface & { redraw: (layers: readonly Anime25DRenderableLayer[]) => void } | null): void {
+  drawModelled(arms: readonly DrawnArms[], width: number, height: number, redraw: (layers: readonly Anime25DRenderableLayer[], cut?: number) => void, surface?: Arm3DSurface & { redraw: (layers: readonly Anime25DRenderableLayer[]) => void } | null, share?: PartShare): void {
     const view = this.view
     if (!view) return
     // `layers` within what `mark` marks: on the figure, and on its surface.
@@ -542,9 +545,9 @@ export class Anime25DArmVariants {
       view.drawOnto(null)
     }
     for (const { leaving, now, carried, front: over, cloths } of arms) {
-      if (leaving) view.draw(leaving.bound, leaving.frame, width, height, surface)
+      if (leaving) view.draw(leaving.bound, leaving.frame, width, height, surface, share)
       if (!now) continue
-      view.draw(now.bound, now.frame, width, height, surface)
+      view.draw(now.bound, now.frame, width, height, surface, share)
       // What it wears, laid on it: on the upper arm, but for where the forearm is folded up in front of that.
       if (carried.upper.length && arm3DRuntime()!.arm3DFolded(now.frame.pose)) within(() => view.markUpperArm(now.bound, now.frame, () => redraw(carried.upper, CLOTH_DRAWN)), carried.upper)
       else if (carried.upper.length) onto(carried.upper)

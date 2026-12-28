@@ -33,6 +33,7 @@ import { bindHairHang, lowerLidY } from '../hair/hairHang'
 import { bindHairRootMotion } from '../hair/hairRootMotion'
 import { bindHairSurface, hairSwingCells } from '../hair/hairSurface'
 import { bindHairTails } from '../hair/hairTails'
+import { bindHairTogether, isCutOffLock } from '../hair/hairTogether'
 import { bindOwnIris, bindOwnMouthStretch, bindOwnPart, bindOwnShutting } from '../head/ownTurn'
 import { bindPoseCorrections } from '../head/poseCorrections'
 import {
@@ -204,7 +205,7 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
   const shellMode = anime25DShellModeForLayer(source)
   const torsoShellMode = anime25DTorsoShellModeForLayer(source)
   const hairlinePinWeights =
-    shellMode === 'front-hair' && source.role === 'front-hair'
+    shellMode === 'front-hair' && source.role === 'front-hair' && !isCutOffLock(source, playback.anchors.face)
       ? sampleAnime25DHairlinePinWeights(rest, source, rows, shellProfile)
       : null
   // A skirt cut in pieces (its lining behind the legs) swings as the one skirt.
@@ -558,6 +559,7 @@ export function bindLayerAttachments(
   shareHatAnchor(layers, playback, readBindingPixels)
   // By what each ornament is held by in the end: a hat's pieces all by one's.
   alignHairHangs(layers, playback.anchors)
+  bindHairTogether(layers, playback.anchors.face)
   for (const child of layers) {
     const sources = new Set([
       child.attachment?.hostSource,

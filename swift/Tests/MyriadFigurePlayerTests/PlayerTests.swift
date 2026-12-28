@@ -273,6 +273,18 @@ func png(width: Int, height: Int) throws -> Data {
     #expect(bindings.layers[armIndex].local.secondary.poseCorrections == nil)
 }
 
+/// deformationDependencies.test.ts: each brow's own height moves the eyes' layers.
+@Test func eachBrowsOwnHeightMovesTheEyesLayers() throws {
+    let morph = RigMouthMorph(centerX: 10,centerY: 20,width: 30,height: 12,openMix: 0,wide: 0,round: 0,narrow: 0,openCenterY: 20,openHeight: 12)
+    for key in [RigDriver.Key.brow, .browLiftL, .browLiftR] {
+        var changes = RigDeformationCache.Changes(), driver = RigDriver()
+        _ = try changes.capture(driver: driver,morph: morph,jawDrop: 0,jawOpen: 0,stylized: nil)
+        driver[key] = 0.8
+        let moved = try changes.capture(driver: driver,morph: morph,jawDrop: 0,jawOpen: 0,stylized: nil)
+        #expect(moved & RigDeformationCache.eye != 0, "\(key)")
+    }
+}
+
 /// deformationDependencies.test.ts: a head turned or nodded is a change, of its turn alone; a keyed iris depends on it.
 @Test func aHeadTurnedOrNoddedIsAChangeOfItsTurnAlone() throws {
     let morph = RigMouthMorph(centerX: 10,centerY: 20,width: 30,height: 12,openMix: 0,wide: 0,round: 0,narrow: 0,openCenterY: 20,openHeight: 12)

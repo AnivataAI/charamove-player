@@ -46,6 +46,7 @@ import Testing
             if case .record(let pose)? = player.getPose()?.value, case .u16(let ours)? = pose[RigRawJSON.Key("order")], ours.map(Int.init) == order {} else {
                 see(.infinity, "frame \(index): drawn in another order")
             }
+            #expect(player.scene.bindings.geometry.layers.map(\.entry.source.name) == theirs.map { $0["name"] as? String ?? "" }, "\(name): its layers in another order")
             var ours = Dictionary(grouping: verticesDrawn(frame, scene: player.scene), by: { $0["name"] as! String })
             for layer in theirs {
                 let named = try #require(layer["name"] as? String), opacity = oracleNumber(layer["opacity"])

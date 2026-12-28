@@ -290,6 +290,8 @@ public struct RigSceneMotion: Sendable {
         // Her gesture arms: raised on each side as her driver asks, her drawn arm fading under the one that comes up.
         // (Her modelled arm first: a gesture arm comes up in the frame that is gone.)
         modelled.request(gestures.follow(visible.driver,modelled: modelled.gestures))
+        let driver = visible.driver
+        modelled.waveAt([(driver.handWaveRateL,driver.handWaveReachL),(driver.handWaveRateR,driver.handWaveReachR)])
         modelled.makeWay(gestures.calls)
         modelled.applyOpacity(time: visible.time,loop: input.loopSeconds,&opacities)
         gestures.applyOpacity(time: visible.time,&opacities,free: modelled.leaves)
@@ -299,6 +301,7 @@ public struct RigSceneMotion: Sendable {
         let worked = visibleIDs.union(modelled.followed).union(geometry.cutsOthers)
         let required = worked.union(bindings.surfaces.requiredHosts(visible: worked))
         if collar != nil { try presentCollar(driver: input.driver) }
+        if secondary.expression.phys { bindings.writeFrontHairGoing() }
         var dirty = Set<Int>(), evaluated = Set<Int>()
         for i in bindings.layers.indices { try presentLayer(i,sample: sample,change: change,required: required,driver: input.driver,time: input.time,loop: input.loopSeconds,dirty: &dirty,evaluated: &evaluated) }
         var frame = try settle(input,sample: sample,change: change,opacities: opacities,visible: visibleIDs,worked: worked,dirty: dirty,evaluated: evaluated,lifts: gestures.lifts(time: visible.time))

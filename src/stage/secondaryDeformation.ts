@@ -10,6 +10,7 @@ import type {
 } from '../body/torsoDeformation'
 import type { PartSwayBinding } from '../clothes/partSway'
 import type { HairHang } from '../hair/hairHang'
+import type { HairTogether } from '../hair/hairTogether'
 import type { HeadTurn, HeadTurnFeature } from '../head/headTurn'
 import type { BoundPoseCorrection } from '../head/poseCorrections'
 import type {
@@ -36,8 +37,9 @@ import {
   FRONT_COLLAR_HEAD_FOLLOW,
   FRONT_COLLAR_INNER_REGION,
 } from '../clothes/collarRuntime'
-import { hairChainOffset, hairChainTurn } from '../hair/hairChain'
+import { hairChainOffset, hairChainTurn, LOCK_HALF_WIDTH_SHARE } from '../hair/hairChain'
 import { hairHangOffset, headRollShare } from '../hair/hairHang'
+import { keepTogether } from '../hair/hairTogether'
 import { followHeadBelow } from '../head/neckFollow'
 import { applyPoseCorrections } from '../head/poseCorrections'
 import { deformAnime25DShellPoint, shellTurnBlend } from '../head/shellDeformation'
@@ -185,6 +187,8 @@ export interface Anime25DSecondaryDeformationBinding {
   springs: Anime25DLayerSpringBinding[] | null
   /** How the hair hangs back from a tilt of the head, this frame (hairHang.ts); absent for hair that goes round with it. */
   hairHang?: HairHang | null
+  /** Front hair in several locks: how far this one may swing apart from the rest (hairTogether.ts). */
+  hairTogether?: HairTogether | null
   shellMode: Anime25DShellMode | null
   hairlinePinWeights: Float32Array | null
   torsoShellMode: Anime25DTorsoShellMode | null
@@ -581,8 +585,7 @@ function armShares(arm: Readonly<ArmRig>, mesh: ArmRigMesh | null, vertex: numbe
 }
 
 const chainPoint = { x: 0, y: 0 }
-/** Half a lock's width, as a share of its length, for turning its width with its bend. */
-const LOCK_HALF_WIDTH_SHARE = 0.15
+const togetherPoint = { x: 0, y: 0 }
 
 export function deformAnime25DHairPoint(
   point: Anime25DMutableSecondaryPoint,
@@ -646,10 +649,20 @@ export function deformAnime25DHairPoint(
     }
   }
   const scale = amplitude * motionScale
+  let swing = scale
+  if (binding.hairTogether) {
+    // By what the hairline's hold leaves of the swing, so that a held lock and a free one beside it stay together too.
+    togetherPoint.x = offsetX * motionScale
+    togetherPoint.y = offsetY * motionScale
+    keepTogether(binding.hairTogether, vertex, togetherPoint)
+    offsetX = togetherPoint.x
+    offsetY = togetherPoint.y
+    swing = amplitude
+  }
   // Inputs are sampled after the body transform. Bring the lag vector back
   // into this CPU mesh's coordinates; the shader rotates it exactly once.
-  point.x += (offsetX * frame.bodyRotationCosine + offsetY * frame.bodyRotationSine) * scale
-  point.y += (-offsetX * frame.bodyRotationSine + offsetY * frame.bodyRotationCosine) * scale
+  point.x += (offsetX * frame.bodyRotationCosine + offsetY * frame.bodyRotationSine) * swing
+  point.y += (-offsetX * frame.bodyRotationSine + offsetY * frame.bodyRotationCosine) * swing
   if (binding.hairHang && restY !== undefined) {
     // As this point is by now: before the shader's lean on a bust, turned with the chest on a standing figure.
     hairHangOffset(binding.hairHang, restY, chainPoint)

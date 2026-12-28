@@ -110,7 +110,7 @@ pub struct Renderer {
     bust: bool,
     fade_asked: bool,
     /// The atlas and its mip levels, the package's rows alone as the reference player has them, unless a layer reads
-    /// below them (`upload_rows`). The rows
+    /// below them (`package::upload_rows`). The rows
     /// added below it at load hold what is drawn with pictures of its own (the pieces cut out of their layers, her
     /// painted mouth); her mesh's places in it, and the rectangles read with them, are in shares of the rows on the
     /// GPU (`Playback::uv_rect`).
@@ -215,7 +215,7 @@ impl Renderer {
         let rows = match playback.atlas_rows {
             Some((height, rows)) if height == atlas.height as usize => rows as u32,
             Some(_) => return Err(RigError("rig atlas not the one its mesh was laid on")),
-            None => upload_rows(playback, atlas.height, read),
+            None => crate::package::upload_rows(playback, atlas.height, read),
         };
         if atlas.width.max(rows) > device.limits().max_texture_dimension_2d {
             return Err(RigError("rig atlas larger than this GPU takes"));
@@ -1863,28 +1863,4 @@ impl MouthPicture {
         queue.submit([encoder.finish()]);
         self.revision = Some(mouth.revision);
     }
-}
-
-/// How many of the atlas's `height` rows `Renderer::new` puts on the GPU, `read` of them the package's: the package's
-/// alone, as the reference player's atlas has nothing below them, its levels made from that size (`generateMipmap` reads
-/// each level at the middle of each texel of the one above) and her mesh's places in it the package's to the bit
-/// (`Playback::uv_rect`); all of them should a layer read from the atlas reach below the package's rows (`past_rows`;
-/// none of the packages does), which the package's alone would not hold: read where it is, rather than at the last row.
-pub(crate) fn upload_rows(playback: &crate::package::Playback, height: u32, read: u32) -> u32 {
-    if past_rows(playback, height, read).is_empty() { read } else { height }
-}
-
-/// The layers read from the atlas (neither a piece cut out of its layer nor her painted mouth, drawn from pictures of
-/// their own) whose place in it reaches below the package's `rows` of the atlas's `height` (by more than a hundredth of
-/// a row, past the roundings of the atlas's place rescaled in `f32` as rows are laid below it).
-pub(crate) fn past_rows(playback: &crate::package::Playback, height: u32, rows: u32) -> Vec<usize> {
-    let mouth = playback.continuous_mouth.as_ref().map(|m| m.layer);
-    playback
-        .layers
-        .iter()
-        .enumerate()
-        .filter(|&(i, l)| l.cut.is_none() && Some(i) != mouth)
-        .filter(|(_, l)| (l.atlas.y as f64 + l.atlas.h as f64) * height as f64 > rows as f64 + 1e-2)
-        .map(|(i, _)| i)
-        .collect()
 }

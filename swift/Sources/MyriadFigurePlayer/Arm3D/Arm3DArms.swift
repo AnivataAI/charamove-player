@@ -179,6 +179,14 @@ extension Arm3D {
             for k in sides.indices { sides[k].side.request(asked[sides[k].index]) }
         }
 
+        /// `waveAt`: how fast and how far each side (`[L, R]`) waves, as shares of how it does by itself.
+        mutating func waveAt(_ waves: [(rate: Double, reach: Double)]) {
+            for k in sides.indices {
+                let wave = waves[sides[k].index]
+                sides[k].side.waveAt(rate: wave.rate, reach: wave.reach)
+            }
+        }
+
         /// Each side's arm out of the way from before a gesture arm comes up flat till that is down again (`standAside`):
         /// `flat`, whether one is not down, and whether one is asked for.
         mutating func makeWay(_ flat: [(up: Bool, asked: Bool)]) {

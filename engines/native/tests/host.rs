@@ -238,7 +238,7 @@ fn asked(script: &str, packages: &[PathBuf]) -> Result<String, std::fmt::Error> 
         let real = |i: usize| words[i].parse::<f64>().unwrap();
         if words[0] == "read" {
             let [manifest, atlas] = read(words[2]);
-            write_layout(&mut s, slot.insert(FigureCore::read_seeded(&manifest, &atlas, words[3].parse().unwrap()).unwrap()))?;
+            write_layout(&mut s, slot.insert(FigureCore::read_for_frames(&manifest, &atlas, words[3].parse().unwrap()).unwrap()))?;
             continue;
         }
         let core = slot.as_mut().unwrap();

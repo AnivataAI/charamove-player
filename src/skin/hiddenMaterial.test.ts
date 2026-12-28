@@ -64,6 +64,28 @@ test('beside and above the eyes the face the side locks cover goes, so the hair 
   assert.deepEqual(at(out, 10, 70), [250, 220, 210, 255])
 })
 
+test('a soft edge under a lock not quite opaque is no skin for the temple to fade in from', () => {
+  const box = { x: 0, y: 0, w: 100, h: 100 }
+  // The face goes out to x 5, its last two columns faint; the lock over them is solid but for those, here and there.
+  const face = image(100, 100, x => [250, 220, 210, x < 5 ? 0 : x < 7 ? 120 : 255])
+  const lock = image(100, 100, (x, y) => [0, 0, 0, y >= 60 || (x >= 45 && x < 55) ? 0 : x < 7 && y % 10 < 3 ? 210 : 255])
+  const out = clearHiddenTemples(box, face, [{ layer: box, image: lock }], { x0: 30, y0: 50 }, { x1: 70, y0: 50 })!
+  for (let y = 15; y < 30; y++) assert.equal(at(out, 8, y)[3], 0, `beside the edge at ${y}`)
+  // What the lock leaves uncovered stays as it was.
+  assert.equal(at(out, 6, 21)[3], 120)
+})
+
+test('the temple fades in from solid skin that shows under it', () => {
+  const box = { x: 0, y: 0, w: 100, h: 100 }
+  const face = image(100, 100, () => [250, 220, 210, 255])
+  const lock = image(100, 100, (_, y) => [0, 0, 0, y < 30 ? 255 : 0])
+  const out = clearHiddenTemples(box, face, [{ layer: box, image: lock }], { x0: 30, y0: 50 }, { x1: 70, y0: 50 })!
+  const fade = [30, 29, 28, 27, 26, 25].map(y => at(out, 10, y)[3]!)
+  assert.equal(fade[0], 255)
+  for (let i = 1; i < fade.length; i++) assert.ok(fade[i]! < fade[i - 1]! && fade[i]! > 0, fade.join())
+  assert.equal(at(out, 10, 20)[3], 0)
+})
+
 test('behind the head the back hair is the hair in its own shadow', () => {
   const box = { x: 0, y: 0, w: 100, h: 100 }
   // Hair with a lighter and a darker tone, painted pale behind the face.
@@ -75,6 +97,49 @@ test('behind the head the back hair is the hair in its own shadow', () => {
   assert.ok(Math.abs(r - 150) < 15 && Math.abs(g - 90) < 15 && Math.abs(b - 120) < 15, `behind the face ${[r, g, b]}`)
   assert.deepEqual(at(out, 10, 10), [150, 90, 120, 255])
   assert.deepEqual(at(out, 15, 10), [240, 170, 200, 255])
+})
+
+test('hair dyed dark above and light below is light behind the neck, with no step down it', () => {
+  const box = { x: 0, y: 0, w: 100, h: 200 }
+  const dyed = (y: number, shade: number): [number, number, number, number] => [60 + y - shade, 70 + y * 0.5 - shade, 200 - shade, 255]
+  // It shows on both sides, and not at all beside the head from y 90 to 110.
+  const hair = image(100, 200, (x, y) => (y >= 90 && y < 110 && (x < 30 || x >= 70) ? [0, 0, 0, 0] : dyed(y, x % 10 < 2 ? 30 : 0)))
+  const head = image(100, 200, (x, y) => [0, 0, 0, x >= 30 && x < 70 && y >= 40 ? 255 : 0])
+  const out = shadeHiddenBackHair(box, hair, [{ layer: box, image: head }])!
+  for (const y of [60, 100, 150, 185]) {
+    const [r, g, b] = at(out, 50, y)
+    const [wr, wg, wb] = dyed(y, 30)
+    assert.ok(Math.abs(r - wr) < 16 && Math.abs(g - wg) < 16 && Math.abs(b - wb) < 16, `at ${y}: ${[r, g, b]}, not ${[wr, wg, wb]}`)
+  }
+  for (let y = 50; y < 199; y++) assert.ok(Math.abs(at(out, 50, y + 1)[0] - at(out, 50, y)[0]) < 5, `a step at ${y}`)
+})
+
+test('where little hair shows at a height, its shadow is read from the hair nearest', () => {
+  const box = { x: 0, y: 0, w: 100, h: 200 }
+  const tone = (x: number): [number, number, number, number] => (x % 10 < 2 ? [190, 120, 150, 255] : [240, 170, 200, 255])
+  // Below y 60 it shows no more, but for a few dark pixels at y 150.
+  const hair = image(100, 200, (x, y) => (y < 60 || (x >= 30 && x < 70) ? tone(x) : y === 150 && x < 5 ? [20, 10, 10, 255] : [0, 0, 0, 0]))
+  const head = image(100, 200, (x, y) => [0, 0, 0, x >= 30 && x < 70 && y >= 40 ? 255 : 0])
+  const out = shadeHiddenBackHair(box, hair, [{ layer: box, image: head }])!
+  assert.deepEqual(at(out, 50, 150), [190, 120, 150, 255])
+})
+
+test('the outline of thin locks beside the neck is not taken for the hair\'s shadow', () => {
+  const box = { x: 0, y: 0, w: 300, h: 400 }
+  // Below y 250 the hair shows as one lock on either side, 16 wide with an outline of 2.
+  const locks = [60, 224]
+  const hair = image(300, 400, (x, y) => {
+    const lock = locks.find(from => x >= from && x < from + 16)
+    if (y >= 250 && lock !== undefined && (x < lock + 2 || x >= lock + 14)) return [50, 20, 30, 255]
+    if (y >= 250 && lock === undefined && (x < 110 || x >= 190)) return [0, 0, 0, 0]
+    return x % 10 < 2 ? [190, 120, 150, 255] : [240, 170, 200, 255]
+  })
+  const head = image(300, 400, (x, y) => [0, 0, 0, x >= 110 && x < 190 && y >= 80 ? 255 : 0])
+  const out = shadeHiddenBackHair(box, hair, [{ layer: box, image: head }])!
+  for (const y of [240, 300, 350]) {
+    const [r, g, b] = at(out, 150, y)
+    assert.ok(r >= 185 && g >= 115 && b >= 145, `at ${y}: ${[r, g, b]}`)
+  }
 })
 
 test('behind the neck the top is the cloth it shows around the neck, strokes and holes gone', () => {

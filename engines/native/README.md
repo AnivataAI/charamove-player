@@ -20,7 +20,7 @@ on Linux and `charamove_player.dll` with `charamove_player.dll.lib` on Windows. 
 `cargo rustc --locked --release --lib --crate-type staticlib`.
 
 From C#, declare the functions with `CallingConvention.Cdecl`; every struct is blittable, its sizes explicit and with no
-booleans. It has not been built for WebGL, Android or iOS.
+booleans, once its arrays of numbers are `fixed` buffers and its arrays of structs are written out one by one. It has not been built for WebGL, Android or iOS.
 
 ## Checking it
 
@@ -38,8 +38,9 @@ CI runs it on Linux, macOS and Windows.
 
 ## What it does not carry
 
-What the core does not: the modelled gesture arms, light, tears, the thinking sticker and layers cut to others
-(docs/engine-support.json). `charamove_unsupported` lists them, and a frame that shows one says so in `missing`.
+What the core does not: light, tears, the thinking sticker and layers cut to others (docs/engine-support.json). Gesture
+arms with a model, which turn in depth in the web player, are raised flat, as drawn, and `handWaveRateL`/`R` and
+`handWaveReachL`/`R` (how fast and how far those wave) move nothing: `CharamoveNumber.unsupported` is 1 for them. `charamove_unsupported` lists them, and a frame that shows one says so in `missing`.
 
 ## License
 

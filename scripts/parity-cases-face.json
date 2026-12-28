@@ -25,6 +25,7 @@
   { "name": "brows-tilt", "driver": { "browTilt": 1 }, "seconds": 2, "width": 628, "height": 837 },
   { "name": "brows-tilt-back", "driver": { "browTilt": -1 }, "seconds": 2, "width": 628, "height": 837 },
   { "name": "brows-apart", "driver": { "browLift": 0.6, "browTiltL": 1, "browTiltR": -0.7 }, "seconds": 2, "width": 628, "height": 837 },
+  { "name": "brow-each", "driver": { "browLift": 0.3, "browLiftL": 0.6, "browLiftR": -1 }, "seconds": 2, "width": 628, "height": 837 },
   { "name": "jaw-half", "driver": { "jaw": 0.5 }, "seconds": 2, "width": 628, "height": 837 },
   { "name": "jaw-full", "driver": { "jaw": 1 }, "seconds": 2, "width": 628, "height": 837 },
   { "name": "mouth-wide", "driver": { "jaw": 0.6, "mouthWide": 1 }, "seconds": 2, "width": 628, "height": 837 },

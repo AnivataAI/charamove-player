@@ -1,6 +1,6 @@
 # Exporting a figure to a game engine
 
-A figure leaves Myriad for a game engine as a **bundle**: the figure package as it is (docs/format.md), the list of
+A figure goes to a game engine as a **bundle**: the figure package as it is (docs/format.md), the list of
 parameters that move it, optionally the figure pre-drawn as sequence frames, and the player's license, in one folder
 or zip. One program writes bundles, the Rust crate in `export/` (`myriad_figure_export`), so the studio, scripts and
 CI make the same bundle from the same package.
@@ -98,24 +98,23 @@ it; a host may remove both.
   `DRIVER_LIMITS` and `IDENTITY_DRIVER` in `src/motion/driver.ts`; `src/motion/driverManifest.test.ts`
   fails when they differ, and `DRIVER_MANIFEST_UPDATE=1 pnpm test` rewrites it). The Rust and Swift players' tests
   check their key tables against it both ways: every key's rest and range is the file's, and every number in the file
-  is one of their keys, the eight `hand…` numbers of the gesture arms included. The export crate copies it in at build
+  is one of their keys, the twelve `hand…` numbers of the gesture arms included. The export crate copies it in at build
   time.
 - `version` is the list's own version: raised when a field is renamed or removed or a rest or range changes meaning.
   Adding a field keeps it.
 - `engineCore` is what the native core an engine plugin draws with (§8) does not carry yet, each part with the
-  numbers and switches that only it reads (setting them moves nothing in a plugin, but for what an entry's `about`
-  says the frame does carry: the `hand…` numbers raise her drawn gesture arms, and her body answers them, in the frame;
-  only her modelled arms are not in it):
+  numbers and switches that only it reads (setting them moves nothing in a plugin; today the four `handWaveRate…` and `handWaveReach…`) and what a
+  plugin shows in its place, if anything, in its `about`:
 
   ```json
   {
     "version": 1,
     "core": "myriad-figure-player (rust/), FigureCore",
-    "unsupported": [{ "name": "gesture-arms", "about": "…", "numbers": ["handWaveL", "…"], "switches": [] }]
+    "unsupported": [{ "name": "gesture-arms", "about": "…", "numbers": ["handWaveRateL", "…"], "switches": [] }]
   }
   ```
 
-  Today: `gesture-arms` (her modelled gesture arms; the eight `hand…` numbers), `light`, `tears`, `thinking-sticker`, `atlas-sampling`,
+  Today: `gesture-arms` (the models of her gesture arms, which turn in depth: a plugin raises the same arms flat, as drawn), `light`, `tears`, `thinking-sticker`, `atlas-sampling`,
   `layer-clips` (the layers a version 10 package cuts to others: a frame draws them whole, but for the tongue and the teeth of the figure's own mouth, docs/format.md §5.15.3, which it leaves out), `glow` (a renderer setting for glasses). Most of these come off as the native ports catch up with the TypeScript player. The Rust crate's `frame::UNSUPPORTED`, `UNSUPPORTED_NUMBERS` and `UNSUPPORTED_SWITCHES` are held to this
   file by its tests; a part comes off the list when the core carries it. The sequence frames (§4) are drawn by the
   TypeScript player and show everything. A version 9 figure split into pieces is played by the core as
@@ -275,13 +274,16 @@ A plugin that is not in Rust calls it through its C interface, `engines/native/`
 ```rust
 use myriad_figure_player::FigureCore;
 
-let mut core = FigureCore::read(&manifest_bytes, &atlas_bytes)?;
+let mut core = FigureCore::read_for_frames(&manifest_bytes, &atlas_bytes, seed)?;
 let layout = core.layout();          // once: atlas, UVs, triangles, layers
 core.set("headYaw", 0.4);            // any number of parameters.json, by name, clamped to its range
 core.set_switch("breathing", true);  // any switch of parameters.json; autoBlink, idleSway, followPointer start off
 let frame = core.step(1.0 / 60.0);   // each frame: seconds since the last
 ```
 
+- `read_for_frames` reads her for a host that draws the frames: gesture arms with a model are raised flat, as drawn. (Read
+  with `read`, for the crate's own renderer, a frame leaves those arms out.) `seed` decides what blinks of her own leave
+  to chance. A plugin takes the crate without its default feature `render`, and so without wgpu.
 - What is set is where she goes, as with the web player's `set`: each frame the core runs the player's own basic
   driving on it (`FigurePlayer` in the crate: her crying mouth, her silly face's hold on her mouth, her head turned
   with her torso, everything kept within what her outfit lets her do), eases her there at the player's rates, and

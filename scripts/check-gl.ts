@@ -28,11 +28,11 @@ const WIDTH = 470
 const HEIGHT = 627
 /**
  * The programs the frames must have linked, by what they draw (check-gl.page.ts programName), the layers' at least
- * twice (first, and back from the other variants), and the modelled arms' eight (arm3dView.ts). One missing is a path
+ * twice (first, and back from the other variants), and the modelled arms' nine (arm3dView.ts). One missing is a path
  * of the player's this check no longer takes: a threshold moved, say, so that a size no longer takes its variant.
  */
-const PROGRAMS = ['layers', 'light', 'bust fade', 'spinner', 'layers (LOD bias)', 'layers (Catmull-Rom)', 'layers', 'layers (Catmull-Rom, by level)']
-const ARM_PROGRAMS = 8
+const PROGRAMS = ['layers', 'light', 'bust fade', 'spinner', 'layers (LOD bias)', 'layers (Catmull-Rom)', 'layers', 'layers (Catmull-Rom, by level)', 'parts', 'parts (LOD bias)', 'parts (Catmull-Rom)', 'parts']
+const ARM_PROGRAMS = 9
 
 async function pageScript(): Promise<string> {
   const bundled = await build({
@@ -91,6 +91,8 @@ async function main(): Promise<void> {
     console.log(`  spinner: ${report.spinner} pixels changed`)
     console.log(`  cast on a garment: ${report.cast.collar} pixels by a collar, ${report.cast.cord} by a cord, ${report.cast.hair} by locks' soft edges; hair's shadow on skin: ${report.cast.lock} by a lock, ${report.cast.arm} by modelled arms, ${report.cast.sharpened} otherwise by a sharpened lock`)
     console.log(`  tint: ${report.tint.changed} pixels changed, ${report.tint.exact} to the lightness times the tint's`)
+    for (const [name, { seen, covered, split, left }] of Object.entries(report.parts.frames)) console.log(`  parts, ${name}: seen on ${seen.join(', ')} pixels; ${covered} covered otherwise than in the frame, ${split} not shared out whole, ${left} bytes of the frame changed after`)
+    console.log(`  parts: ${report.parts.tinted} pixels of a tinted top not in its share; the modelled arms on ${report.parts.arms.seen} pixels, ${report.parts.arms.off} not as drawn`)
     for (const [name, covered] of Object.entries(report.drawn)) console.log(`  ${name}: ${covered} pixels drawn`)
     const { finer: [down, mixed, whole] } = report
     console.log(`  a head packed finer, pixels otherwise than packed evenly by over 2 (over 10; at most): ${[down, mixed, whole].map(([some, much, most], i) => `${some} (${much}; ${most}) at ${[1.3, 1.5, 2][i]} times the atlas's size`).join(', ')}`)
@@ -130,6 +132,13 @@ async function main(): Promise<void> {
     if (down[0] > 500 || down[2] > 10) problems.push(`a head packed finer is not read a level down where it is drawn smaller than it is: ${down[0]} pixels show its finer detail, by up to ${down[2]}`)
     if (mixed[0] < 10_000 || mixed[1] > 1000) problems.push(`a head packed finer is not read mostly a level down at 1.5 times: ${mixed[0]} pixels show its finer detail, ${mixed[1]} of them much of it`)
     if (whole[1] < 10_000) problems.push(`a head packed finer is not read whole up close: only ${whole[1]} pixels show its finer detail`)
+    for (const [name, { seen, covered, split, left }] of Object.entries(report.parts.frames)) {
+      if (seen.slice(0, name === 'top' ? 2 : 3).some(count => count < 100)) problems.push(`the parts of the frame ${name} are next to nowhere: on ${seen.join(', ')} pixels`)
+      if (covered + split > 0) problems.push(`the parts of the frame ${name} are not where the figure is: ${covered} pixels covered otherwise, ${split} not shared out whole`)
+      if (left > 0) problems.push(`the frame ${name} is not as it was once its parts were drawn: ${left} bytes`)
+    }
+    if (report.parts.tinted > 0) problems.push(`the top is drawn on ${report.parts.tinted} pixels where it has no share`)
+    if (report.parts.arms.seen < 100 || report.parts.arms.off > 0) problems.push(`the modelled arms are not drawn as a part as they are drawn: ${report.parts.arms.off} pixels of ${report.parts.arms.seen}`)
     if (report.spinner === 0) problems.push('the spinner sticker left the frame as it was')
     // The rest is where something is drawn half over the top (hair ends, soft edges).
     if (report.tint.changed === 0 || report.tint.exact < report.tint.changed * 0.8) problems.push(`the tint is not drawn as the shifted colour multiplied: ${report.tint.exact} of ${report.tint.changed} pixels`)

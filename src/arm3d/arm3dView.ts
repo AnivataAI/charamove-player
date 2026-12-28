@@ -1,4 +1,5 @@
 import type { Steps } from '../bind/steps'
+import type { PartShare } from '../render/partShares'
 import type { Arm3DBakePass, Arm3DBaking } from './arm3dBake'
 import type { Arm3DPassKit } from './arm3dGap'
 import type { Arm3DLayout } from './arm3dGpu'
@@ -18,7 +19,7 @@ import { handExactness, len, smoothstep, sub } from './arm3dMath'
 import { arm3DBareFromElbow, arm3DHandMesh, arm3DSleeveMesh, arm3DWristBare, arm3DWristMesh } from './arm3dMesh'
 import { arm3DFlatHand, liftForearm, wristOverUpper } from './arm3dMotion'
 import { ARM3D_INK, arm3DProject } from './arm3dPrepare'
-import { BAKE_FS, BAKE_VS, COMPOSITE_FS, FULL_VS, GAP2_FS, GAP_FS, HAND_FS, HAND_VS, HELD_FS, HELD_VS, SLEEVE_FS, SLEEVE_VS, WHOLE_FS } from './arm3dShaders'
+import { BAKE_FS, BAKE_VS, COMPOSITE_FS, COMPOSITE_SHARES_FS, FULL_VS, GAP2_FS, GAP_FS, HAND_FS, HAND_VS, HELD_FS, HELD_VS, SLEEVE_FS, SLEEVE_VS, WHOLE_FS } from './arm3dShaders'
 import { markArm3DHand } from './arm3dSurface'
 import { arm3DTexture, createArm3DTarget, dropArm3DTarget, setArm3DGround } from './arm3dTarget'
 
@@ -160,6 +161,8 @@ export class Arm3DView {
   private compositeProgram: Arm3DProgram
   private heldProgram: Arm3DProgram
   private wholeProgram: Arm3DProgram
+  /** compositeProgram, but for a part's share in place of colours (COMPOSITE_SHARES_FS): made when first asked for. */
+  private sharesProgram: Arm3DProgram | null = null
   /** No arrays: the full-screen passes make their triangle from the vertex's number. */
   private vao: WebGLVertexArrayObject
   private bakeMesh: Arm3DGpuMesh
@@ -257,7 +260,7 @@ export class Arm3DView {
   }
 
   dispose(): void {
-    for (const p of [this.sleeveProgram, this.handProgram, this.bakeProgram, this.gapProgram, this.gap2Program, this.compositeProgram, this.heldProgram, this.wholeProgram]) p.dispose()
+    for (const p of [this.sleeveProgram, this.handProgram, this.bakeProgram, this.gapProgram, this.gap2Program, this.compositeProgram, this.heldProgram, this.wholeProgram, this.sharesProgram]) p?.dispose()
     this.bakeMesh.dispose()
     for (const own of this.arms.values()) this.drop(own)
     this.arms.clear()
@@ -327,14 +330,15 @@ export class Arm3DView {
    * The arm into its own target and onto the figure's buffer (bound, `width` × `height`). Leaves the
    * figure's blending as it found it (premultiplied over), depth and culling off. With `surface`, laid on that
    * too (the figure's surface for the light, the same size), not as its colours but flat, at that height (0…1).
+   * With `share`, laid on the figure as that in place of its colours (partShares.ts).
    */
-  draw(bound: Arm3DBound, frame: Arm3DFrame, width: number, height: number, surface?: Arm3DSurface | null): void {
+  draw(bound: Arm3DBound, frame: Arm3DFrame, width: number, height: number, surface?: Arm3DSurface | null, share?: PartShare): void {
     const gl = this.gl
     const px = bound.px
     const { t, own, pose, hand, wrist } = this.drawAlone(bound, frame, width, height)
     // Onto the figure.
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
-    const c = this.layOn(t, frame, width, height)
+    const c = this.layOn(t, frame, width, height, share)
     if (surface) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, surface.framebuffer)
       c.set1f('uFlat', surface.height)
@@ -355,9 +359,9 @@ export class Arm3DView {
   }
 
   /** What of the arm's target is the figure's, onto the framebuffer bound; returns its program, in use. */
-  private layOn(t: Arm3DTarget, frame: Arm3DFrame, width: number, height: number): Arm3DView['compositeProgram'] {
+  private layOn(t: Arm3DTarget, frame: Arm3DFrame, width: number, height: number, share?: PartShare): Arm3DView['compositeProgram'] {
     const gl = this.gl
-    const c = this.compositeProgram
+    const c = share ? this.sharesProgram ??= new Arm3DProgram(gl, FULL_VS, COMPOSITE_SHARES_FS) : this.compositeProgram
     gl.useProgram(c.program)
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, t.resolvedTexture)
@@ -371,7 +375,8 @@ export class Arm3DView {
     c.set1i('uFeet', feet)
     c.set2f('uSides', Math.max(-1e9, frame.sides[0]), Math.min(1e9, frame.sides[1]))
     c.set1f('uAlpha', frame.presence)
-    c.set1f('uFlat', 0)
+    if (share) c.setv('uPart', 3, share)
+    else c.set1f('uFlat', 0)
     gl.bindVertexArray(this.vao)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
     return c

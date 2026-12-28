@@ -2,7 +2,7 @@ import type { Anime25DArmAim } from '../arm3d/arm3dReach'
 import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
 import type { Anime25DArmVariant } from '../package/types'
 import type { PoseFigure } from '../pose/poseFrame'
-import type { Modelled } from './armFigure.test-support'
+import type { Modelled, PaintedImage } from './armFigure.test-support'
 import type { Anime25DArmSide } from './armVariantPresenter'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -1669,5 +1669,61 @@ test('a gesture\'s hand is worn with the hole its outline left in it given back'
   }
   finally {
     done()
+  }
+})
+
+test('a bust\'s elbow is baked with none of its gesture\'s cuff: the line it stops short of goes to the bake\'s program', () => {
+  const page = installPaintPage()
+  const warn = console.warn
+  console.warn = () => {}
+  try {
+    // The left arm pointing, plain and with a pale cuff from `from` down its forearm's sleeve (red, as it is drawn).
+    const lines = (from: number) => {
+      const { atlas, layers } = modelledFigure({ L: ['point'], R: [] })
+      const { source } = layers.find(l => l.source.name === 'arm-variant-point-L')!
+      const own = atlas as unknown as PaintedImage
+      const pixels = own.pixels.slice()
+      const { elbow, wrist } = source.armVariant!.model!.raised
+      const [fx, fy] = [wrist[0] - elbow[0], wrist[1] - elbow[1]]
+      const [x0, y0] = [source.atlas.x * own.width, source.atlas.y * own.height]
+      const k = source.atlas.w * own.width / source.w
+      for (let y = 0; y < source.h * k; y += 1) {
+        for (let x = 0; x < source.w * k; x += 1) {
+          const t = (((x + 0.5) / k - elbow[0]) * fx + ((y + 0.5) / k - elbow[1]) * fy) / (fx * fx + fy * fy)
+          const o = ((y0 + y) * own.width + x0 + x) * 4
+          if (t > from && pixels[o] === 190) pixels.set([240, 235, 230], o)
+        }
+      }
+      const ledger = newGlLedger()
+      ledger.read = into => (into as Uint8Array).fill(255)
+      const real = fakeGl(ledger, {})
+      const sent: number[][] = []
+      const gl = new Proxy(real, {
+        get: (on, name) => name === 'getUniformLocation'
+          ? (_: unknown, uniform: string) => ({ uniform })
+          : name === 'uniform3f'
+            ? (at: { uniform: string }, ...line: number[]) => { if (at.uniform === 'uUpTo') sent.push(line) }
+            : Reflect.get(on, name),
+      })
+      const presenter = new Anime25DArmVariants()
+      const painted = { ...own, pixels } as unknown as HTMLImageElement
+      presenter.adopt(presenter.measure(layers, FIGURE_CANVAS.height, { gl, atlas: painted, canvasWidth: FIGURE_CANVAS.width }))
+      assert.deepEqual(presenter.modelledArms().map(({ side }) => side), ['L'])
+      presenter.dispose()
+      const long = Math.hypot(fx, fy)
+      const at = [elbow[0] + source.x, elbow[1] + source.y]
+      return sent.filter(([x, y]) => x !== 0 || y !== 0).map(([x, y, to]) => {
+        assert.ok(Math.abs(x - fx / long) < 1e-6 && Math.abs(y - fy / long) < 1e-6, `across the forearm: ${x}, ${y}`)
+        return (to - at[0] * x - at[1] * y) / long
+      })
+    }
+    // (Plain, at its sleeve's end.)
+    const plain = lines(1)
+    assert.ok(plain.length > 0 && plain.every(t => t > 0.5), `the lines lie at ${plain}`)
+    const cuffed = lines(0.4)
+    assert.ok(cuffed.length > 0 && cuffed.every(t => t > 0.3 && t <= 0.4), `the lines lie at ${cuffed}`)
+  } finally {
+    console.warn = warn
+    page.restore()
   }
 })

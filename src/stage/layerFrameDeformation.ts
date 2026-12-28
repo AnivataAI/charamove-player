@@ -27,6 +27,7 @@ import { ownEyeShutting } from '../face/ownEye'
 import { deformOwnFacePoint, ownFaceMoves } from '../face/ownFace'
 import { carryHairBetween, constrainHairSurface } from '../hair/hairSurface'
 import { bendHairTails } from '../hair/hairTails'
+import { writeFrontHairGoing } from '../hair/hairTogether'
 import { ownMouthStretch } from '../head/ownTurn'
 import { writePoseCorrectionWeights } from '../head/poseCorrections'
 import { bodyLeanShare } from '../head/poseScale'
@@ -459,6 +460,7 @@ export function deformLayers(
   jellyFor: (layer: Anime25DGpuLayer) => LayerJelly | undefined,
   work: Anime25DFrameWork | undefined,
 ): void {
+  if (context.current.physics) writeFrontHairGoing(layers)
   for (const layer of layers) {
     const visible =
       worked(layer) ||

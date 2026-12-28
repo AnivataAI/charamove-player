@@ -121,6 +121,8 @@ public enum RigSecondaryDeformation {
         public let arm: RigArm?
         public let armMesh: RigArm.Mesh?
         public private(set) var poseCorrections: [RigPoseCorrection.Binding]?
+        /// Front hair in several locks: how far this one may swing apart from the rest (hairTogether.ts).
+        var hairTogether: RigHairTogether? = nil
         public init(_ input: Input, vertexCount: Int, poseCorrections: [RigPoseCorrection.Binding]? = nil) throws {
             guard vertexCount > 0, vertexCount <= 1_000_000 else { throw FigureError.invalid(String(localized: "rigAsset.error.secondaryVertexCount", defaultValue: "次级变形顶点数量无效")) }
             let strandCount = input.springs?.count ?? 0
@@ -390,14 +392,20 @@ public enum RigSecondaryDeformation {
                 let offset = chain.offset(along: Double(along[vertex]))
                 x += weight * offset.x; y += weight * offset.y
                 if let restX {
-                    let reach = 0.15 * chain.linkLength * Double(chain.links)
+                    let reach = RigHairTogether.lockHalfWidthShare * chain.linkLength * Double(chain.links)
                     let across = RigShell.clamp(restX - spring.rootX!,-reach,reach), turn = chain.turn(along: Double(along[vertex]))
                     x += weight * across * (cos(turn) - 1); y += weight * across * sin(turn)
                 }
             }
             let scale = amplitude * motion
-            p.x += (x * f.bodyRotationCosine + y * f.bodyRotationSine) * scale
-            p.y += (-x * f.bodyRotationSine + y * f.bodyRotationCosine) * scale
+            var swing = scale
+            if let together = b.hairTogether {
+                // By what the hairline's hold leaves of the swing, so that a held lock and a free one beside it stay together too.
+                let kept = together.keep(.init(x * motion,y * motion),vertex: vertex)
+                x = kept.x; y = kept.y; swing = amplitude
+            }
+            p.x += (x * f.bodyRotationCosine + y * f.bodyRotationSine) * swing
+            p.y += (-x * f.bodyRotationSine + y * f.bodyRotationCosine) * swing
             // (In this mesh's coordinates already.)
             if let hang = i.hairHang, let restY { p += hang.offset(y: restY) * scale }
             return p

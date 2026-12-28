@@ -15,8 +15,9 @@ use crate::mesh::Mesh;
 use crate::package::{Playback, ShellProfile, Strand};
 use crate::shell::{self, Mode, clamp};
 use crate::hair_tails::HairTails;
+use crate::together::{self, Going, LOCK_HALF_WIDTH_SHARE, Together};
 
-const LINKS: usize = 5;
+pub(crate) const LINKS: usize = 5;
 
 /// A chain's character (`RigHairChain.Tuning`).
 #[derive(Debug, Clone, Copy)]
@@ -272,6 +273,8 @@ struct Layer {
     along: Vec<f32>,
     /// How it hangs back from a tilt of her head; none where it goes round with it.
     hang: Option<Hang>,
+    /// Front hair in several locks: how far this one may swing apart from the rest.
+    together: Option<Together>,
     pins: Option<Vec<f32>>,
     /// A fringe's vertices' shares of its left, middle and right (`bangWeights`), which `bangL`,
     /// `bangC` and `bangR` push across.
@@ -336,6 +339,8 @@ impl Between {
 #[derive(Debug, Clone)]
 pub struct Hair {
     layers: Vec<Layer>,
+    /// How her front hair goes as a whole, which keeps its locks together; none where it is one lock, or there is none.
+    going: Option<Going>,
 }
 
 /// What a frame's hair reads.
@@ -409,7 +414,7 @@ impl Hair {
             let front = layer.role == "front-hair";
             layers.push(hair_layer((index, layer), rest, range, ([cols, rows], mesh.swing_cells[index]), front, &playback.anchors, shell));
         }
-        let mut hair = Hair { layers };
+        let mut hair = Hair { layers, going: None };
         // `alignHairHangs`: all front hair comes to hang at one rate, the slowest of them, so that a fringe and the locks
         // beside it stay together meanwhile; and all back hair hangs back only as far as the ornaments lying on both can
         // follow.
@@ -424,7 +429,35 @@ impl Hair {
                 }
             }
         }
+        hair.bind_together(playback, mesh);
         hair
+    }
+
+    /// Binds her front hair's locks to one another (`bindHairTogether`).
+    fn bind_together(&mut self, playback: &Playback, mesh: &Mesh) {
+        let locks: Vec<together::Lock<'_>> = self
+            .layers
+            .iter()
+            .filter(|l| l.front)
+            .map(|l| {
+                let span = &mesh.spans[l.index];
+                let drawn = &mesh.indices[span.start as usize..span.end as usize];
+                together::Lock {
+                    rest: &mesh.rest[l.range.clone()],
+                    triangles: drawn.as_chunks::<3>().0.iter().map(|t| t.map(|v| v as usize - l.range.start)).collect(),
+                    weights: &l.weights,
+                    along: &l.along,
+                    pins: l.pins.as_deref(),
+                    chains: l.locks.iter().map(|k| together::Hung { root_x: k.root[0], amplitude: k.amplitude, link_length: k.chain.link_length }).collect(),
+                }
+            })
+            .collect();
+        let face = &playback.anchors.face;
+        let Some((going, bound)) = together::bind(&locks, face.y1 as f64 - face.y0 as f64) else { return };
+        self.going = Some(going);
+        for (layer, together) in self.layers.iter_mut().filter(|l| l.front).zip(bound) {
+            layer.together = Some(together);
+        }
     }
 
     /// How the hair of each of her layers hangs back from a tilt, where any of it does.
@@ -501,7 +534,12 @@ impl Hair {
     /// Moves each hair vertex by its locks (`RigSecondaryDeformation.hair`), then holds the surface
     /// together (`RigHairSurface.constrain`) around `base`, where the vertices were before. The
     /// locks move each from `exact`, where it was in double, rounded once (`deformLayerVertices`).
-    pub fn apply(&self, out: &mut [[f32; 2]], rest: &[[f32; 2]], base: &[[f32; 2]], exact: &[[f64; 2]], f: &HairFrame<'_>) {
+    pub fn apply(&mut self, out: &mut [[f32; 2]], rest: &[[f32; 2]], base: &[[f32; 2]], exact: &[[f64; 2]], f: &HairFrame<'_>) {
+        // How her front hair goes as a whole this frame, before any of it is moved.
+        if let Some(going) = self.going.as_mut().filter(|_| f.physics) {
+            let chains = self.layers.iter().filter(|l| l.together.is_some()).flat_map(|l| &l.locks).map(|lock| &lock.chain);
+            going.write(chains.map(|chain| (&chain.offset, std::array::from_fn(|k| chain.turn((k as f64 + 0.5) / LINKS as f64)))));
+        }
         for layer in &self.layers {
             let n = layer.locks.len();
             for (local, v) in layer.range.clone().enumerate() {
@@ -521,13 +559,21 @@ impl Hair {
                     let o = lock.chain.offset(along);
                     x += w * o[0];
                     y += w * o[1];
-                    let reach = 0.15 * lock.chain.link_length * LINKS as f64;
+                    let reach = LOCK_HALF_WIDTH_SHARE * lock.chain.link_length * LINKS as f64;
                     let across = (rest[v][0] as f64 - lock.root[0]).clamp(-reach, reach);
                     let turn = lock.chain.turn(along);
                     x += w * across * (turn.cos() - 1.0);
                     y += w * across * turn.sin();
                 }
-                let scale = f.amplitude[if layer.front { 0 } else { 1 }] * (1.0 - pin);
+                let amplitude = f.amplitude[if layer.front { 0 } else { 1 }];
+                let scale = amplitude * (1.0 - pin);
+                let mut swing = scale;
+                if let (Some(together), Some(going), true) = (&layer.together, &self.going, f.physics) {
+                    // By what the hairline's hold leaves of the swing, so that a held lock and a free one beside it stay
+                    // together too.
+                    [x, y] = together.keep(going, local, [x * (1.0 - pin), y * (1.0 - pin)]);
+                    swing = amplitude;
+                }
                 let (s, c) = f.roll.sin_cos();
                 let mut p = exact[v];
                 // Her fringe pushed across, more toward its tips (`RigSecondaryDeformation.hair`).
@@ -535,8 +581,8 @@ impl Hair {
                     let b = bangs[local].map(f64::from);
                     p[0] += (f.bangs[0] * b[0] + f.bangs[1] * b[1] + f.bangs[2] * b[2]) * (along.powf(1.4) * 22.0 * f.face_scale) * (1.0 - pin);
                 }
-                p[0] += (x * c + y * s) * scale;
-                p[1] += (-x * s + y * c) * scale;
+                p[0] += (x * c + y * s) * swing;
+                p[1] += (-x * s + y * c) * swing;
                 // (In this mesh's coordinates already.)
                 if let Some(hang) = layer.hang.as_ref().filter(|_| f.physics) {
                     let o = hang.offset(rest[v][1] as f64);
@@ -655,7 +701,9 @@ fn hair_layer(
             anchor: anchor(rest, [cols, rows], cells, s.x, s.root_y),
         })
         .collect();
-    let pins = if front && Mode::for_layer(layer.group.as_deref(), &layer.role) == Some(Mode::FrontHair) {
+    // (A lock cut off the hair it lies on has no root at the hairline to be held by.)
+    let held = front && !together::is_cut_off_lock(layer.y, face.center().1);
+    let pins = if held && Mode::for_layer(layer.group.as_deref(), &layer.role) == Some(Mode::FrontHair) {
         let roots: Vec<(f64, f64)> = strands.iter().map(|s| (s.x, s.root_y)).collect();
         shell::pin_weights(rest, &roots, [layer.w as f64, layer.h as f64], rows, shell)
     } else {
@@ -697,7 +745,7 @@ fn hair_layer(
     let hang = Hang::bind(dynamics.iter().map(|d| d.0), front, face, layer.bottom(), crate::hang::lower_lid(anchors));
     let between = (cells > 1).then(|| Between::new([cols, rows], cells));
     let tails = layer.tails.as_ref().filter(|_| layer.role == "back-hair").and_then(|tails| HairTails::bind(rest, tails, between.as_ref().map(|b| b.is.as_slice())));
-    Layer { index, range, front, locks, weights, along, hang, pins, bangs, edges, triangles, mobility, between, tails }
+    Layer { index, range, front, locks, weights, along, hang, together: None, pins, bangs, edges, triangles, mobility, between, tails }
 }
 
 /// A strand of rear hair shorter than this, in face heights, is a stray end (`STRAY_STRAND`). A vertex has one depth down

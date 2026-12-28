@@ -26,6 +26,9 @@ keys! {
     eyeX = 0.0, -1.0, 1.0;
     eyeY = 0.0, -1.0, 1.0;
     brow = 0.0, -1.0, 1.0;
+    // Each brow's own height, on top of that (`brow_lifts`).
+    browLiftL = 0.0, -1.0, 1.0;
+    browLiftR = 0.0, -1.0, 1.0;
     browAngL = 0.0, -1.0, 1.0;
     browAngR = 0.0, -1.0, 1.0;
     browAngSym = 0.0, -1.0, 1.0;
@@ -94,6 +97,11 @@ keys! {
     handPointR = 0.0, 0.0, 1.0;
     handChestR = 0.0, 0.0, 1.0;
     handChinR = 0.0, 0.0, 1.0;
+    // How fast each side's raised hand waves, and how far, as shares of how it does by itself: a modelled arm's.
+    handWaveRateL = 1.0, 0.25, 3.0;
+    handWaveRateR = 1.0, 0.25, 3.0;
+    handWaveReachL = 1.0, 0.0, 2.0;
+    handWaveReachR = 1.0, 0.0, 2.0;
 }
 
 /// In double, as the TypeScript player's (`Anime25DDriver`).
@@ -129,7 +137,7 @@ impl Driver {
     pub fn mix(&mut self, key: Key, offset: f64) {
         let (min, max) = key.range();
         let neutral = match key {
-            Key::irisScale | Key::mouthScale => 1.0,
+            Key::irisScale | Key::mouthScale | Key::handWaveRateL | Key::handWaveRateR | Key::handWaveReachL | Key::handWaveReachR => 1.0,
             Key::bust => 2.5,
             _ => 0.0,
         };
@@ -145,6 +153,12 @@ impl Driver {
             self[key] = (base + offset * influence).clamp(0.0, 1.0);
         }
     }
+}
+
+/// How far each brow (left, right) is raised: both brows' lift and its own, together as far as one alone goes
+/// (`browLiftOf`).
+pub(crate) fn brow_lifts(d: &Driver) -> [f64; 2] {
+    [Key::browLiftL, Key::browLiftR].map(|own| (d[Key::brow] + d[own]).clamp(-1.0, 1.0))
 }
 
 pub fn mix(base: f64, offset: f64, min: f64, max: f64, neutral: f64) -> f64 {

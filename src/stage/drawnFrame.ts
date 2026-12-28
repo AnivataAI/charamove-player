@@ -5,6 +5,7 @@ import type { FigureLighting } from '../light/lightPass'
 import type { Anime25DDrawing } from '../package/drawing'
 import type { Anime25DFrameWork } from '../player/performanceTelemetry'
 import type { BustFade } from '../render/bustFade'
+import type { PartShare } from '../render/partShares'
 import type { Anime25DRenderableLayer, Anime25DRendererBindings, Anime25DRenderFrame } from '../render/renderer'
 import { FIGURE_ARM_HEIGHT, FIGURE_HAND_HEIGHT } from '../light/light'
 import { drawAnime25DFrame, markAnime25DFace, redrawAnime25DLayers } from '../render/renderer'
@@ -65,4 +66,34 @@ export function drawFrame(parts: DrawingParts, atlas: WebGLTexture | null, frame
   if (frame.sticker) parts.sticker.paint(gl, frame.sticker, frame.renderFrame.viewWidth, frame.renderFrame.viewHeight)
   parts.lighting.paint(gl, frame.renderFrame.time, work)
   parts.bustFade()?.paint(gl, gl.drawingBufferWidth, gl.drawingBufferHeight)
+}
+
+/**
+ * Draws a frame already drawn once more, each part in its share instead of its colours (partShares.ts, `asShares` its
+ * program): as covered, hidden and faded out as in the frame, but with no light, sticker or glint, which are no part of her.
+ */
+export function drawPartShares(parts: DrawingParts, asShares: Pick<DrawingParts, 'program' | 'bindings'>, shares: (role: string) => PartShare, atlas: WebGLTexture, frame: DrawnFrame): void {
+  const { gl } = parts
+  const { program, bindings } = asShares
+  const switched = (among?: readonly Anime25DRenderableLayer[]) => switchedStack(frame.layers, frame.drawing?.switches, frame.switched, among)
+  turnElbowsBack(frame)
+  drawAnime25DFrame(gl, program, bindings, switched(), atlas, frame.collarClip, frame.renderFrame, undefined, false, frame.drawing?.clips, frame.layers)
+  parts.armVariants.drawModelled(frame.arms, gl.drawingBufferWidth, gl.drawingBufferHeight,
+    (layers, cut) => redrawAnime25DLayers(gl, program, bindings, switched(layers), atlas, frame.renderFrame, cut), null, shares('handwear'))
+  parts.bustFade()?.paint(gl, gl.drawingBufferWidth, gl.drawingBufferHeight)
+}
+
+/** `drawFrame` of a frame already drawn: the same picture again. */
+export function drawFrameAgain(parts: DrawingParts, atlas: WebGLTexture, frame: DrawnFrame): void {
+  turnElbowsBack(frame)
+  drawFrame(parts, atlas, frame)
+}
+
+/** A modelled arm's elbow is turned on from the last draw: back to where this frame's first draw had it. */
+function turnElbowsBack({ arms }: DrawnFrame): void {
+  for (const { leaving, now } of arms) {
+    for (const arm of [leaving, now]) {
+      if (arm) arm.bound.elbowTwist = arm.twist
+    }
+  }
 }

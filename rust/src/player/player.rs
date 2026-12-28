@@ -48,9 +48,15 @@ impl Prepared {
     }
 
     /// A read package's stage.
-    pub fn of(mut rig: Rig) -> Result<Prepared, RigError> {
+    pub fn of(rig: Rig) -> Result<Prepared, RigError> {
+        Prepared::of_with(rig, true)
+    }
+
+    /// `of`, its gesture arms' models played, or (not `modelled`) those arms raised flat, for a host that cannot draw a
+    /// model (`Stage::new_with`).
+    pub(crate) fn of_with(mut rig: Rig, modelled: bool) -> Result<Prepared, RigError> {
         let mesh = Mesh::build(&rig.playback)?;
-        let stage = Stage::new(&rig.playback, &mesh, Some(&rig.atlas));
+        let stage = Stage::new_with(&rig.playback, &mesh, Some(&rig.atlas), modelled);
         // Her arms are bound: the atlas as it came, kept for them, is let go.
         rig.playback.atlas_as_read = None;
         Ok(Prepared { rig, mesh, stage })
@@ -131,10 +137,15 @@ impl<D: Driving> FigurePlayer<D> {
     /// A read package moved by `driving`: measured and bound to it, then told what of her it can move
     /// (`measure_capabilities`, playerSwap.ts).
     pub fn with_driving(rig: Rig, driving: D) -> Result<FigurePlayer<D>, RigError> {
-        let Prepared { rig, mesh, stage } = Prepared::of(rig)?;
+        Ok(FigurePlayer::moved_by(Prepared::of(rig)?, driving))
+    }
+
+    /// A package made ready, moved by `driving`.
+    pub(crate) fn moved_by(prepared: Prepared, driving: D) -> FigurePlayer<D> {
+        let Prepared { rig, mesh, stage } = prepared;
         let mut player = FigurePlayer { rig, mesh, stage, driving, time: 0.0, inertia: Inertia::default(), carry: GestureCarry::default(), answers_modelled: true, lids: [1.0; 2], thinking: Thinking::default(), loop_seconds: 0.0 };
         player.bind_driving();
-        Ok(player)
+        player
     }
 
     /// Takes `next` in place of her package (stage.ts `commitSwap`): her driving, her clock and her head and body's

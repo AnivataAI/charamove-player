@@ -545,7 +545,7 @@ pub struct Playback {
     #[serde(skip)]
     pub(crate) atlas_alpha: Option<AtlasAlpha>,
     /// How high her atlas is once rows have been laid below it, and how many of its rows are put on the GPU
-    /// (`render::upload_rows`): what her mesh's places in the atlas are shares of (`uv_rect`). Set with her atlas.
+    /// (`upload_rows`): what her mesh's places in the atlas are shares of (`uv_rect`). Set with her atlas.
     #[serde(skip)]
     pub(crate) atlas_rows: Option<(usize, usize)>,
     /// Her atlas as the package gives it, nothing patched into it or laid below it, for her modelled arms to be taken
@@ -1659,6 +1659,7 @@ impl Rig {
     pub fn read(manifest: &[u8], atlas_png: &[u8]) -> Result<Rig, RigError> {
         let mut playback = Playback::read(manifest)?;
         crate::pose_key::keep(&mut playback, manifest);
+        crate::brow_order::brows_over_face(&mut playback);
         let (width, height, rgba) = Atlas::straight(atlas_png)?;
         playback.atlas_read_height = Some(height as usize);
         playback.atlas_alpha = Some(AtlasAlpha { width: width as usize, height: height as usize, alpha: std::sync::Arc::new(rgba.iter().skip(3).step_by(4).copied().collect()) });
@@ -1744,9 +1745,33 @@ impl Rig {
         crate::mouth::reserve(&mut playback, &mut pixels);
         let height = pixels.height as u32;
         let read = playback.atlas_read_height.map_or(height, |h| (h as u32).min(height)).max(1);
-        playback.atlas_rows = Some((height as usize, crate::render::upload_rows(&playback, height, read) as usize));
+        playback.atlas_rows = Some((height as usize, upload_rows(&playback, height, read) as usize));
         let mut rgba = pixels.into_drawn();
         premultiply(&mut rgba);
         Ok(Rig { playback, atlas: Atlas::with_mips(width, height, rgba) })
     }
+}
+
+/// How many of the atlas's `height` rows `Renderer::new` puts on the GPU, `read` of them the package's: the package's
+/// alone, as the reference player's atlas has nothing below them, its levels made from that size (`generateMipmap` reads
+/// each level at the middle of each texel of the one above) and her mesh's places in it the package's to the bit
+/// (`Playback::uv_rect`); all of them should a layer read from the atlas reach below the package's rows (`past_rows`;
+/// none of the packages does), which the package's alone would not hold: read where it is, rather than at the last row.
+pub(crate) fn upload_rows(playback: &Playback, height: u32, read: u32) -> u32 {
+    if past_rows(playback, height, read).is_empty() { read } else { height }
+}
+
+/// The layers read from the atlas (neither a piece cut out of its layer nor her painted mouth, drawn from pictures of
+/// their own) whose place in it reaches below the package's `rows` of the atlas's `height` (by more than a hundredth of
+/// a row, past the roundings of the atlas's place rescaled in `f32` as rows are laid below it).
+pub(crate) fn past_rows(playback: &Playback, height: u32, rows: u32) -> Vec<usize> {
+    let mouth = playback.continuous_mouth.as_ref().map(|m| m.layer);
+    playback
+        .layers
+        .iter()
+        .enumerate()
+        .filter(|&(i, l)| l.cut.is_none() && Some(i) != mouth)
+        .filter(|(_, l)| (l.atlas.y as f64 + l.atlas.h as f64) * height as f64 > rows as f64 + 1e-2)
+        .map(|(i, _)| i)
+        .collect()
 }

@@ -377,13 +377,19 @@ impl Stage {
     /// whether or not `atlas` is given, and without one does not turn: a playback `Rig::read` did not read (one from
     /// `Playback::read` alone) has none of what is read at load, that outline among it, and does not turn its head.
     pub fn new(playback: &Playback, mesh: &Mesh, atlas: Option<&Atlas>) -> Stage {
+        Stage::new_with(playback, mesh, atlas, true)
+    }
+
+    /// `new`, its gesture arms' models played, or (not `modelled`) left aside: those arms are then raised flat, as those
+    /// that carry no model.
+    pub(crate) fn new_with(playback: &Playback, mesh: &Mesh, atlas: Option<&Atlas>, modelled: bool) -> Stage {
         let mut body = Body::new(playback, &mesh.ranges, &mesh.rest, atlas);
         let earwear = Earwear::new(playback, mesh, atlas);
         let mut pieces = Pieces::new(playback, mesh);
         let mut swings = swings(playback, mesh);
         // A side whose gesture arms carry a model plays them as it, and raises flat those that carry none. Its picture's
         // foot is not followed by what swings on its own, as the web's layers have it (`piecePhysics`, `earwearPhysics`).
-        let modelled = atlas.map_or_else(Default::default, |atlas| {
+        let modelled = atlas.filter(|_| modelled).map_or_else(Default::default, |atlas| {
             crate::arm3d::arms::Arms::bind(playback, mesh, atlas, |layer| swings.iter().any(|(l, _)| *l == layer) || earwear.hangs(layer) || pieces.holds(layer))
         });
         swings.retain(|(layer, swing)| swing.given || crate::piece_swing::deformed_by_vertex(playback, &playback.layers[*layer]));
@@ -809,6 +815,7 @@ impl Stage {
             self.figure.own_opacities(own_face.as_deref(), &covering, &mut shown);
             let asked = self.gestures.follow(d, &self.modelled.gestures());
             self.modelled.request(&asked);
+            self.modelled.wave_at([(d[Key::handWaveRateL], d[Key::handWaveReachL]), (d[Key::handWaveRateR], d[Key::handWaveReachR])]);
             // (Her modelled arm first: a gesture arm comes up in the frame that is gone.)
             self.modelled.make_way(self.gestures.calls());
             self.modelled.apply_opacity(t, frame.loop_seconds, &mut shown);
@@ -1101,7 +1108,8 @@ const BROW_OVER_HAIR_OUT: f64 = 0.7;
 
 /// How much of her brows shows through her front hair as `d` moves them (`browOverHair`).
 pub(crate) fn brow_over_hair(d: &Driver) -> f64 {
-    let each = [(d[Key::brow] as f32).abs(), (d[Key::browAngL] as f32 + d[Key::browAngSym] as f32).abs(), (d[Key::browAngR] as f32 - d[Key::browAngSym] as f32).abs()];
+    let [left, right] = crate::driver::brow_lifts(d);
+    let each = [(left as f32).abs(), (right as f32).abs(), (d[Key::browAngL] as f32 + d[Key::browAngSym] as f32).abs(), (d[Key::browAngR] as f32 - d[Key::browAngSym] as f32).abs()];
     // `Math.max`: any NaN makes it NaN, and NaN is not past the start.
     let moved = if each.iter().any(|v| v.is_nan()) { f64::NAN } else { each.iter().fold(0f32, |m, v| m.max(*v)) as f64 };
     if moved.is_nan() || moved <= BROW_OVER_HAIR_FROM {

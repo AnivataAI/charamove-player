@@ -28,6 +28,15 @@ pub(crate) fn bone_borne(a: V3, b: V3, c: V3, d: V3, p: [f64; 2]) -> [f64; 2] {
     [c[0] + vx * along - vy * off, c[1] + vy * along + vx * off]
 }
 
+/// `arm3DRestCorners`: the corners (x, y each, clockwise from the top left) of the portrait's hanging forearm (its
+/// `rect`, the arm's points hanging `at`) where the forearm runs from `elbow` to `wrist` now. By the forearm alone:
+/// fitted to the whole arm, an arm that bends as she sways would shear it, and it would come out beside the modelled
+/// one.
+pub(crate) fn rest_corners([x, y, w, h]: [f64; 4], at: &[f64], elbow: V3, wrist: V3) -> Vec<f64> {
+    let (e, to) = ([at[2], at[3], 0.0], [at[4], at[5], 0.0]);
+    [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].iter().flat_map(|p| bone_borne(e, to, elbow, wrist, *p)).collect()
+}
+
 /// `arm3DUpperSide`: which side of the elbow's middle a point of the canvas lies, `n·p + c` over 0 on the upper arm's, under
 /// on the forearm's, as [nx, ny, c]. Of an arm folded onto itself, neither.
 pub(crate) fn upper_side(s: V3, e: V3, w: V3) -> [f64; 3] {

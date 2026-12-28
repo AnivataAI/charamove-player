@@ -187,8 +187,11 @@ uniform sampler2D uSrc; uniform vec4 uRect; uniform float uMinFace; uniform floa
 uniform vec4 uOver; uniform float uOverR; uniform vec2 uView; uniform vec2 uOverRows;
 // Only this far (uInset, the picture's pixels) inside what the picture draws of the arm: its outline left out.
 uniform float uInset;
+// Nothing of the picture (its pixels) past this line: x * uUpTo.x + y * uUpTo.y over uUpTo.z.
+uniform vec3 uUpTo;
 out vec4 o;
 void main() {
+  if (dot(vSrc * uView, uUpTo.xy) > uUpTo.z) discard;
   if (uOverR > 0.0 && vV >= uOverRows.x && vV < uOverRows.y) {
     vec2 p = vSrc * uView - uOver.xy, d = uOver.zw - uOver.xy;
     if (length(p - d * clamp(dot(p, d) / max(1e-6, dot(d, d)), 0.0, 1.0)) < uOverR) discard;
@@ -538,6 +541,8 @@ void main() {
   o = vec4(uTone * m.r, m.r);
 }`
 
+const ARM_FLAT = 'if (uFlat > 0.0) o = vec4(vec2(128.0 / 255.0), uFlat, 1.0) * o.a;'
+
 /**
  * The arm's target laid on the figure, nothing below the picture's foot (uFoot: x, y pairs left to right) nor past its cut sides.
  * With uFlat, not its colours but its surface for the light (docs/light.md §5): flat, at that height.
@@ -561,5 +566,10 @@ void main() {
   // One pixel's slack: the edge pixel itself, half the figure's, keeps the arm's half too.
   if (p.x < uSides.x - uToView.x || p.x > uSides.y + uToView.x) discard;
   o = texture(uArm, uv) * uAlpha;
-  if (uFlat > 0.0) o = vec4(vec2(128.0 / 255.0), uFlat, 1.0) * o.a;
+  ${ARM_FLAT}
 }`
+
+/** The same coverage to the pixel, drawn as `uPart` alone in place of the arm's colours (partShares.ts). */
+export const COMPOSITE_SHARES_FS = COMPOSITE_FS
+  .replace('uniform float uFlat;', 'uniform vec3 uPart;')
+  .replace(ARM_FLAT, 'o = vec4(uPart, 1.0) * o.a;')
