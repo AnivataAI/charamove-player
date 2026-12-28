@@ -8,21 +8,24 @@ const ELBOW_FROM = [0.45, 0.3, 0.6] as const
 const STEP = 0.01
 const ELBOW_ROWS = 10
 const ACROSS = 7
-// The cuff's own colour is that of the rows this far short of the sleeve's end (its mouth's shaded lining left out, and what
-// lies past it: the arm's skin).
-const CUFF_ROWS = [0.15, 0.03] as const
-// A cuff no further off the elbow's cloth than this (the three channels, 0–255, taken together as a distance) is the same cloth.
-const APART = 60
-// How much of a row may look like the cuff and be the sleeve still (a fold's light, a stitch).
-const STRAY = 0.1
+// Short of the sleeve's end by this much: its mouth's shaded lining, and past it the arm's skin.
+const MOUTH = 0.03
+// Colours are counted in boxes this wide (0–255), each shared between the boxes nearest it.
+const BOX = 20
+// What of either side of a cuff's edge must be drawn, at the least: two rows of it, near enough.
+const FEWEST = 20
+// How well the sleeve's colours to one side of an edge must tell from those to the other (0 not at all, 1 wholly) for it to
+// be a cuff's: less is the folds and the print of one cloth.
+const TOLD = 0.15
+// What changes colour further from the sleeve's end than this is no cuff (a sleeve in shade at the elbow).
+const LONGEST = 0.5
 // A line of the sleeve's own colour across the cuff, no wider than this many rows, is the cuff's still: past it most of a row is.
 const LINE = 6
 const MOSTLY = 0.5
-// What changes colour further from the sleeve's end than this is no cuff (a sleeve in shade at the elbow).
-const LONGEST = 0.5
-// Its edge runs aslant, over this many rows at most (what goes on past them is the sleeve's: a fold's light along it), and
-// its outline is short of it.
+// A cuff's edge runs aslant, over this many rows at most, down to where no more of a row than this
+// is the cuff's (what goes on past them is the sleeve's: a fold's light along it); and its outline is short of it.
 const ASLANT = 8
+const STRAY = 0.1
 const SHORT = 0.02
 
 /** Where a bust's elbow takes the cloth its picture does not show: how far off each piece reads it (the picture's pixels), and the line none is read past (`x * upTo[0] + y * upTo[1] <= upTo[2]`). */
@@ -40,7 +43,7 @@ export function arm3DPlainSleeve(arm: Uint8ClampedArray, width: number, height: 
   const seen = Math.hypot(fx, fy)
   if (seen < 1e-6) return Infinity
   const drawn = shape.drawnRadius ? { ...shape, radius: shape.drawnRadius } : shape
-  const end = shape.cuff - CUFF_ROWS[1]
+  const end = shape.cuff - MOUTH
   const rows: number[][] = []
   const last = Math.floor(end / STEP + 1e-6)
   for (let i = -ELBOW_ROWS; i <= last; i += 1) {
@@ -60,19 +63,60 @@ export function arm3DPlainSleeve(arm: Uint8ClampedArray, width: number, height: 
     }
     rows.push(row)
   }
-  const cuffRow = Math.ceil((shape.cuff - CUFF_ROWS[0]) / STEP - 1e-6) + ELBOW_ROWS
-  const elbow = mean(rows.slice(0, 2 * ELBOW_ROWS + 1))
-  const cuff = mean(rows.slice(Math.max(0, cuffRow)))
-  if (!elbow || !cuff || apart(cuff, elbow, 0) < APART * APART) return end
-  // (The cuff's colours at the elbow too: a pattern, no cuff to stop at.)
-  if (cuffShare(rows.slice(0, 2 * ELBOW_ROWS + 1).flat(), elbow, cuff) > 2 * STRAY) return end
-  let from = Math.max(0, cuffRow)
-  for (let i = from - 1; i >= 0 && from - i <= LINE + 1; i -= 1) {
-    if (cuffShare(rows[i], elbow, cuff) > MOSTLY) from = i
+  const from = cuffFrom(rows, Math.ceil((shape.cuff - LONGEST) / STEP - 1e-6) + ELBOW_ROWS)
+  return from === null ? end : (from - ELBOW_ROWS) * STEP - SHORT
+}
+
+/**
+ * The row of `rows` (the elbow's first) a cuff begins at: where the colours below and those above tell best from each other,
+ * whatever they are, a narrow trim's as a wide cuff's, of the places from `least` up; then down its lines and its slant.
+ * Null with no such place.
+ */
+function cuffFrom(rows: number[][], least: number): number | null {
+  const { shares, boxes } = boxed(rows)
+  const all = new Float64Array(boxes)
+  for (const [box, share] of shares.flat()) all[box] += share
+  const total = count(rows)
+  const whole = known(all, total)
+  const below = new Float64Array(boxes)
+  let found: number | null = null
+  let best = 0
+  let under = 0
+  for (let from = 1; from < rows.length; from += 1) {
+    for (const [box, share] of shares[from - 1]) below[box] += share
+    under += rows[from - 1].length / 3
+    const over = total - under
+    if (from < least || under < FEWEST || over < FEWEST) continue
+    // (What is known of a colour by the side it is on, of what there is to know: the sides' information.)
+    const gain = known(below, under) + known(all.map((share, box) => Math.max(0, share - below[box])), over) - whole
+    const told = gain / -(under * Math.log(under / total) + over * Math.log(over / total))
+    // (As good as the best is the lower one's, whichever way its last digit fell.)
+    if (told < TOLD || gain * told <= best * (1 + 1e-9)) continue
+    const edge = edgeFrom(from, least, (row) => {
+      let n = 0
+      let sum = 0
+      for (const [box, share] of shares[row]) {
+        sum += share
+        if ((all[box] - below[box]) * under > below[box] * over) n += share
+      }
+      return sum === 0 ? 0 : n / sum
+    })
+    if (edge === null) continue
+    best = gain * told
+    found = edge
   }
-  for (let n = 0; n < ASLANT && from > 0 && cuffShare(rows[from - 1], elbow, cuff) > STRAY; n += 1) from -= 1
-  const start = (from - ELBOW_ROWS) * STEP
-  return shape.cuff - start > LONGEST ? end : start - SHORT
+  return found
+}
+
+/** Where the cuff that tells best from row `from` begins, `cuffs` how much of a row is likelier its than the sleeve's; null when it is none. */
+function edgeFrom(from: number, least: number, cuffs: (row: number) => number): number | null {
+  let edge = from
+  for (let i = from - 1; i >= Math.max(0, least) && edge - i <= LINE + 1; i -= 1) {
+    if (cuffs(i) > MOSTLY) edge = i
+  }
+  for (let n = 0; n < ASLANT && edge > 0 && cuffs(edge - 1) > STRAY; n += 1) edge -= 1
+  // (The cuff's still, past all that: no edge of it, but shade going on down the sleeve.)
+  return edge > 0 && cuffs(edge - 1) > MOSTLY ? null : edge
 }
 
 /** Where the elbow's cloth is taken from: as far up the forearm as `ELBOW_FROM` says, nearer where the sleeve is its own cloth only to `plain`. */
@@ -92,30 +136,42 @@ export function arm3DElbowCloth(shape: Arm3DShape, pose: Arm3DPose, plain: numbe
   }
 }
 
-/** The mean colour of `rows`; none with too little drawn there to say. */
-function mean(rows: number[][]): [number, number, number] | null {
-  const sum: [number, number, number] = [0, 0, 0]
-  let n = 0
-  for (const row of rows) {
+/** How many colours `rows` hold. */
+function count(rows: number[][]): number {
+  return rows.reduce((n, row) => n + row.length / 3, 0)
+}
+
+/** Each row's colours as shares of the boxes they lie in (every colour one, shared between the eight nearest it), and how many boxes there are. */
+function boxed(rows: number[][]): { shares: Array<Array<[number, number]>>, boxes: number } {
+  const side = Math.ceil(256 / BOX) + 1
+  const found = new Map<number, number>()
+  const shares = rows.map((row) => {
+    const held: Array<[number, number]> = []
     for (let k = 0; k < row.length; k += 3) {
-      sum[0] += row[k]
-      sum[1] += row[k + 1]
-      sum[2] += row[k + 2]
-      n += 1
+      for (let corner = 0; corner < 8; corner += 1) {
+        let share = 1
+        let key = 0
+        for (let c = 0; c < 3; c += 1) {
+          const v = row[k + c] / BOX
+          const low = Math.floor(v)
+          const high = (corner >> c) & 1
+          share *= high ? v - low : 1 - (v - low)
+          key = key * side + low + high
+        }
+        if (share <= 0) continue
+        let box = found.get(key)
+        if (box === undefined) found.set(key, box = found.size)
+        held.push([box, share])
+      }
     }
-  }
-  return n < 20 ? null : [sum[0] / n, sum[1] / n, sum[2] / n]
+    return held
+  })
+  return { shares, boxes: found.size }
 }
 
-/** How far the colour at `at` of `a` and `b` are apart, squared. */
-function apart(a: readonly number[], b: readonly number[], at: number): number {
-  return (a[at] - b[0]) * (a[at] - b[0]) + (a[at + 1] - b[1]) * (a[at + 1] - b[1]) + (a[at + 2] - b[2]) * (a[at + 2] - b[2])
-}
-
-/** How much of `row` is nearer the cuff's colour than the elbow's (nothing drawn there: all, as the row past it). */
-function cuffShare(row: number[], elbow: [number, number, number], cuff: [number, number, number]): number {
-  if (row.length === 0) return 1
-  let n = 0
-  for (let k = 0; k < row.length; k += 3) n += apart(row, cuff, k) < apart(row, elbow, k) ? 1 : 0
-  return n / (row.length / 3)
+/** The sum over the boxes of share · ln(share / n), `n` colours in all: 0 with all in one box, the less the more they are spread. */
+function known(shares: Float64Array, n: number): number {
+  let sum = 0
+  for (const share of shares) sum += share > 0 ? share * Math.log(share / n) : 0
+  return sum
 }

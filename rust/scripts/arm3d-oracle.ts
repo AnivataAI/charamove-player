@@ -363,18 +363,20 @@ for (let i = 0; i < 60; i += 1) {
 sim.settle(restCloth, 0.5)
 out.cloth = { frames: clothFrames, settled: Array.from(sim.x) }
 // How far the forearm's sleeve is the elbow's own cloth, and where the elbow takes it from: a pale cuff from `band` up a blue
-// sleeve, its edge aslant, its light in flecks; none; one of the sleeve's own shade; a striped sleeve; a cuff with a line of the
-// sleeve's across it; a sleeve in shade at the elbow; a fold's light down it; on its bone and off it; up
-// straight and leaning over.
+// sleeve, its edge aslant, its light in flecks; none; one a shade off the sleeve's; a narrow trim; a striped sleeve; a cuff with a
+// line of the sleeve's across it; a sleeve in shade at the elbow, and that with a narrow cuff; a fold's light down it; none
+// of the elbow drawn, and a gap further up; on its bone and off it; up straight and leaning over.
 const armLayer = (band: number, pale: number[], look: string) => {
   const px = new Uint8ClampedArray(200 * 400 * 4)
   for (let y = 0; y < 400; y += 1) {
     for (let x = 0; x < 200; x += 1) {
       const t = (345 - y) / 135 + (x - 100) * 0.0005
       const off = (x * 7 + y * 13) % 11
+      const drawn = !(look === 'cut' && t < 0.12) && !(look === 'gap' && t > -0.04 && t < 0.36)
+      const shade = look === 'shaded' && t < 0.31 ? 40 : 0
       const lined = look === 'lined' && t > band + 0.08 && t < band + 0.11
       const c = (t > band && !lined) || (look === 'striped' && x % 8 < 3) || (look === 'folded' && x > 103 && x < 108) ? pale : off === 0 ? [150, 170, 230] : [90, 100, 170]
-      px.set([c[0] + off, c[1] + off, c[2] + off, Math.abs(x - 100) < 32 && y > 20 ? 255 : 0], (y * 200 + x) * 4)
+      px.set([c[0] + off - shade, c[1] + off - shade, c[2] + off - shade, Math.abs(x - 100) < 32 && y > 20 && drawn ? 255 : 0], (y * 200 + x) * 4)
     }
   }
   return px
@@ -382,7 +384,7 @@ const armLayer = (band: number, pale: number[], look: string) => {
 const pale = [235, 225, 220]
 out.elbowCloth = ([
   ['bust', 0.35, pale, ''], ['bust', 0.44, pale, ''], ['bust', 9, pale, ''], ['bust', 0.35, [110, 120, 190], ''], ['bust', 0.35, pale, 'striped'],
-  ['bust', 0.35, pale, 'lined'], ['bustLong', 0.13, [150, 165, 230], ''], ['bust', 0.4, pale, 'folded'], ['bustLeaning', 0.35, pale, ''],
+  ['bust', 0.35, pale, 'lined'], ['bustLong', 0.13, [150, 165, 230], ''], ['bust', 0.4, pale, 'folded'], ['bustLeaning', 0.35, pale, ''], ['bust', 0.53, pale, ''], ['bust', 0.4, [110, 130, 210], ''], ['bustLong', 0.83, pale, 'shaded'], ['bust', 0.4, pale, 'cut'], ['bust', 0.41, pale, 'gap'],
   ['shifted', 0.3, pale, ''], ['shiftedBare', 0.2, pale, ''], ['bustWide', 0.35, pale, ''], ['bustShort', 0.35, pale, ''], ['bustBare', 0.05, pale, ''],
 ] as const).map(([kind, band, tone, look]) => {
   const model = { bust, shifted: kinds.shifted, shiftedBare: kinds.shiftedBare, bustWide: { ...bust, drawnRadius: bust.radius.map(r => r * 1.3) }, bustShort: { ...bust, shortSleeve: 0.3 }, bustBare: { ...bust, cuff: 0.15 }, bustLong: { ...bust, cuff: 0.9 }, bustLeaning: bust }[kind] as Anime25DArmModel

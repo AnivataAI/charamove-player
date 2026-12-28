@@ -7,23 +7,23 @@ extension Arm3D {
     private static let elbowFrom = [0.45, 0.3, 0.6]
     // The sleeve's rows looked at, a step apart, from a little up the upper arm's side of the elbow; and across each.
     private static let clothStep = 0.01, elbowRows = 10, clothAcross = 7
-    /// The cuff's own colour is that of the rows this far short of the sleeve's end (its mouth's shaded lining left out, and
-    /// what lies past it: the arm's skin).
-    private static let cuffRows = (0.15, 0.03)
-    /// A cuff no further off the elbow's cloth than this (the three channels, 0–255, taken together as a distance) is the same
-    /// cloth.
-    private static let cuffApart = 60.0
-    /// How much of a row may look like the cuff and be the sleeve still (a fold's light, a stitch).
-    private static let clothStray = 0.1
-    /// A line of the sleeve's own colour across the cuff, no wider than this many rows, is the cuff's still: past it most of a
-    /// row is.
-    private static let cuffLine = 6, clothMostly = 0.5
+    /// Short of the sleeve's end by this much: its mouth's shaded lining, and past it the arm's skin.
+    private static let sleeveMouth = 0.03
+    /// Colours are counted in boxes this wide (0–255), each shared between the boxes nearest it.
+    private static let colourBox = 20.0
+    /// What of either side of a cuff's edge must be drawn, at the least: two rows of it, near enough.
+    private static let fewestColours = 20
+    /// How well the sleeve's colours to one side of an edge must tell from those to the other (0 not at all, 1 wholly) for it
+    /// to be a cuff's: less is the folds and the print of one cloth.
+    private static let cuffTold = 0.15
     /// What changes colour further from the sleeve's end than this is no cuff (a sleeve in shade at the elbow).
     private static let longestCuff = 0.5
-    /// Its edge runs aslant, over this many rows at most (what goes on past them is the sleeve's: a fold's light along it),
-    /// and its outline is short of it.
-    private static let cuffAslant = 8
-    private static let cuffShort = 0.02
+    /// A line of the sleeve's own colour across the cuff, no wider than this many rows, is the cuff's still: past it most of a
+    /// row is.
+    private static let cuffLine = 6, cuffMostly = 0.5
+    /// A cuff's edge runs aslant, over this many rows at most, down to where no more of a row than this is the cuff's (what
+    /// goes on past them is the sleeve's: a fold's light along it); and its outline is short of it.
+    private static let cuffAslant = 8, clothStray = 0.1, cuffShort = 0.02
 
     /// `Arm3DElbowCloth`: where a bust's elbow takes the cloth its picture does not show: how far off each piece reads it
     /// (the picture's pixels), and the line none is read past (`x * upTo.x + y * upTo.y <= upTo.z`).
@@ -42,7 +42,7 @@ extension Arm3D {
         if seen < 1e-6 { return .infinity }
         var drawn = shape
         if let r = shape.drawnRadius { drawn.radius = r }
-        let end = shape.cuff - cuffRows.1
+        let end = shape.cuff - sleeveMouth
         let last = asInt((end / clothStep + 1e-6).rounded(.down))
         var rows: [[V3]] = []
         for i in stride(from: -elbowRows, through: last, by: 1) {
@@ -63,23 +63,67 @@ extension Arm3D {
             }
             rows.append(row)
         }
-        let cuffRow = Swift.max(asInt(((shape.cuff - cuffRows.0) / clothStep - 1e-6).rounded(.up)) + elbowRows, 0)
-        let atElbow = Array(rows.prefix(2 * elbowRows + 1))
-        guard let elbow = meanColour(atElbow), let cuff = meanColour(Array(rows.dropFirst(cuffRow))) else { return end }
-        if apart(cuff, elbow) < cuffApart * cuffApart { return end }
-        // (The cuff's colours at the elbow too: a pattern, no cuff to stop at.)
-        if cuffShare(atElbow.flatMap { $0 }, elbow, cuff) > 2 * clothStray { return end }
-        var from = cuffRow
-        for i in stride(from: cuffRow - 1, through: 0, by: -1) {
-            if from - i > cuffLine + 1 { break }
-            if cuffShare(rows[i], elbow, cuff) > clothMostly { from = i }
+        let least = asInt(((shape.cuff - longestCuff) / clothStep - 1e-6).rounded(.up)) + elbowRows
+        guard let from = cuffFrom(rows, least) else { return end }
+        return Double(from - elbowRows) * clothStep - cuffShort
+    }
+
+    /// The row of `rows` (the elbow's first) a cuff begins at: where the colours below and those above tell best from each
+    /// other, whatever they are, a narrow trim's as a wide cuff's, of the places from `least` up; then down its lines and its
+    /// slant. Nil with no such place.
+    private static func cuffFrom(_ rows: [[V3]], _ least: Int) -> Int? {
+        let (shares, boxes) = boxed(rows)
+        var all = [Double](repeating: 0, count: boxes)
+        for row in shares { for (box, share) in row { all[box] += share } }
+        let total = colourCount(rows)
+        let whole: Double = known(all, total)
+        var below = [Double](repeating: 0, count: boxes)
+        var above = below
+        var found: Int?
+        var best = 0.0, under = 0
+        for from in stride(from: 1, to: rows.count, by: 1) {
+            for (box, share) in shares[from - 1] { below[box] += share }
+            under += rows[from - 1].count
+            let over = total - under
+            if from < least || under < fewestColours || over < fewestColours { continue }
+            // (What is known of a colour by the side it is on, of what there is to know: the sides' information.)
+            for box in 0..<boxes { above[box] = fmax(all[box] - below[box], 0) }
+            let gain: Double = known(below, under) + known(above, over) - whole
+            let u = Double(under), o = Double(over), t = Double(total)
+            let toKnow: Double = -(u * log(u / t) + o * log(o / t))
+            let told: Double = gain / toKnow
+            // (As good as the best is the lower one's, whichever way its last digit fell.)
+            if told < cuffTold || gain * told <= best * (1 + 1e-9) { continue }
+            let edge = edgeFrom(from, least) { row in
+                var n = 0.0, sum = 0.0
+                for (box, share) in shares[row] {
+                    sum += share
+                    let inSleeve: Double = below[box]
+                    if (all[box] - inSleeve) * u > inSleeve * o { n += share }
+                }
+                return sum == 0 ? 0 : n / sum
+            }
+            guard let edge else { continue }
+            best = gain * told
+            found = edge
+        }
+        return found
+    }
+
+    /// Where the cuff that tells best from row `from` begins, `cuffs` how much of a row is likelier its than the sleeve's; nil
+    /// when it is none.
+    private static func edgeFrom(_ from: Int, _ least: Int, _ cuffs: (Int) -> Double) -> Int? {
+        var edge = from
+        for i in stride(from: from - 1, through: Swift.max(least, 0), by: -1) {
+            if edge - i > cuffLine + 1 { break }
+            if cuffs(i) > cuffMostly { edge = i }
         }
         for _ in 0..<cuffAslant {
-            if from == 0 || cuffShare(rows[from - 1], elbow, cuff) <= clothStray { break }
-            from -= 1
+            if edge == 0 || cuffs(edge - 1) <= clothStray { break }
+            edge -= 1
         }
-        let start = Double(from - elbowRows) * clothStep
-        return shape.cuff - start > longestCuff ? end : start - cuffShort
+        // (The cuff's still, past all that: no edge of it, but shade going on down the sleeve.)
+        return edge > 0 && cuffs(edge - 1) > cuffMostly ? nil : edge
     }
 
     /// `arm3DElbowCloth`: where the elbow's cloth is taken from: as far up the forearm as `elbowFrom` says, nearer where the
@@ -99,28 +143,44 @@ extension Arm3D {
         return ElbowCloth(shifts: shifts, upTo: V3(fx / seen, fy / seen, start + plain * seen))
     }
 
-    /// The mean colour of `rows`; none with too little drawn there to say.
-    private static func meanColour(_ rows: [[V3]]) -> V3? {
-        var sum = V3.zero
-        var n = 0
-        for row in rows {
-            for c in row { sum += c }
-            n += row.count
+    /// How many colours `rows` hold.
+    private static func colourCount(_ rows: [[V3]]) -> Int {
+        rows.reduce(0) { $0 + $1.count }
+    }
+
+    /// Each row's colours as shares of the boxes they lie in (every colour one, shared between the eight nearest it), and how
+    /// many boxes there are.
+    private static func boxed(_ rows: [[V3]]) -> (shares: [[(box: Int, share: Double)]], boxes: Int) {
+        let side = Int((256 / colourBox).rounded(.up)) + 1
+        var found: [Int: Int] = [:]
+        let shares = rows.map { row -> [(box: Int, share: Double)] in
+            var held: [(box: Int, share: Double)] = []
+            for colour in row {
+                for corner in 0..<8 {
+                    var share = 1.0, key = 0
+                    for c in 0..<3 {
+                        let v: Double = colour[c] / colourBox
+                        let low = v.rounded(.down)
+                        let high = (corner >> c) & 1
+                        share *= high == 1 ? v - low : 1 - (v - low)
+                        key = key * side + Int(low) + high
+                    }
+                    if share <= 0 { continue }
+                    let box = found[key] ?? found.count
+                    found[key] = box
+                    held.append((box: box, share: share))
+                }
+            }
+            return held
         }
-        return n < 20 ? nil : sum / Double(n)
+        return (shares, found.count)
     }
 
-    /// How far two colours are apart, squared.
-    private static func apart(_ a: V3, _ b: V3) -> Double {
-        let d = a - b
-        return d.x * d.x + d.y * d.y + d.z * d.z
-    }
-
-    /// How much of `row` is nearer the cuff's colour than the elbow's (nothing drawn there: all, as the row past it).
-    private static func cuffShare(_ row: [V3], _ elbow: V3, _ cuff: V3) -> Double {
-        if row.isEmpty { return 1 }
-        var n = 0
-        for c in row where apart(c, cuff) < apart(c, elbow) { n += 1 }
-        return Double(n) / Double(row.count)
+    /// The sum over the boxes of share · ln(share / n), `n` colours in all: 0 with all in one box, the less the more they are
+    /// spread.
+    private static func known(_ shares: [Double], _ n: Int) -> Double {
+        var sum = 0.0
+        for share in shares where share > 0 { sum += share * log(share / Double(n)) }
+        return sum
     }
 }
