@@ -132,6 +132,19 @@ test('one painted into the hair leaves hair, not a hole', () => {
   assert.ok(texel(off.atlas, 'hair', 42, 50)[0]! < texel(off.atlas, 'hair', 57, 50)[0]!, 'it goes from the one to the other')
 })
 
+test('what is cut to the face covers no hole beside it', () => {
+  const { playback, atlas, texel } = head([
+    { name: 'hair', role: 'back-hair', at: (x, y) => inside(x, y) ? CLEAR : BROWN },
+    { name: 'face', role: 'face', at: x => x < 30 ? SKIN : CLEAR },
+    { name: 'cast', role: 'facedetail', at: x => x < 80 ? PINK : CLEAR },
+    { name: 'wear', role: 'headwear', at: (x, y) => inside(x, y) ? GOLD : CLEAR },
+  ])
+  const filled = (drawn: object) => texel(takeOff({ ...playback, ...drawn } as typeof playback, atlas, PLACE, [], [gold()]).atlas, 'hair', 50, 50)[3]! > 0
+  assert.equal(filled({}), false)
+  assert.equal(filled({ version: 10, drawing: { version: 1, clips: [{ layers: ['cast'], inside: ['face'] }] } }), true)
+  assert.equal(filled({ version: 10, drawing: { version: 1, clips: [{ layers: ['cast'], outside: ['face'] }] } }), false)
+})
+
 test('a loose strand that goes by beside the hair makes no hole of what is between them', () => {
   const { playback, atlas, texel } = head([
     { name: 'hair', role: 'front-hair', at: (x, y) => inside(x, y) ? GOLD : x < 50 || Math.abs(x - 64 - (y - 50) / 4) < 2 ? BROWN : CLEAR },

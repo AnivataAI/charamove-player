@@ -34,7 +34,7 @@ async function main(): Promise<void> {
     const { anime25dPlayback } = JSON.parse(readFileSync(new URL('manifest.json', PAINTED), 'utf8')) as { anime25dPlayback: unknown }
     const atlas = `data:image/png;base64,${readFileSync(new URL('atlas.png', PAINTED)).toString('base64')}`
     const failures: string[] = []
-    for (const part of ['run', 'runOrnaments']) {
+    for (const part of ['run', 'runOrnaments', 'runOnFace']) {
       const page = await browser.newPage()
       page.on('pageerror', error => errors.push(error.message))
       page.on('console', message => message.type() === 'error' && errors.push(message.text()))

@@ -32,6 +32,7 @@ import { Lens } from '../src/vnext/lens'
 import { readSurfaces } from '../src/vnext/load'
 import { align, painted, paintedHead } from './vnext-align'
 import { outlineOf, shadeUnderJaw } from './vnext-neck'
+import { castOnFace } from './vnext-onface'
 import { ornamentOf, ornamentPictures, takeOff } from './vnext-ornaments'
 
 const USAGE = 'usage: vnext-pack figure|hand <in dir> <out dir> [--webp QUALITY]\n       vnext-pack head <rig dir> <figure package> <out dir> [--jaw-as-drawn]'
@@ -727,11 +728,13 @@ function packHead(rig: string, figure: string, out: string, jawAsDrawn: boolean)
   const given = file.anime25dPlayback ?? file as Anime25DPlaybackDocument
   readAnime25DPlayback(given)
   const faced = featuresOverFace(given)
-  const document = expressionEyesWithEye(faced)
+  const eyed = expressionEyesWithEye(faced)
+  const { document, cast } = castOnFace(eyed)
   const playback = readAnime25DPlayback(document)
   const moved = (before: Anime25DPlaybackDocument, after: Anime25DPlaybackDocument) => before.layers.filter(layer => !after.layers.includes(layer)).map(layer => layer.name).join(', ')
   if (faced !== given) console.log(`put over the face, which hid them: ${moved(given, faced)}`)
-  if (document !== faced) console.log(`put with the eye, under the hair: ${moved(faced, document)}`)
+  if (eyed !== faced) console.log(`put with the eye, under the hair: ${moved(faced, eyed)}`)
+  if (cast.length > 0) console.log(`cast on the face, and shown nowhere else: ${cast.join(', ')}`)
   const its = readVnextManifest(JSON.parse(readFileSync(join(figure, 'figure.json'), 'utf8')))
   const { parts, atlas } = its
   const picture = parts.find(p => p.role === 'head')?.picture

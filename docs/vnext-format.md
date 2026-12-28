@@ -345,8 +345,17 @@ ornaments it looks for each of them among the head's layers, by colour, and take
 light, and where there is none the hair about it is drawn on; the face behind glasses
 or an ear-ring is left to show. Out of what is worn goes also what hung together with it there and is small beside it: the
 shadow painted about it, or the edge of a painted one that the modelled one does not cover. What is in a layer of the role `eyewear`, with the middles of both whites of the eyes within its `box`, is held by those (`by`). With more than four different lists of hair over them the least of it is left out. It prints which layers had each, and which it did not find.
+The shadow a lock of hair casts on the face goes with the lock, not with the face, and shows nowhere but on the face. A
+rig has it as a layer of its own, `facedetail-N`, over the face and under the eyes and the hair, with a turn key of its
+own, `facedetail:N`: most often the lock's, nods and all, as what a key leaves out goes with the computed head. Such a
+layer is written as a piece that follows its own key, cut to the face (docs/format.md §5.14.5, §5.15), and the package so
+as one of version 10; its name is printed. It is best painted on under the hair, where a turned head shows more of the
+face; nowhere else, as the layers at rest are to come to the picture they were taken from. A layer of that name without a
+key is of the face; one the rig itself calls a piece or cuts to another is left so; and a rig without such layers is
+packed as it is.
+
 What is painted on a face, brows, eyes, nose, mouth or what an expression adds to them, but lies under it in the package is put just over it, and an expression's eye that lies over the front hair while the eye itself lies under it goes to just over the eye; both are printed too; a package
-with none such has its playback document written as it came.
+with none such, and no such shadow, has its playback document written as it came.
 
 ## 7. Tools
 

@@ -11,6 +11,7 @@ import type { VnextHeadOrnament } from '../src/vnext/head'
 import type { Lens } from '../src/vnext/lens'
 import type { VnextSurface } from '../src/vnext/load'
 import type { Pixels, Place } from './vnext-align'
+import { drawingOf } from '../src/package/drawing'
 import { HAIR, headLayers, MOST_OVER } from '../src/vnext/head'
 import { SHOWN } from './vnext-align'
 import { asDrawn, boxAbout, scraps, seenAt } from './vnext-asdrawn'
@@ -520,7 +521,8 @@ export function takeOff(playback: Pick<Anime25DPlayback, 'layers'>, source: Pixe
     }
     // What nothing is behind now is a hole if there is hair about it. One worn on the front hair, with that all about it, had
     // it under it too: the face that is painted on behind, and the hair behind the face, are not to show there.
-    const all = solid(layers, reach)
+    const cutTo = drawingOf(playback as Anime25DPlayback)?.clips?.flatMap(({ layers, inside }) => inside ? layers : []) // Which show only where those are.
+    const all = solid(layers.filter(({ layer }) => !cutTo?.includes(layer.name)), reach)
     const strands = layers.filter(({ layer }) => HAIR.test(layer.role))
     const faces = layers.filter(({ layer }) => layer.role === 'face')
     const front = strands.filter(each => layers.indexOf(each) > layers.indexOf(faces.at(-1)!))

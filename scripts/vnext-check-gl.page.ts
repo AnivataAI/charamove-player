@@ -11,6 +11,7 @@ import { patchPose, standingPose, VNEXT_HAND_SHAPES, VnextPlayer } from '../src/
 import { atlasBitmap, bloodBitmap, readHandMesh, readSurfaces } from '../src/vnext/load'
 import { FigureMotion } from '../src/vnext/motion'
 import { VnextRenderer } from '../src/vnext/renderer'
+import { onFace } from './vnext-check-gl.onface'
 import { ornaments } from './vnext-check-gl.ornaments'
 
 const WIDTH = 420
@@ -580,6 +581,12 @@ function neckAndCollar(canvas: HTMLCanvasElement, slight: VnextFigure, hand: Vne
 export async function runOrnaments(playback: Anime25DPlaybackDocument, playbackAtlas: string): Promise<Omit<VnextGlReport, 'renderer'>> {
   const counts: Record<string, number> = {}
   return { failures: await ornaments(await figureOf(ADORNED), await handOf(), playback, playbackAtlas, counts), counts }
+}
+
+/** What a lock casts on a painted head's face, likewise. */
+export async function runOnFace(playback: Anime25DPlaybackDocument, playbackAtlas: string): Promise<Omit<VnextGlReport, 'renderer'>> {
+  const counts: Record<string, number> = {}
+  return { failures: await onFace(playback, playbackAtlas, counts), counts }
 }
 
 export async function run(playback: Anime25DPlaybackDocument, playbackAtlas: string): Promise<VnextGlReport> {
