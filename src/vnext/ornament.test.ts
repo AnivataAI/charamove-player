@@ -1,12 +1,14 @@
-import type { VnextManifest, VnextOrnament } from './format'
+import type { VnextManifest, VnextOrnament, VnextOutline, VnextSwing } from './format'
 import type { LooseState } from './motion'
 import type { VnextPose } from './pose'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { offOutline } from './bodies'
 import { ADORNED, BROAD, madeFigure, madeHand } from './figure.test-support'
 import { readHandMesh, readSurfaces } from './load'
+import { transform } from './math'
 import { FigureMotion } from './motion'
-import { headHold, holderOf } from './neck'
+import { headHold, holderOf, overDrawing } from './neck'
 import { patchPose, standingPose } from './pose'
 
 const DEG = Math.PI / 180
@@ -129,6 +131,73 @@ test('a body it would hang in pushes it out of the way', () => {
   assert.ok(Math.hypot(...pushed.end.map((v, z) => v - pushed.ball![z]!)) > 15 + 6 - 1)
 })
 
+test('what hangs over a shoulder slides off along it when the head leans, and does not go in', () => {
+  /** How far the pieces are out of a shoulder just below where they hang, at the worst, once at rest. */
+  const hung = (roll: number, solid: boolean) => {
+    const { motion, manifest } = made(ADORNED, (m) => {
+      const { swing } = m.parts.find(p => p.name === 'drop')!.ornament!
+      const { offsetX, center: [cx] } = m.drawing
+      assert.ok(offsetX !== undefined)
+      const [x, y] = swing!.joints[2]!
+      const wide = Math.abs(x - cx)
+      // It falls away to the sides, two to one, from its top beside the neck.
+      const outline: VnextOutline = { on: 'trunk', at: [cx, y, 0], top: 20, step: 5, rows: Array.from({ length: 60 }, (_, i) => [0, wide - 40 + i * 10, 60 + i, 60 + i]), gaps: [[4, 4], [4, 4]] }
+      swing!.solids = solid ? [outline] : []
+      swing!.radii = [4, 4]
+    })
+    motion.update(patchPose(standingPose(), { head: { roll } }), 0)
+    const { swing } = manifest.parts.find(p => p.name === 'drop')!.ornament!
+    const state = motion.looseState().ornaments![0]!
+    const joints = [0, 1, 2].map(i => state.slice(i * 3, i * 3 + 3) as [number, number, number])
+    const [outline] = swing!.solids as VnextOutline[]
+    const lengths = [1, 2].map(i => Math.hypot(...joints[i]!.map((v, z) => v - joints[i - 1]![z]!)))
+    const off = outline ? Math.min(...[1, 2].map(i => offOutline(outline, joints[i]!.map((v, z) => v - outline.at[z]!) as [number, number, number])?.by ?? 1e3)) : 0
+    return { off, lengths, end: joints[2]! }
+  }
+  let touched = 0
+  for (const roll of [-24, -12, 0, 12, 24]) {
+    const [free, kept] = [hung(roll, false), hung(roll, true)]
+    assert.ok(kept.off > -1, `${roll}: ${kept.off}`)
+    kept.lengths.forEach(l => assert.ok(Math.abs(l - 30) < 1.5, `${roll}: ${l}`))
+    if (Math.hypot(...kept.end.map((v, z) => v - free.end[z]!)) > 5) touched++
+  }
+  assert.ok(touched > 0, 'the shoulder is in its way in some of them')
+})
+
+test('a piece alike all round turns with the head only so far, a flat one all the way', () => {
+  const turned = (round: boolean[] | undefined) => {
+    const { motion, of } = made(ADORNED, m => m.parts.find(p => p.name === 'drop')!.ornament!.swing!.round = round)
+    motion.update(patchPose(standingPose(), { turn: 60 }), 0)
+    const { points } = of('drop')
+    return [0, 8].map(v => Math.abs(Math.atan2(points[v * 3 + 5]! - points[v * 3 + 2]!, points[v * 3 + 3]! - points[v * 3]!)) / DEG)
+  }
+  const [flat, round, mixed] = [turned(undefined), turned([true, true]), turned([true, false])]
+  flat.forEach(v => assert.ok(Math.abs(v - 60) < 2, `${v}`))
+  round.forEach(v => assert.ok(v > 20 && v < 24.1, `${v}`))
+  assert.ok(mixed[0]! < 24.1 && Math.abs(mixed[1]! - 60) < 2, `${mixed}`)
+})
+
+test('what lies on hair is kept by what is under each of its joints', () => {
+  const deep = (lies: VnextSwing['lies']) => {
+    const { motion } = made(ADORNED, (m) => {
+      const { swing } = m.parts.find(p => p.name === 'drop')!.ornament!
+      Object.assign(swing!, { solids: [], lies })
+    })
+    // Bent forward, it would hang straight down behind where it lay.
+    motion.update(patchPose(standingPose(), { head: { nod: -25 } }), 0)
+    const state = motion.looseState().ornaments![0]!
+    return [state[5]!, state[8]!] as const
+  }
+  const { joints } = made().manifest.parts.find(p => p.name === 'drop')!.ornament!.swing!
+  const under = (back: number[]) => joints.map(([x, y, z], i) => ({ at: [x, y, z - back[i]!] as [number, number, number], out: [0, 0, 1] as [number, number, number] }))
+  const [free, near, between, thick] = [deep(undefined), deep(under([0, 0, 0])), deep(under([0, 60, 0])), deep(under([10, 10, 10]))]
+  assert.ok(near[1] - free[1] > 20, `${near} ${free}`)
+  // Where there is none under its middle that goes further back, its end no further.
+  assert.ok(near[0] - between[0] > 2 && Math.abs(near[1] - between[1]) < 0.5, `${between} ${near}`)
+  // Drawn 10 off the hair and 6 thick, it may go 4 further back and no more.
+  for (const k of [0, 1] as const) assert.ok(Math.abs(near[k] - thick[k] - 4) < 0.6, `${thick} ${near}`)
+})
+
 test('stored frames are drawn again to the last bit, in any order, on another player', () => {
   for (const held of [false, true]) {
     const [first, again] = [made(), made()]
@@ -188,6 +257,33 @@ test('a painted head takes them where it has taken the place each was painted at
   const own = distance / (distance - seat.at[2])
   assert.ok(Math.abs((x - cx) * size - (seat.at[0] - cx) * own - 14) < 1e-6)
   assert.ok(Math.abs((-y - cy) * size - (-seat.at[1] - cy) * own - 5) < 1e-6)
+})
+
+test('what hangs on the head is over the place of the drawing it would be over with the head as drawn', () => {
+  const { motion, manifest, of } = made()
+  const { drawing } = manifest
+  const { center: [cx, cy], distance, offsetX } = drawing
+  const { ornament } = manifest.parts.find(p => p.name === 'pin')!
+  const { at } = ornament!.seat
+  // As near as its seat, before it, and behind it.
+  const places = [[0, 0, 0], [14, 0, 0], [0, -14, 12], [-12, 12, -9], [3, -30, 25]].map(by => at.map((v, z) => v + by[z]!))
+  const over = new Float32Array(places.length * 2)
+  for (const turn of [{ yaw: 0, nod: 0, roll: 0 }, { yaw: 0.5, nod: -0.2, roll: 0.3 }, { yaw: -1.2, nod: 0.2, roll: -0.4 }, { yaw: Math.PI / 2, nod: 0, roll: 0 }]) {
+    motion.update(standingPose(), 0)
+    const hold = headHold(motion.trunk, drawing, painter(manifest, turn, [9, -4]))(ornament!)!
+    overDrawing(hold, Float32Array.from(places.flatMap(([x, y, z]) => transform(hold, x!, y!, z!))), drawing, over)
+    places.forEach(([x, y, z], i) => {
+      const near = distance / (distance - z!)
+      const drawn = [(x! - cx) * near + cx - offsetX, (-y! - cy) * near + cy]
+      assert.ok(Math.hypot(over[i * 2]! - drawn[0]!, over[i * 2 + 1]! - drawn[1]!) < 0.01, JSON.stringify([turn, i]))
+    })
+  }
+  // As drawn that is where its picture is.
+  motion.update(standingPose(), 0)
+  const { points, ornament: shown, surface } = of('pin')
+  const all = new Float32Array(points.length / 3 * 2)
+  overDrawing(shown!.hold, points, drawing, all)
+  all.forEach((v, i) => assert.ok(Math.abs(v - surface.drawn[(i >> 1) * 3 + i % 2]!) < 0.6))
 })
 
 test('one that a painted head does not hold is not shown', () => {

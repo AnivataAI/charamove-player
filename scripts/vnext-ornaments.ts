@@ -5,7 +5,7 @@
 // player needs to hold a modelled one there: which layer drew it, and whether it hangs behind or hair lies over it.
 
 import type { Anime25DPlayback, Anime25DPlaybackLayer } from '../src/package/types'
-import type { VnextManifest, VnextOrnament, VnextPart, VnextPicture } from '../src/vnext/format'
+import type { VnextManifest, VnextOrnament, VnextOutline, VnextPart, VnextPicture } from '../src/vnext/format'
 import type { GeometryWriter } from '../src/vnext/geometry'
 import type { VnextHeadOrnament } from '../src/vnext/head'
 import type { Lens } from '../src/vnext/lens'
@@ -31,10 +31,19 @@ export interface SceneOrnament {
   joints?: Point[]
   mass?: number[]
   rad?: number[]
-  solid?: { on: 'head' | 'trunk', at: Point, r: Point }[]
+  /** 1 for a piece alike all round. */
+  round?: number[]
+  /** What of the hair is under each joint of one that lies on hair. */
+  under?: { at: Point, out: Point }[] | null
+  solid?: ({ on: 'head' | 'trunk', at: Point, r: Point } | Outline)[]
   /** With `f` texels to a drawing pixel its place is in drawing pixels; without, it and the vertices' are in texels, however fine. */
   tex: { x: number, y: number, w: number, h: number, f?: number } | null
+  /** Where the hair leaves one that is half hidden in it to be seen: told as `tex` is, and as fine. */
+  window?: { x: number, y: number, w: number, h: number, f?: number }
 }
+
+/** The trunk's outline as the pipeline tells it: `gap` for each piece at its middle and at its lower end. */
+interface Outline { on: 'trunk', at: Point, top: number, step: number, rows: [number, number, number, number][], gap: [number, number][] }
 
 /** Units of the drawing to a metre, where the scene does not say. */
 const METRE = 1100
@@ -47,6 +56,15 @@ function finenessOf([, y, z, , painted]: Float32Array, { center: [, cy], distanc
   const near = distance / (distance - z!)
   // Both have a pixel's middle at whole numbers.
   return Math.min(FINEST, Math.max(1, Math.round((painted! + 0.5) / Math.max(1, (-y! - cy) * near + cy + 0.5))))
+}
+
+/** The rows of an outline that a thing hung from the first of `joints` may come to, wherever the head takes that. */
+function within({ on, at, top, step, rows, gap }: Outline, joints: readonly Point[]): VnextOutline {
+  const [[x, y, z]] = joints as [Point]
+  const long = joints.slice(1).reduce((sum, joint, i) => sum + Math.hypot(...joint.map((v, c) => v - joints[i]![c]!)), 0)
+  // Leaned all the way over, it is as much lower as it is beside the neck now.
+  const lowest = y - long - Math.hypot(x - at[0], z - at[2])
+  return { on, at, top, step, rows: rows.slice(0, Math.max(2, Math.ceil((at[1] + top - lowest) / step) + 1)), gaps: gap }
 }
 
 /** An ornament's fields and its numbers a vertex as the package has them, from its vertices in the scene; and where its picture is. */
@@ -84,8 +102,10 @@ export function ornamentOf(p: SceneOrnament, all: readonly SceneOrnament[], vert
         masses: p.mass!,
         radii: p.rad!,
         metre: metre ?? METRE,
-        solids: (p.solid ?? []).map(({ on, at, r }) => ({ on, at: high(at), radii: r })),
-        ...(p.where === 'hair' && { lies: true }),
+        solids: (p.solid ?? []).map(solid => 'rows' in solid ? within(solid, joints) : { on: solid.on, at: high(solid.at), radii: solid.r }),
+        // Where it is not told what hair is under it, that is the plane it is fixed on.
+        ...(p.where === 'hair' && { lies: joints.map((_, i) => p.under?.[i] ?? { at: joints[0]!, out: seat.out }).map(({ at, out }) => ({ at: high(at), out })) }),
+        ...(p.round?.some(Boolean) && { round: p.round.map(Boolean) }),
       },
       sides: geometry.floats(sides!, 2),
     }),

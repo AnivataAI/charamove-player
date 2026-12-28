@@ -19,6 +19,8 @@ const CLEAR = 5
 const BACK_CLEAR = 30
 /** How far what is worn on the head stands before it at least. */
 const BEFORE = 1.5
+/** How thick what hangs behind the figure is left, and how far before the hair there its middle lies. */
+const FLAT = { share: 0.05, off: 2.5 }
 /** How deep a head without any surface of its own is taken to be. */
 const UNKNOWN = 40
 
@@ -35,6 +37,8 @@ export class HeadRelief {
   /** The nearest and the deepest there is in each cell, and in a rim of cells round them. */
   private readonly nearest = new Float32Array(RIMMED * (RELIEF_ROWS + 2))
   private readonly deepest = new Float32Array(RIMMED * (RELIEF_ROWS + 2))
+  private laid = new Float32Array(0)
+  private readonly corners = new Float32Array((RELIEF_COLUMNS + 1) * (RELIEF_ROWS + 1))
   private readonly point = new Float64Array(3)
   private readonly at = new Float32Array(3)
   /** Where each surface's vertices are that can come near the head. */
@@ -143,29 +147,52 @@ export class HeadRelief {
    * is seen: `points` are as the viewer sees them, of which the vertices at `of` count. None where it does already.
    */
   lift(place: Readonly<Region>, points: Float32Array, of: Uint32Array): number {
-    const { depths, manifest: { drawing: { center: [cx, cy], distance } } } = this
+    const { depths } = this
     let most = 0
     for (const o of of) {
-      const z = points[o + 2]!
-      const near = distance / (distance - z)
-      const column = clamp(((points[o]! - cx) * near + cx - place.x) / place.w * RELIEF_COLUMNS - 0.5, 0, RELIEF_COLUMNS - 1.001)
-      const row = clamp(((-points[o + 1]! - cy) * near + cy - place.y) / place.h * RELIEF_ROWS - 0.5, 0, RELIEF_ROWS - 1.001)
-      const [c, r] = [Math.floor(column), Math.floor(row)]
-      const at = (r * RELIEF_COLUMNS + c) * 2
-      const below = at + RELIEF_COLUMNS * 2
-      const front = mix(mix(depths[at]!, depths[at + 2]!, column - c), mix(depths[below]!, depths[below + 2]!, column - c), row - r)
-      most = Math.max(most, front + BEFORE - z)
+      const { x, y } = this.seen(points, o)
+      const front = between((x - place.x) / place.w * RELIEF_COLUMNS - 0.5, (y - place.y) / place.h * RELIEF_ROWS - 0.5, RELIEF_COLUMNS, RELIEF_ROWS, i => depths[i * 2]!)
+      most = Math.max(most, front + BEFORE - points[o + 2]!)
     }
     return most
   }
 
-  /** How deep the back is where the viewer sees a point. */
-  behind(place: Readonly<Region>, [x, y, z]: readonly [number, number, number]): number {
+  /**
+   * Points as the viewer sees them, brought along the line of sight to right before the back, all but flat: what hangs
+   * behind the figure lies on the hair there wherever that is. Good until the next call.
+   */
+  flat(place: Readonly<Region>, points: Float32Array): Float32Array {
+    const { depths, corners } = this
     const { center: [cx, cy], distance } = this.manifest.drawing
-    const near = distance / (distance - z)
-    const column = clamp(Math.floor(((x - cx) * near + cx - place.x) / place.w * RELIEF_COLUMNS), 0, RELIEF_COLUMNS - 1)
-    const row = clamp(Math.floor(((-y - cy) * near + cy - place.y) / place.h * RELIEF_ROWS), 0, RELIEF_ROWS - 1)
-    return this.depths[(row * RELIEF_COLUMNS + column) * 2 + 1]!
+    // Where four cells meet the back is taken to be as near as the nearest of them: read between such corners it is never
+    // deeper than it is drawn, and still behind the figure.
+    corners.forEach((_, i) => {
+      const [column, row] = [i % (RELIEF_COLUMNS + 1), Math.floor(i / (RELIEF_COLUMNS + 1))]
+      const [left, right] = [Math.max(0, column - 1), Math.min(RELIEF_COLUMNS - 1, column)]
+      const [upper, lower] = [Math.max(0, row - 1) * RELIEF_COLUMNS, Math.min(RELIEF_ROWS - 1, row) * RELIEF_COLUMNS]
+      corners[i] = Math.max(depths[(upper + left) * 2 + 1]!, depths[(upper + right) * 2 + 1]!, depths[(lower + left) * 2 + 1]!, depths[(lower + right) * 2 + 1]!)
+    })
+    if (this.laid.length < points.length) this.laid = new Float32Array(points.length)
+    const laid = this.laid.subarray(0, points.length)
+    let middle = 0
+    for (let o = 2; o < points.length; o += 3) middle += points[o]! / (points.length / 3)
+    for (let o = 0; o < points.length; o += 3) {
+      const { x, y } = this.seen(points, o)
+      const back = between((x - place.x) / place.w * RELIEF_COLUMNS, (y - place.y) / place.h * RELIEF_ROWS, RELIEF_COLUMNS + 1, RELIEF_ROWS + 1, i => corners[i]!)
+      const z = back + FLAT.off + FLAT.share * (points[o + 2]! - middle)
+      const near = distance / (distance - z)
+      laid[o] = (x - cx) / near + cx
+      laid[o + 1] = -((y - cy) / near + cy)
+      laid[o + 2] = z
+    }
+    return laid
+  }
+
+  /** Where the viewer sees a point. */
+  private seen(points: Float32Array, o: number): { x: number, y: number } {
+    const { center: [cx, cy], distance } = this.manifest.drawing
+    const near = distance / (distance - points[o + 2]!)
+    return { x: (points[o]! - cx) * near + cx, y: (-points[o + 1]! - cy) * near + cy }
   }
 
   private about(surface: VnextSurface): Uint32Array {
@@ -177,6 +204,14 @@ export class HeadRelief {
     }
     return near
   }
+}
+
+/** A value of a grid between the four about a place in it, held to its edge. */
+function between(x: number, y: number, columns: number, rows: number, value: (i: number) => number): number {
+  const [column, row] = [clamp(x, 0, columns - 1.001), clamp(y, 0, rows - 1.001)]
+  const [c, r] = [Math.floor(column), Math.floor(row)]
+  const at = r * columns + c
+  return mix(mix(value(at), value(at + 1), column - c), mix(value(at + columns), value(at + columns + 1), column - c), row - r)
 }
 
 /** Gives every cell without a depth its neighbours' mean, going outward from those that have one. */

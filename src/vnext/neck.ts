@@ -50,6 +50,20 @@ export function holderOf(held: readonly { key: string }[], { key, from }: Pick<V
   return own >= 0 && holder >= 0 ? holder : own
 }
 
+/**
+ * Fills in, 2 to a point, which place of the drawing each of `points` is over: where it would be seen there if the head,
+ * which has taken the place it is held at along by `hold`, went back to how it was drawn and took the point with it.
+ */
+export function overDrawing(hold: Affine, points: Float32Array, { center: [cx, cy], distance, offsetX }: VnextManifest['drawing'], out: Float32Array): void {
+  for (let i = 0; i < points.length / 3; i++) {
+    const [x, y, z] = [points[i * 3]! - hold[3]!, points[i * 3 + 1]! - hold[7]!, points[i * 3 + 2]! - hold[11]!]
+    // A stiff move is turned back by its own columns.
+    const near = distance / (distance - (hold[2]! * x + hold[6]! * y + hold[10]! * z))
+    out[i * 2] = (hold[0]! * x + hold[4]! * y + hold[8]! * z - cx) * near + cx - offsetX
+    out[i * 2 + 1] = (-(hold[1]! * x + hold[5]! * y + hold[9]! * z) - cy) * near + cy
+  }
+}
+
 /** What takes the place an ornament has on the head at rest to where the viewer sees it; null for one the head does not hold. */
 export type HeadHold = (ornament: VnextOrnament) => Affine | null
 

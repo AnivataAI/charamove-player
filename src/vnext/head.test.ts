@@ -9,6 +9,7 @@ import { isOfHead } from './format'
 import { headLayers, headRegion, layersBehind, readVnextHeadManifest, stagedLayers, VNEXT_HEAD_FORMAT, VNEXT_HEAD_VERSION } from './head'
 import { Holding } from './holding'
 import { readHandMesh, readSurfaces } from './load'
+import { mix } from './math'
 import { FigureMotion } from './motion'
 import { headPlace, headTurnOn } from './neck'
 import { patchPose, standingPose } from './pose'
@@ -235,6 +236,14 @@ test('no pose brings the neck through the face, nor the clothes on the chest thr
               assert.ok(relief.depths[at]! > seen[2]! + part.bias, `${part.name} at yaw ${yaw}, forward ${forward}`)
               assert.ok(relief.depths[at + 1]! < seen[2]! + part.bias)
             }
+            // What hangs behind the figure is laid on the hair there: seen where it was, before the hair, behind the figure.
+            const laid = relief.flat(place, Float32Array.of(...seen, seen[0]!, seen[1]!, seen[2]! - 0.01))
+            const size = drawing.distance / (drawing.distance - laid[2]!)
+            const moved = Math.hypot((laid[0]! - drawing.center[0]) * size - (seen[0]! - drawing.center[0]) * near, (laid[1]! + drawing.center[1]) * size - (seen[1]! + drawing.center[1]) * near)
+            const [c, r] = [Math.floor(across), Math.floor(down)]
+            const back = (column: number, row: number) => relief.depths[(row * RELIEF_COLUMNS + column) * 2 + 1]!
+            const hair = mix(mix(back(c, r), back(c + 1, r), across - c), mix(back(c, r + 1), back(c + 1, r + 1), across - c), down - r)
+            assert.ok(moved < 0.01 && laid[2]! > hair + 1 && laid[2]! < seen[2]! + part.bias, `${part.name} at yaw ${yaw}, forward ${forward}: ${laid[2]} before ${hair}, ${seen[2]}`)
             met++
           }
         }

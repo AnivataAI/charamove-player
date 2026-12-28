@@ -268,7 +268,9 @@ function writeOrnaments(dir: string): void {
   const seat = { at: [512, -100, 0], out: [0, 0, 1], up: [0, 1, 0] }
   // Vertices at the depth of the drawing, where a drawing's x is 12 less than the figure's.
   const pin = { key: 'pin', kind: 'orn', cls: 6, on: 'head', shape: 'plate', where: 'hair', ride: 'head', seat, box: [495, 95, 505, 105], ...mesh([[508, -96, 0, 991.5, 191.5, 0], [516, -96, 0, 1007.5, 191.5, 0], [508, -104, 0, 991.5, 207.5, 0]]), tex: { x: 988, y: 188, ...picture(24, 24) } }
-  const drop = { key: 'drop', kind: 'orn', cls: 6, on: 'head', shape: 'hang', where: 'hair', ride: 'hairback', next: 'pin', stride: 8, order: 12, round: [1, 0], under: [{ at: [0, 0, 0] }], pin: [0, 0, 0], seat: { ...seat, at: [0, 0, 0] }, joints: [[512, -106, 2], [512, -116, 2], [512, -126, 2]], mass: [1, 2], rad: [3, 4], solid: [{ on: 'head', at: [500, -100, -50], r: [40, 50, 60] }], ...mesh([[512, -106, 0, 500.5, 106.5, 501.5, 0, 0], [512, -116, 0, 500.5, 116.5, 501.5, 1, 0.5], [512, -126, 0, 500.5, 126.5, 501.5, 0.5, 1]]), tex: { x: 498, y: 106, f: 2, ...picture(10, 42) } }
+  // Its rows go on far below what the drop comes to.
+  const outline = { on: 'trunk', at: [500, -140, 0], top: 20, step: 5, rows: Array.from({ length: 200 }, (_, i) => [0, 20 + i, 10, 9]), gap: [[3, 3], [4, 2]] }
+  const drop = { key: 'drop', kind: 'orn', cls: 6, on: 'head', shape: 'hang', where: 'hair', ride: 'hairback', next: 'pin', stride: 8, order: 12, round: [1, 0], under: [[512, -106, 1], [512, -116, 0], [512, -126, -1]].map(at => ({ at, out: [0, 0, 1], up: [0, 1, 0] })), pin: [0, 0, 0], seat: { ...seat, at: [0, 0, 0] }, joints: [[512, -106, 2], [512, -116, 2], [512, -126, 2]], mass: [1, 2], rad: [3, 4], solid: [{ on: 'head', at: [500, -100, -50], r: [40, 50, 60] }, outline], ...mesh([[512, -106, 0, 500.5, 106.5, 501.5, 0, 0], [512, -116, 0, 500.5, 116.5, 501.5, 1, 0.5], [512, -126, 0, 500.5, 126.5, 501.5, 0.5, 1]]), tex: { x: 498, y: 106, f: 2, ...picture(10, 42) }, window: { x: 497, y: 105, f: 2, ...picture(14, 46) } }
   // At the drawing's top, where half a pixel tells how fine it is; and it does not say how far it reaches.
   const stud = { key: 'stud', kind: 'orn', cls: 6, on: 'head', shape: 'plate', where: 'hair', ride: 'head', seat, ...mesh([[508, -1, 0, 991.5, 2.5, 0], [516, -1, 0, 1007.5, 2.5, 0], [508, -9, 0, 991.5, 18.5, 0]]), tex: { x: 988, y: 0, ...picture(24, 24) } }
   scene.parts.push(stud, pin, drop)
@@ -292,9 +294,10 @@ test('what is worn on the head is packed with its seat, what hangs with how it s
   assert.deepEqual(pin!.part.ornament, { key: 'pin', seat, box: [495, 95, 505, 105], fine: 2 })
   assert.deepEqual(stud!.part.ornament, { key: 'stud', seat, box: [494, 0, 506, 12], fine: 2 })
   // It goes where the one it hangs from goes, which is not on the hair behind.
-  const { sides, ...told } = drop!.part.ornament!
-  assert.deepEqual(told, { key: 'drop', seat, from: 'pin', box: [498, 106, 503, 127], fine: 2, swing: { joints: [[512, -106, 2], [512, -116, 2], [512, -126, 2]], masses: [1, 2], radii: [3, 4], metre: 900, solids: [{ on: 'head', at: [500, -100, -50], radii: [40, 50, 60] }], lies: true } })
+  const { sides, window, ...told } = drop!.part.ornament!
+  assert.deepEqual(told, { key: 'drop', seat, from: 'pin', box: [498, 106, 503, 127], fine: 2, swing: { joints: [[512, -106, 2], [512, -116, 2], [512, -126, 2]], masses: [1, 2], radii: [3, 4], metre: 900, solids: [{ on: 'head', at: [500, -100, -50], radii: [40, 50, 60] }, { on: 'trunk', at: [500, -140, 0], top: 20, step: 5, rows: [0, 1, 2, 3, 4].map(i => [0, 20 + i, 10, 9]), gaps: [[3, 3], [4, 2]] }], lies: [{ at: [512, -106, 1], out: [0, 0, 1] }, { at: [512, -116, 0], out: [0, 0, 1] }, { at: [512, -126, -1], out: [0, 0, 1] }], round: [true, false] } })
   assert.equal(sides!.count, 3)
+  assert.deepEqual([window!.x, window!.y, window!.w, window!.h, pin!.part.ornament!.window], [497, 105, 14, 46, undefined])
   // A drawing's pixels have their middles at whole numbers, whichever way the pipeline tells its texels.
   const near = (values: ArrayLike<number>) => Array.from(values, v => Math.round(v * 1000) / 1000)
   assert.deepEqual(near(pin!.drawn), [495.5, 95.5, 0, 503.5, 95.5, 0, 495.5, 103.5, 0])
@@ -302,7 +305,7 @@ test('what is worn on the head is packed with its seat, what hangs with how it s
   assert.deepEqual(near(drop!.sides!), [501, 0, 501, 1, 501, 0.5])
   assert.deepEqual([pin!, drop!].map(({ part: { picture } }) => [picture!.x, picture!.y, picture!.w, picture!.h]), [[494, 94, 24, 24], [498, 106, 10, 42]])
   const atlas = readPng(join(out, 'atlas.png'))
-  for (const { part: { picture } } of [pin!, drop!]) assert.deepEqual([...atlas.rgba.subarray((picture!.v * atlas.width + picture!.u + 5) * 4).subarray(0, 4)], [5, 15, 25, 255])
+  for (const picture of [pin!.part.picture, drop!.part.picture, window]) assert.deepEqual([...atlas.rgba.subarray((picture!.v * atlas.width + picture!.u + 5) * 4).subarray(0, 4)], [5, 15, 25, 255])
 })
 
 test('at the waist each of the drawing’s texels is left to the one part that is to show it', () => {

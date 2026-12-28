@@ -34,7 +34,8 @@ const USAGE = 'usage: vnext-pack figure|hand <in dir> <out dir> [--webp QUALITY]
 
 /** The pipeline's scene.json, as far as it is read here. Offsets are bytes into scene.bin. */
 interface SceneImage { x: number, y: number, w: number, h: number, a: number, b: number }
-interface ScenePart extends Omit<SceneOrnament, 'tex'> {
+/** `round` and `under` tell other things of a sleeve and an arm than of an ornament. */
+interface ScenePart extends Omit<SceneOrnament, 'tex' | 'window' | 'round' | 'under'> {
   nv: number
   nt: number
   v: number
@@ -42,6 +43,7 @@ interface ScenePart extends Omit<SceneOrnament, 'tex'> {
   kind: string
   cls: number
   tex: SceneImage | null
+  window?: SceneImage
   plain?: SceneImage
   back?: SceneImage
   /** Of a sleeve that is cloth all the way round: its front once the arm is raised, the colour of its inside, and by the drawing's columns its two edges. */
@@ -510,12 +512,17 @@ function packFigure(from: string, out: string, webp: number | null): void {
     const vertices = floats(p.v, p.nv * stride)
     const triangles = new Uint32Array(file.buffer, file.byteOffset + p.t, p.nt * 3)
     if (role === 'ornament') {
-      const made = ornamentOf(p, scene.parts, vertices, drawing, lens, scene.metre, geometry)
+      const made = ornamentOf(p as SceneOrnament, scene.parts as SceneOrnament[], vertices, drawing, lens, scene.metre, geometry)
       // A head has no blood on it, and what hangs there does not say so.
-      p.tex!.b = -1
+      for (const image of [p.tex!, p.window]) { if (image) image.b = -1
+}
       const picture = atlas.add(p.tex!, ...(p.stride ? [whole(p.tex!)] : []))
       // The atlas keeps the same object, to say later where in it the picture is.
       Object.assign(picture, made.place(picture))
+      if (p.window) {
+        const window = atlas.add(p.window, whole(p.window))
+        made.part.ornament!.window = Object.assign(window, made.place(window))
+      }
       // What else its scene says of it is for making it, some of it in words that mean another thing of a sleeve.
       return { ...part, ...made.part, material: 'ornament', bias: 0, triangles: geometry.indices(triangles, 3), picture }
     }

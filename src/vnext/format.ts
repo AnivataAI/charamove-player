@@ -2,6 +2,11 @@
 // skeleton with one shared modelled hand. docs/vnext-format.md describes every field. It has nothing in common with
 // the playback package of ../package: neither reads the other.
 
+import type { Json } from './reading'
+import { above, accessor, fileName, numbers, object, picture, rising, rows, VnextPackageError } from './reading'
+
+export { VnextPackageError } from './reading'
+
 export const VNEXT_FORMAT = 'charamove-vnext'
 export const VNEXT_HAND_FORMAT = 'charamove-vnext-hand'
 /** The version this player reads and scripts/vnext-pack.ts writes. */
@@ -72,6 +77,21 @@ export interface VnextRaised {
 /** What an ornament that hangs keeps out of: a body with half widths `radii`, that goes with the head or the trunk. */
 export interface VnextSolid { on: 'head' | 'trunk', at: [number, number, number], radii: [number, number, number] }
 
+/**
+ * The outline of the neck, shoulders and chest with what is worn on them, for an ornament that hangs to slide off along.
+ * Told from `at`: its first row is `top` above it, each further one `step` lower. A row has its middle, half its width,
+ * and how far it goes to the front and to the back.
+ */
+export interface VnextOutline {
+  on: 'trunk'
+  at: [number, number, number]
+  top: number
+  step: number
+  rows: [number, number, number, number][]
+  /** For the middle and the lower end of each piece, how far off it stays: no further than it was drawn. */
+  gaps: [number, number][]
+}
+
 /** An ornament that hangs: a chain of stiff pieces. For each vertex `drawn` tells its piece third, and between two pieces how far on the way. */
 export interface VnextSwing {
   /** Figure space: the pin, and then the lower end of each piece. */
@@ -81,9 +101,11 @@ export interface VnextSwing {
   radii: number[]
   /** Figure units to a metre: how soon it swings. */
   metre: number
-  solids: VnextSolid[]
-  /** It lies on hair, and goes no further into it than it was drawn. */
-  lies?: boolean
+  solids: (VnextSolid | VnextOutline)[]
+  /** For one that lies on hair, at each joint a point of the hair under it and the way out there: it goes no further in than it was drawn. */
+  lies?: { at: [number, number, number], out: [number, number, number] }[]
+  /** Which pieces are alike all round: only one side of them was drawn, and they turn with the head only so far. */
+  round?: boolean[]
 }
 
 /** A thing worn on the head: a surface of its own, closed all round. */
@@ -100,6 +122,8 @@ export interface VnextOrnament {
   box: [number, number, number, number]
   /** Texels of its picture to a drawing pixel. */
   fine: number
+  /** For one half hidden in the hair, as fine as its picture: opaque where the hair leaves it to be seen. It stays on the head while the ornament swings. */
+  window?: VnextPicture
   swing?: VnextSwing
   /** Two to a vertex, for one that hangs: the drawing x its side is painted from once it has turned, and how much. */
   sides?: VnextAccessor
@@ -272,16 +296,6 @@ export function isOfHead({ role, strand }: Pick<VnextPart, 'role' | 'strand'>): 
   return role === 'head' || role === 'backHair' || strand?.from === 'head'
 }
 
-/** Why a package could not be read: `field` names the place. */
-export class VnextPackageError extends Error {
-  override readonly name = 'VnextPackageError'
-  constructor(readonly field: string, message: string) {
-    super(`${message} (${field})`)
-  }
-}
-
-/** No measurement in a package is larger, either way: what is would come out of the arithmetic as no number at all. */
-const LARGEST = 1e6
 /** A drawing's height at most: its heights are gone through one by one. */
 const MOST_HEIGHT = 16384
 /** A thigh is felt by the skirt in as many pieces as it has measures. */
@@ -294,8 +308,6 @@ const MOST_SKIRT = 24576
 const MOST_PAIRS = 2 ** 30
 /** Parts at most: a tag has 8 bits for them, of which 0 is nothing and 255 a painted head. */
 const MOST_PARTS = 254
-/** Vertices of a surface at most: an index has 16 bits. */
-const MOST_VERTICES = 65536
 /** Rings of a surface round an arm at most: a sleeve's are smoothed over one another. */
 const MOST_RINGS = 1024
 /** The shared arm's heights that something on an arm may lie between. */
@@ -308,29 +320,6 @@ const MOST_SOLIDS = 16
 /** Joints times solids, one more for none, over all of a figure's ornaments: what a step of them takes to work out. */
 const MOST_SWINGING = 1024
 
-type Json = Record<string, unknown>
-function object(value: unknown, field: string): Json {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new VnextPackageError(field, 'This figure package is malformed')
-  return value as Json
-}
-function numbers(value: unknown, length: number, field: string): void {
-  if (!Array.isArray(value) || value.length !== length || !value.every(n => Number.isFinite(n) && Math.abs(n as number) <= LARGEST)) throw new VnextPackageError(field, `This figure package needs ${length} numbers`)
-}
-function rows(value: unknown, width: number, atLeast: number, field: string): void {
-  if (!Array.isArray(value) || value.length < atLeast) throw new VnextPackageError(field, `This figure package needs at least ${atLeast} rows`)
-  value.forEach((row, i) => numbers(row, width, `${field}[${i}]`))
-}
-function above(value: unknown, least: number, field: string): void {
-  if (!((value as number) > least)) throw new VnextPackageError(field, `This figure package needs a number above ${least}`)
-}
-/** Rows whose first number rises from each to the next. */
-function rising(value: [number, ...number[]][], field: string): void {
-  value.forEach((row, i) => i > 0 && above(row[0], value[i - 1]![0], `${field}[${i}]`))
-}
-/** A file beside the manifest: a plain name, so that a package reaches nothing outside its folder. */
-function fileName(value: unknown, field: string): void {
-  if (typeof value !== 'string' || !/^\w[\w.-]*$/.test(value)) throw new VnextPackageError(field, 'This figure package names a file that is not beside it')
-}
 function head(value: unknown, format: string): Json {
   const manifest = object(value, 'manifest')
   if (manifest.format !== format) throw new VnextPackageError('format', `This is not a ${format} package`)
@@ -338,31 +327,9 @@ function head(value: unknown, format: string): Json {
   return manifest
 }
 
-function accessor(value: unknown, type: VnextAccessor['type'], size: number, bytes: number, field: string): number {
-  const a = object(value, field)
-  if (a.type !== type) throw new VnextPackageError(`${field}.type`, 'This figure package is malformed')
-  const whole = (n: unknown) => typeof n === 'number' && Number.isInteger(n) && n >= 0
-  if (!whole(a.at) || !whole(a.count) || a.size !== size || (a.at as number) % 2 !== 0) throw new VnextPackageError(field, 'This figure package is malformed')
-  if ((a.at as number) + (a.count as number) * size * 2 > bytes) throw new VnextPackageError(field, 'This figure package points past the end of its geometry')
-  if (type === 'u16') {
-    if ((a.count as number) > MOST_VERTICES) throw new VnextPackageError(field, `This figure package has a surface of more than ${MOST_VERTICES} vertices`)
-    numbers(a.min, size, `${field}.min`)
-    numbers(a.max, size, `${field}.max`)
-    if ((a.min as number[]).some((low, c) => low > (a.max as number[])[c]!)) throw new VnextPackageError(field, 'This figure package has a range that runs backwards')
-  }
-  return a.count as number
-}
-
 /** What lies on an arm is about as long as one; what lies on the trunk is well short of the viewer. */
 function within({ min, max }: VnextAccessor, onArm: boolean, deepest: number, field: string): void {
   if (onArm ? min![1]! < ARM_LOW || max![1]! > ARM_HIGH : Math.max(Math.abs(min![2]!), Math.abs(max![2]!)) > deepest) throw new VnextPackageError(field, 'This figure package has a surface that reaches too far')
-}
-
-function picture(value: unknown, atlas: Json, field: string): void {
-  const p = object(value, field)
-  numbers([p.x, p.y, p.w, p.h, p.u, p.v], 6, field)
-  const { w, h, u, v } = p as unknown as VnextPicture
-  if (w < 1 || h < 1 || u < 0 || v < 0 || u + w > (atlas.width as number) || v + h > (atlas.height as number)) throw new VnextPackageError(field, 'This figure package has a picture outside its atlas')
 }
 
 /** Two numbers to a column of the drawing. */
@@ -394,8 +361,19 @@ function readLegs(value: unknown): Json {
   return legs
 }
 
+/** What the player relies on of an outline that something of so many pieces slides along. */
+function readOutline(outline: Json, pieces: number, field: string): void {
+  if (outline.on !== 'trunk') throw new VnextPackageError(`${field}.on`, 'This figure package has the outline of something that is not the trunk')
+  numbers([outline.top, outline.step], 2, field)
+  above(outline.step, 0, `${field}.step`)
+  rows(outline.rows, 4, 2, `${field}.rows`)
+  ;(outline.rows as number[][]).forEach((row, i) => row.slice(1).forEach(v => above(v, 0, `${field}.rows[${i}]`)))
+  rows(outline.gaps, 2, pieces, `${field}.gaps`)
+  if ((outline.gaps as unknown[]).length !== pieces) throw new VnextPackageError(`${field}.gaps`, `This figure package needs ${pieces} rows`)
+}
+
 /** What the player relies on of an ornament. */
-function readOrnament(value: unknown, drawn: VnextAccessor, bytes: number, field: string): Json {
+function readOrnament(value: unknown, atlas: Json, drawn: VnextAccessor, bytes: number, field: string): Json {
   const { count } = drawn
   const o = object(value, field)
   if (typeof o.key !== 'string' || o.key === '') throw new VnextPackageError(`${field}.key`, 'This figure package has an ornament without a key')
@@ -412,6 +390,7 @@ function readOrnament(value: unknown, drawn: VnextAccessor, bytes: number, field
   above(bottom, top!, `${field}.box`)
   numbers([o.fine], 1, `${field}.fine`)
   above(o.fine, 0, `${field}.fine`)
+  if (o.window !== undefined) picture(o.window, atlas, `${field}.window`)
   if (o.swing === undefined) {
     if (o.sides !== undefined) throw new VnextPackageError(`${field}.sides`, 'This figure package has sides on an ornament that does not hang')
     return o
@@ -434,9 +413,20 @@ function readOrnament(value: unknown, drawn: VnextAccessor, bytes: number, field
     const solid = object(value, `${at}.solids[${i}]`)
     if (solid.on !== 'head' && solid.on !== 'trunk') throw new VnextPackageError(`${at}.solids[${i}].on`, 'This figure package is malformed')
     numbers(solid.at, 3, `${at}.solids[${i}].at`)
+    if (solid.rows !== undefined) return readOutline(solid, joints.length - 1, `${at}.solids[${i}]`)
     numbers(solid.radii, 3, `${at}.solids[${i}].radii`)
     ;(solid.radii as number[]).forEach(v => above(v, 0, `${at}.solids[${i}].radii`))
   })
+  if (swing.lies === true) throw new VnextPackageError(`${at}.lies`, 'This figure package is of an earlier make, and has to be packed again')
+  if (swing.lies !== undefined) {
+    if (!Array.isArray(swing.lies) || swing.lies.length !== joints.length) throw new VnextPackageError(`${at}.lies`, 'This figure package has an ornament that does not say where all of it lies')
+    swing.lies.forEach((value, i) => {
+      const hair = object(value, `${at}.lies[${i}]`)
+      for (const each of ['at', 'out']) numbers(hair[each], 3, `${at}.lies[${i}].${each}`)
+      if (Math.abs(Math.hypot(...hair.out as number[]) - 1) > 0.01) throw new VnextPackageError(`${at}.lies[${i}].out`, 'This figure package has an ornament that lies on hair with no way out')
+    })
+  }
+  if (swing.round !== undefined && (!Array.isArray(swing.round) || swing.round.length !== joints.length - 1 || !swing.round.every(v => typeof v === 'boolean'))) throw new VnextPackageError(`${at}.round`, 'This figure package is malformed')
   if (accessor(o.sides, 'u16', 2, bytes, `${field}.sides`) !== count) throw new VnextPackageError(`${field}.sides`, 'This figure package has a vertex without its side')
   return o
 }
@@ -549,7 +539,7 @@ export function readVnextManifest(value: unknown): VnextManifest {
       rising(p.neck as [number, ...number[]][], `${field}.neck`)
     }
     if ((role === 'ornament') !== (p.ornament !== undefined)) throw new VnextPackageError(`${field}.ornament`, 'This figure package has an ornament that is not one')
-    if (role === 'ornament') readOrnament(p.ornament, p.drawn as VnextAccessor, bytes, `${field}.ornament`)
+    if (role === 'ornament') readOrnament(p.ornament, atlas, p.drawn as VnextAccessor, bytes, `${field}.ornament`)
     if (role === 'charm') numbers(p.pin, 3, `${field}.pin`)
     if (strand) {
       if (!['trunk', 'head', 'arm'].includes(strand.from as string) || ![strand.rows, strand.columns].every(n => Number.isInteger(n) && (n as number) > 0) || (strand.rows as number) * (strand.columns as number) !== count) throw new VnextPackageError(`${field}.strand`, 'This figure package has a broken strand')

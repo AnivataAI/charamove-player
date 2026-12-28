@@ -81,6 +81,7 @@ layout(location = 3) in float a_restLight;
 layout(location = 4) in vec2 a_repaint;
 layout(location = 5) in vec3 a_normal;  // as drawn, for what the trunk carries
 layout(location = 6) in float a_side;
+layout(location = 7) in vec2 a_over;    // the place of the drawing an ornament half hidden in hair is over
 ${CARRY}
 uniform bool u_carried;
 uniform vec3 u_eye;     // the middle of the view in figure x and drawing y, and the viewer's distance
@@ -94,6 +95,7 @@ out vec2 v_light;
 out vec2 v_repaint;
 out float v_depth;
 out float v_side;
+out vec2 v_over;
 vec3 whole(vec3 p) { return vec3(p.x * u_whole.x + p.z * u_whole.y, p.y, p.z * u_whole.x - p.x * u_whole.y); }
 void main() {
   vec3 point = a_point;
@@ -116,6 +118,7 @@ void main() {
   v_repaint = a_repaint;
   v_depth = point.z;
   v_side = a_side;
+  v_over = a_over;
 }
 `
 
@@ -374,6 +377,7 @@ in vec3 v_drawn;
 in vec2 v_light;
 in vec2 v_repaint;       // the drawing x its side is painted from, and how much
 in float v_depth;
+in vec2 v_over;          // the place of the drawing it is over, were the head as it was drawn
 uniform Picture u_picture;
 uniform float u_fine;    // texels to a drawing pixel
 uniform float u_sided;   // how far it has turned to a side
@@ -383,6 +387,8 @@ uniform sampler2D u_over;    // the hair that lies over it
 uniform sampler2D u_face;    // the face it has gone past
 uniform bvec2 u_covered;     // whether there is such hair, and whether it has gone past the face
 uniform vec4 u_headPlace;    // where the two are as the viewer sees them
+uniform Picture u_window;    // where the hair leaves it to be seen, a place on the head
+uniform bool u_windowed;     // whether it has such a window
 layout(location = 0) out vec4 o_color;
 layout(location = 1) out uint o_tag;
 vec4 painted(vec2 drawn) {
@@ -397,10 +403,16 @@ void main() {
     float alpha = mix(color.a, side.a, share);
     if (alpha > 0.0) color = vec4(mix(color.rgb * color.a, side.rgb * side.a, share) / alpha, alpha);
   }
+  vec2 seen = gl_FragCoord.xy / u_view.zw + u_view.xy;
+  if (u_windowed) {
+    vec2 in_ = (v_over - u_window.place.xy) * u_fine;
+    bool out_ = any(lessThan(in_, vec2(0.0))) || any(greaterThan(in_, u_window.place.zw));
+    color.a *= out_ ? 0.0 : textureLod(u_atlas, (clamp(in_, vec2(0.5), u_window.place.zw - 0.5) + u_window.at) / vec2(textureSize(u_atlas, 0)), 0.0).a;
+  }
   if (color.a < 8.0 / 255.0) discard;
   float light = clamp(1.0 + 0.3 * (max(-0.3, v_light.x) - max(-0.3, v_light.y)), 0.7, 1.12);
   color.rgb = min(vec3(1.0), color.rgb * light) * color.a;
-  vec2 at = (gl_FragCoord.xy / u_view.zw + u_view.xy - u_headPlace.xy) / u_headPlace.zw;
+  vec2 at = (seen - u_headPlace.xy) / u_headPlace.zw;
   if (u_covered.y) {
     // The face too, and all that is painted on it.
     color *= 1.0 - textureLod(u_face, at, 0.0).a;

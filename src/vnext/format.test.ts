@@ -192,6 +192,11 @@ test('an ornament that could not be held or swung is refused', () => {
   assert.equal(refused('pin', o => o.box[2] = o.box[0]), `${pin}.box`)
   assert.equal(refused('pin', o => o.fine = 0), `${pin}.fine`)
   assert.equal(refused('pin', (o, m) => o.sides = part(m, 'drop').ornament!.sides), `${pin}.sides`)
+  // As it was told before there was one to a joint.
+  assert.equal(refused('drop', o => o.swing.lies = true), `${drop}.swing.lies`)
+  // Where the hair leaves it to be seen is a picture of the atlas.
+  assert.equal(refused('pin', (o, m) => o.window = { ...part(m, 'pin').picture }), 'nothing')
+  assert.equal(refused('pin', (o, m) => o.window = { ...part(m, 'pin').picture, u: m.atlas.width }), `${pin}.window`)
   assert.equal(refused('drop', o => o.from = 'another'), 'parts')
   assert.equal(refused('drop', o => o.from = 'drop'), 'parts')
   assert.equal(refused('drop', o => o.sides.count--), `${drop}.sides`)
@@ -202,6 +207,26 @@ test('an ornament that could not be held or swung is refused', () => {
   assert.equal(refused('drop', o => o.swing.radii.pop()), `${drop}.swing.radii`)
   assert.equal(refused('drop', o => o.swing.metre = -1), `${drop}.swing.metre`)
   assert.equal(refused('drop', o => o.swing.solids[0].on = 'arm'), `${drop}.swing.solids[0].on`)
+  // An outline it slides along, where it lies on hair, and which pieces are round.
+  const outline = (change: (outline: Record<string, any>) => void) => (o: Record<string, any>) => {
+    const made = { on: 'trunk', at: [0, 0, 0], top: 20, step: 5, rows: [[0, 9, 8, 7], [0, 9, 8, 7]], gaps: [[1, 1], [1, -1]] }
+    change(made)
+    o.swing.solids = [made]
+  }
+  const first = `${drop}.swing.solids[0]`
+  assert.equal(refused('drop', outline(() => {})), 'nothing')
+  assert.equal(refused('drop', outline(o => o.on = 'head')), `${first}.on`)
+  assert.equal(refused('drop', outline(o => o.step = 0)), `${first}.step`)
+  assert.equal(refused('drop', outline(o => o.rows.pop())), `${first}.rows`)
+  assert.equal(refused('drop', outline(o => o.rows[1][3] = 0)), `${first}.rows[1]`)
+  assert.equal(refused('drop', outline(o => o.gaps.pop())), `${first}.gaps`)
+  assert.equal(refused('drop', outline(o => o.gaps.push([1, 1]))), `${first}.gaps`)
+  const hair = () => ({ at: [0, 0, 0], out: [0, 0, 1] })
+  assert.equal(refused('drop', o => o.swing.lies = [hair(), hair(), hair()]), 'nothing')
+  assert.equal(refused('drop', o => o.swing.lies = [hair(), hair()]), `${drop}.swing.lies`)
+  assert.equal(refused('drop', o => o.swing.lies = [hair(), hair(), { ...hair(), out: [0, 0, 0] }]), `${drop}.swing.lies[2].out`)
+  assert.equal(refused('drop', o => o.swing.round = [true, false]), 'nothing')
+  assert.equal(refused('drop', o => o.swing.round = [true]), `${drop}.swing.round`)
   // A vertex on a piece there is none of, and more than a frame has time for.
   assert.equal(refusedFor(m => part(m, 'drop').drawn!.min![2] = -1, ADORNED), `${at('drop', ADORNED)}.drawn`)
   assert.equal(refusedFor(m => part(m, 'drop').drawn!.max![2] = 1.5, ADORNED), `${at('drop', ADORNED)}.drawn`)

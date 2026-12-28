@@ -3,18 +3,17 @@
 // that hangs loose. Everything here is told as the viewer sees it, with the whole figure's turn already done: what
 // hangs goes on hanging down, and is swung by that turn as by any other.
 
-import type { VnextOrnament, VnextSolid, VnextSwing } from './format'
+import type { Body } from './bodies'
+import type { VnextOrnament, VnextSwing } from './format'
 import type { VnextSurface } from './load'
 import type { Affine, Vec3 } from './math'
+import { outOf } from './bodies'
 import { cross, dot, minus, plus, smoothstep, transform, turnAbout, turnAffine, turnFromTo, turnThen, unit } from './math'
 import { LIGHT, normals } from './mesh'
 import { STEP } from './strand'
 
 /** A place on the head: a point, the way out of it, and the way up along it. */
 export interface Seat { at: Vec3, out: Vec3, up: Vec3 }
-
-/** A body a hanging thing stays out of: its middle, its three axes and its half widths along them. */
-interface Body { at: Vec3, axes: [Vec3, Vec3, Vec3], radii: Vec3 }
 
 const DOWN: Vec3 = [0, -1, 0]
 /** How far off a seat the two points are by which a turn is told, in drawing units. */
@@ -28,7 +27,7 @@ const SETTLING = 720
 /** Falling, in metres a second each second. */
 const GRAVITY = 9.8
 /** Small light things hang calmer than they would by themselves: this share of what stops one dead is taken out of its swing. */
-const CALM = 0.2
+const CALM = 0.24
 /** A piece counts as no lighter than this share of the whole, or it would be flung about. */
 const LEAST_MASS = 0.06
 /** No piece hangs further from plumb than this. */
@@ -38,6 +37,8 @@ const ROUNDS = 8
 const OUTS = 2
 /** How fast a piece turns after what it hangs on, in radians a second, how much slower each further down is, and how soon it stops. */
 const TWIST = { pull: 15, further: 0.35, damp: 0.45 }
+/** One alike all round shows much the same from any side, and only one side of it was drawn: it is turned by no more than this. */
+const ROUND = 0.42
 /** No point goes faster than this many times what the whole falls in its own time. */
 const FASTEST = 2.2
 /** From which turn to which, in radians, its sides are painted from further in: the drawing has its edge only once. */
@@ -202,18 +203,20 @@ class Chain {
       let pushed = false
       for (let i = 1; i < points.length; i++) {
         const push: Vec3 = [0, 0, 0]
+        const [index, radius] = [i - 1, radii[i - 1]!]
+        const [from, end] = [index, i].map(k => transform(this.pieces[index]!, ...joints[k]!)) as [Vec3, Vec3]
         // The end of a piece, and its middle.
-        for (const along of [1, 0.5]) {
-          const drawn = toward(joints[i - 1]!, joints[i]!, along)
-          const p = transform(this.pieces[i - 1]!, ...drawn)
+        for (const along of [1, 0.5] as const) {
           if (lies) {
-            // On hair it goes no further in than it was drawn.
-            const least = Math.min(0, dot(turnedBy(m, minus(drawn, joints[0]!)), seat.out))
-            const deep = least - dot(minus(p, points[0]!), seat.out)
-            if (deep > 1e-9) push.forEach((v, z) => push[z] = further(v, seat.out[z]! * deep / along))
+            // It goes no further into the hair than it was drawn, nor is it held further off than it is thick.
+            const hair = lies[along < 1 && index > 0 ? index : i]!
+            const out = turnedBy(m, hair.out)
+            const least = Math.min(radius, dot(minus(toward(joints[index]!, joints[i]!, along), hair.at), hair.out))
+            const deep = least - dot(minus(toward(from, end, along), transform(m, ...hair.at)), out)
+            if (deep > 1e-9) push.forEach((v, z) => push[z] = further(v, out[z]! * deep / along))
           }
           bodies.forEach((body, k) => {
-            const out = outOf(body, toward(last.bodies[k]!.at, body.at, t), p, radii[i - 1]!)
+            const out = outOf(body, toward(last.bodies[k]!.at, body.at, t), { index, radius, from, to: end, along })
             if (out) push.forEach((v, z) => push[z] = further(v, out[z]! / along))
           })
         }
@@ -257,28 +260,16 @@ class Chain {
 
   /** Its pieces as its joints have them. As drawn they need not hang quite plumb: each is turned from how it was, not to where it points. */
   private pose(): void {
-    const { points, swing: { joints } } = this
+    const { points, twists, swing: { joints, round } } = this
     let at = points[0]!
     this.pieces = this.drawn.map((_, i) => {
-      const turn = turnThen(turnFromTo(DOWN, unit(minus(points[i + 1]!, points[i]!))), turnAbout([0, 1, 0], this.twists[i]!))
+      const twist = round?.[i] ? ROUND * Math.tanh(twists[i]! / ROUND) : twists[i]!
+      const turn = turnThen(turnFromTo(DOWN, unit(minus(points[i + 1]!, points[i]!))), turnAbout([0, 1, 0], twist))
       const piece = turnAffine(turn, joints[i]!, minus(at, joints[i]!))
       at = transform(piece, ...joints[i + 1]!)
       return piece
     })
   }
-}
-
-/** The way out of a body whose middle is at `middle`, for a ball of radius `r` at `p` that is in it. */
-function outOf({ axes, radii }: Body, middle: Vec3, p: Vec3, r: number): Vec3 | null {
-  const from = minus(p, middle)
-  const q = axes.map(axis => dot(axis, from))
-  const wide = radii.map(v => v + r)
-  const far = Math.hypot(...q.map((v, z) => v / wide[z]!))
-  if (far >= 1 - 1e-9) return null
-  const steep = q.map((v, z) => v / wide[z]! ** 2)
-  const size = Math.hypot(...steep) || 1
-  const by = Math.min((1 - far) * far / size || 0, 3 * r + 6) / size
-  return [0, 1, 2].map(z => (axes[0][z]! * steep[0]! + axes[1][z]! * steep[1]! + axes[2][z]! * steep[2]!) * by) as Vec3
 }
 
 /** What is told of an ornament besides its vertices. */
@@ -289,15 +280,18 @@ export interface OrnamentShown {
   readonly facing: number
   /** How far its sides are painted from further in. */
   readonly sided: number
+  /** What takes the place it has on the head at rest to where the viewer sees that. */
+  readonly hold: Affine
 }
 
 export class OrnamentMotion implements OrnamentShown {
   shown = false
   facing = 1
   sided = 0
+  hold: Affine = new Float64Array(12)
   private readonly chain: Chain | null
   private readonly normal: Float32Array
-  private readonly solids: readonly VnextSolid[]
+  private readonly solids: readonly Body['solid'][]
   /** For each vertex its piece, and between two how far on the way to the next. */
   private readonly piece: Float32Array | null
 
@@ -351,12 +345,14 @@ export class OrnamentMotion implements OrnamentShown {
    */
   pose(head: Affine, trunk: (seat: Seat) => Affine, steps: number, stored: readonly number[] | undefined, points: Float32Array, light: Float32Array): void {
     this.shown = true
+    this.hold = head
     this.facing = turnedBy(head, this.ornament.seat.out)[2]
     const { chain } = this
     if (chain) {
-      const bodies = this.solids.map(({ on, at, radii }): Body => {
+      const bodies = this.solids.map((solid): Body => {
+        const { on, at } = solid
         const as = on === 'head' ? head : trunk({ at, out: [0, 0, 1], up: [0, 1, 0] })
-        return { at: transform(as, ...at), axes: [turnedBy(as, [1, 0, 0]), turnedBy(as, [0, 1, 0]), turnedBy(as, [0, 0, 1])], radii }
+        return { at: transform(as, ...at), axes: [turnedBy(as, [1, 0, 0]), turnedBy(as, [0, 1, 0]), turnedBy(as, [0, 0, 1])], solid }
       })
       if (stored) chain.place(head, bodies, stored)
       else chain.advance(head, bodies, steps)

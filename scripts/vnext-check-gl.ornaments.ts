@@ -31,8 +31,8 @@ function middleOf(a: Uint8Array, b: Uint8Array): [number, number] {
   return [x / count, y / count]
 }
 
-/** `figure` with all that is worn on its head in one colour as clear as `alpha` says, and without the parts named. */
-async function worn(figure: VnextFigure, alpha: number, without: readonly string[] = []): Promise<VnextFigure> {
+/** `figure` with all that is worn on its head in one colour as clear as `alpha` says, without the parts named, and with hair over the right half of `halved`. */
+async function worn(figure: VnextFigure, alpha: number, without: readonly string[] = [], halved: string | null = null): Promise<VnextFigure> {
   const { width, height } = figure.manifest.atlas
   const data = new Uint8ClampedArray(width * height * 4).fill(160)
   for (let i = 3; i < data.length; i += 4) data[i] = 255
@@ -47,7 +47,13 @@ async function worn(figure: VnextFigure, alpha: number, without: readonly string
     for (let y = 0; y < picture.h; y++) {
       for (let x = picture.u; x < u; x++) data.set([20, 230, 40, Math.round(255 * alpha)], (y * width + x) * 4)
     }
-    return { ...surface, part: { ...surface.part, picture } }
+    if (surface.part.name !== halved) return { ...surface, part: { ...surface.part, picture } }
+    const window = { ...picture, u }
+    u += window.w
+    for (let y = 0; y < window.h; y++) {
+      for (let x = 0; x < window.w; x++) data.set([0, 0, 0, x < window.w / 2 ? 255 : 0], (y * width + window.u + x) * 4)
+    }
+    return { ...surface, part: { ...surface.part, picture, ornament: { ...ornament, window } } }
   })
   return { ...figure, atlas: await atlasBitmap(new ImageData(data, width, height)), blood: null, surfaces } as VnextFigure
 }
@@ -169,6 +175,15 @@ export async function ornaments(figure: VnextFigure, hand: VnextHand, plainHead:
   const [away, toward] = [await seenAt(20), await seenAt(-20)]
   tell('ornaments on the ear turned away, behind the face', away, away < toward * 0.5)
   tell('ornaments on the ear turned to the viewer', toward, toward > count * 0.5)
+  // Hair that is in no layer of its own leaves half of it to be seen, and goes with the head.
+  // It lies well before the place it is held at, as what hangs on an ear does.
+  const nearer = (of: VnextFigure): VnextFigure => ({ ...of, surfaces: of.surfaces.map(s => s.part.name === 'pin' ? { ...s, positions: s.positions.map((v, o) => o % 3 === 2 ? v + 25 : v) } : s) })
+  const [alone, halved] = [nearer(await worn(figure, 1, ['drop', 'clasp'])), nearer(await worn(figure, 1, ['drop', 'clasp'], 'pin'))]
+  for (const yaw of [-30, 0, 30]) {
+    const [nothing, whole, half] = [await draw(none!, { head: { yaw } }, before), await draw(alone, { head: { yaw } }, before), await draw(halved, { head: { yaw } }, before)]
+    const share = differing(nothing, half) / differing(nothing, whole)
+    tell(`of an ornament half hidden in hair, turned ${yaw}°, in hundredths`, share * 100, share > 0.35 && share < 0.65 && middleOf(nothing, half)[0] < middleOf(nothing, whole)[0] - 5)
+  }
   // Under the hair less of them shows, behind the figure none.
   const covered = (over: string[]) => ({ ornaments: [held('pin', 'face', { over }), held('drop', 'face', { over })] })
   const underHair = await draw(full!, {}, covered([front]))

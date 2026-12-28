@@ -184,6 +184,7 @@ space as it was drawn. It is taken along by the head as one stiff piece, by wher
 | `onBackHair` | optional: it goes with the hair behind the head |
 | `box` | where it is in the drawing: left, top, right, bottom |
 | `fine` | texels of its picture to a drawing pixel. The picture's `x` and `y` are drawing pixels all the same, its `w` and `h` texels |
+| `window` | optional, a picture as `picture` is and as fine: opaque where hair leaves it to be seen, for one half hidden in hair that is in no layer of its own. It stays on the head while the ornament swings |
 | `swing` | for one that hangs, below |
 | `sides` | with `swing`, accessor, 2 to a vertex: the drawing x its colour is taken from once it is turned, further in than the edge it was drawn with, and how far it goes over to that, 0 to 1 |
 
@@ -195,8 +196,19 @@ between two pieces how far it is on the way to the next. `swing` has:
 | `joints` | the pin, and the end of each piece: figure space, 2 to 32 |
 | `masses`, `radii` | of each piece: only how the masses are to one another tells; how far a piece keeps off what it must not go into |
 | `metre` | units to a metre, which is how fast it swings |
-| `solids` | at most 16 bodies it stays out of, and over a figure's ornaments joints times one more than solids no more than 1024 in all: `on` the `head` or the `trunk`, `at` their middle, `radii` half widths |
-| `lies` | optional: it lies on hair, and goes no further into it than it was drawn |
+| `solids` | at most 16 bodies it stays out of, and over a figure's ornaments joints times one more than solids no more than 1024 in all, below |
+| `lies` | optional, for one that lies on hair: for each joint a point `at` of the hair under it and the way `out` there. It goes no further into the hair than it was drawn |
+| `round` | optional, a truth value to a piece: whether it is alike all round. The drawing shows one side of it, and it turns with the head by no more than 24° |
+
+A solid is a rounded body, `on` the `head` or the `trunk`, `at` its middle, `radii` its half widths; or it is the outline
+of the neck, shoulders and chest with what is worn on them, along which what touches it slides off:
+
+| Field | Meaning |
+|---|---|
+| `on`, `at` | `"trunk"`, and the point the rest is told from |
+| `top`, `step` | how far above `at` the first row is, and how much lower each further one |
+| `rows` | at least 2 of four numbers: the middle, half the width, how far it goes to the front and to the back. Across a row it is \|x\|^2.3 + z² = 1 |
+| `gaps` | for each piece how far its middle and its lower end stay off: as far as it is thick, or as near as it was drawn |
 
 It hangs down whatever the head does, is turned with the head round its own length, and swings no further than 43° from
 plumb. Its picture's edges are soft; no line is drawn round it.

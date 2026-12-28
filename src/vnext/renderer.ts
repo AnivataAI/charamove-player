@@ -11,8 +11,8 @@ import { isLow, isOfHead, isOnArm } from './format'
 import { HeadCard } from './headcard'
 import { Lens } from './lens'
 import { clamp, onLine, smoothstep } from './math'
-import { holderOf } from './neck'
-import { DEPTH_RANGE, finishFragment, handFragment, KIND, linesFragment, ornamentFragment, SURFACE_VERTEX, surfaceFragment, TRAIT, WHOLE_VERTEX } from './shaders'
+import { holderOf, overDrawing } from './neck'
+import { finishFragment, handFragment, KIND, linesFragment, ornamentFragment, SURFACE_VERTEX, surfaceFragment, TRAIT, WHOLE_VERTEX } from './shaders'
 
 /** Where the canvas looks: the drawing's point at its middle (figure x, drawing y), and canvas pixels to a drawing unit. */
 export interface VnextView { x: number, y: number, scale: number }
@@ -41,6 +41,8 @@ interface Drawn {
   heights: [number, number]
   /** Of an ornament, where in its points the vertices are that are seen to lie before the head. */
   before?: Uint32Array
+  /** Of one half hidden in hair, which places of the drawing its vertices are over, and the card's buffer of them. */
+  over?: { buffer: WebGLBuffer, places: Float32Array }
 }
 interface Target { width: number, height: number, color: WebGLTexture, tags: WebGLTexture, lines: WebGLTexture, depth: WebGLRenderbuffer, frame: WebGLFramebuffer, lineFrame: WebGLFramebuffer }
 
@@ -166,6 +168,7 @@ export class VnextRenderer {
         : posed.surface.sides ?? (part.ring && isWorn(part) && !handVertices ? repainted(drawn, part.ring) : part.neck && neckWithin(drawn, part.neck))
       if (more) attribute(4, 2, more)
     }
+    const over = part.ornament?.window && { buffer: attribute(7, 2, posed.points.length / 3 * 8), places: new Float32Array(posed.points.length / 3 * 2) }
     const indices = gl.createBuffer()
     buffers.push(indices)
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices)
@@ -174,7 +177,7 @@ export class VnextRenderer {
     const above = this.figure.surfaces.slice(0, i).reduce((sum, s) => sum + (s.heights?.length ?? 0), 0)
     const kind = part.role === 'strand' && part.material !== 'lock' ? KIND.looseBand : KIND[part.material]
     const before = part.ornament && beforeHead(posed.surface.positions, part.ornament)
-    return { ...(before && { before }), posed, part, vao, points, light, buffers, tag: [i + 1, kind], heights: [above, posed.surface.heights?.[0]?.length ?? 0] }
+    return { ...(before && { before }), ...(over && { over }), posed, part, vao, points, light, buffers, tag: [i + 1, kind], heights: [above, posed.surface.heights?.[0]?.length ?? 0] }
   }
 
   private sized(width: number, height: number): Target {
@@ -297,11 +300,11 @@ export class VnextRenderer {
   }
 
   /** Hands the card where a surface's vertices are and their light, unless it carries it itself. */
-  private fill({ light, points, posed }: Drawn): void {
+  private fill({ light, points, posed }: Drawn, at = posed.points): void {
     const { gl } = this
     if (!light) return
     gl.bindBuffer(gl.ARRAY_BUFFER, points)
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, posed.points)
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, at)
     gl.bindBuffer(gl.ARRAY_BUFFER, light)
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, posed.light)
   }
@@ -344,14 +347,22 @@ export class VnextRenderer {
       gl.uniform4f(at['u_picture.place']!, picture!.x, picture!.y, picture!.w, picture!.h)
       gl.uniform2f(at['u_picture.at']!, picture!.u, picture!.v)
       gl.uniform1f(at.u_fine!, ornament.fine)
+      const { window } = ornament
+      gl.uniform1i(at.u_windowed!, Number(!!window))
+      if (window) {
+        const { buffer, places } = drawn.over!
+        overDrawing(posed.ornament!.hold, posed.points, this.figure.manifest.drawing, places)
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, places)
+        gl.uniform4f(at['u_window.place']!, window.x, window.y, window.w, window.h)
+        gl.uniform2f(at['u_window.at']!, window.u, window.v)
+      }
       gl.uniform1f(at.u_sided!, posed.ornament!.sided)
       gl.uniform2i(at.u_tag!, ...drawn.tag)
       gl.uniform1f(at.u_bias!, head && !behind ? head.relief.lift(head.place, posed.points, drawn.before!) * smoothstep(...AWAY, posed.ornament!.facing) : 0)
-      if (behind) flatten(gl, posed.points, point => head!.relief.behind(head!.place, point))
       gl.bindVertexArray(drawn.vao)
-      this.fill(drawn)
+      this.fill(drawn, behind ? head!.relief.flat(head!.place, posed.points) : posed.points)
       gl.drawElements(gl.TRIANGLES, posed.triangles.length, gl.UNSIGNED_SHORT, 0)
-      gl.depthRange(0, 1)
     }
     gl.disable(gl.BLEND)
   }
@@ -464,17 +475,6 @@ function beforeHead(positions: Float32Array, { seat: { at, out }, box: [left, to
     .filter(o => (positions[o]! - at[0]) * out[0] + (positions[o + 1]! - at[1]) * out[1] + (positions[o + 2]! - at[2]) * out[2] >= least)
   const each = Math.ceil(all.length / ASKED)
   return all.filter((_, i) => i % each === 0)
-}
-
-/** How thick what hangs behind the figure is left, and how far before the hair there its middle lies. */
-const FLAT = { share: 0.05, off: 2.5 }
-
-/** Has depths told so that a surface comes out all but flat, right before how deep `behind` tells it is there. */
-function flatten(gl: WebGL2RenderingContext, points: Float32Array, behind: (point: [number, number, number]) => number): void {
-  const middle: [number, number, number] = [0, 0, 0]
-  points.forEach((v, i) => middle[i % 3]! += v / (points.length / 3))
-  const from = 0.5 - (behind(middle) + FLAT.off - FLAT.share * middle[2]) / DEPTH_RANGE / 2
-  gl.depthRange(from - FLAT.share / 2, from + FLAT.share / 2)
 }
 
 /** Whether a part of the legs is painted anew round its sides. */
