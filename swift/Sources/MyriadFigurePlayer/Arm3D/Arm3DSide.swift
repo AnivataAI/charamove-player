@@ -904,6 +904,14 @@ extension Arm3D {
             turned = true
         }
 
+        /// `waveAt`: how fast and how far it waves, as shares of how it does by itself (what is no number: as it does).
+        mutating func waveAt(rate: Double, reach: Double) {
+            for k in gestures.indices {
+                gestures[k].motion.waveRate = rate.isFinite ? rate : 1
+                gestures[k].motion.waveReach = reach.isFinite ? reach : 1
+            }
+        }
+
         /// `applyOpacity`: steps the arm to `time` and writes the layers' opacities (`set`, by layer): the gesture's
         /// body patch shown, her drawn arm hidden while the model is.
         mutating func applyOpacity(_ time: Double, loop: Double, _ set: (Int, Double) -> Void) {
