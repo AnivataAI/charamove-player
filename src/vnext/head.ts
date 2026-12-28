@@ -46,7 +46,7 @@ export interface VnextHeadManifest {
 export interface VnextHeadOrnament {
   /** What the figure's parts call it. */
   key: string
-  /** The layer that showed it: it goes where that goes. */
+  /** The layer that showed it, or the ear it is worn on: it goes where that goes. One held by an ear, or by a layer of ear-rings, goes behind the face as the head turns its side away. */
   layer: string
   /** Points of the package's canvas it is held by, the first where it is fixed; or, with `by`, one for each of those. */
   at: [number, number][]
@@ -426,6 +426,7 @@ class StagePainter implements HeadPainter {
     this.stage?.blowHair(0)
     for (let i = 0; i < SETTLING; i++) this.stage?.tick(SETTLING_STEP)
     this.driving.settling = false
+    this.places?.forget()
     this.fresh = true
     this.look()
   }

@@ -118,6 +118,8 @@ export interface VnextOrnament {
   from?: string
   /** It is fixed to the hair behind the neck, and not to the head. */
   onBackHair?: boolean
+  /** It is worn on an ear: a painted head is packed to hold it by that ear (head.ts). */
+  onEar?: boolean
   /** Where it was drawn: left, top, right, bottom. */
   box: [number, number, number, number]
   /** Texels of its picture to a drawing pixel. */
@@ -404,7 +406,9 @@ function readOrnament(value: unknown, atlas: Json, drawn: VnextAccessor, bytes: 
     numbers([o.windowFine], 1, `${field}.windowFine`)
     above(o.windowFine, 0, `${field}.windowFine`)
   }
-  if (o.ownPicture !== undefined && typeof o.ownPicture !== 'boolean') throw new VnextPackageError(`${field}.ownPicture`, 'This figure package is malformed')
+  for (const is of ['ownPicture', 'onEar']) {
+    if (o[is] !== undefined && typeof o[is] !== 'boolean') throw new VnextPackageError(`${field}.${is}`, 'This figure package is malformed')
+  }
   if (o.armFronts !== undefined) {
     numbers(o.armFronts, 2, `${field}.armFronts`)
     if ((o.armFronts as number[]).some(share => share < 0 || share > 1)) throw new VnextPackageError(`${field}.armFronts`, 'This figure package has glasses with more of an arm before the hair than there is')

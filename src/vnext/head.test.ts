@@ -4,6 +4,7 @@ import type { StagedLayer } from './holding'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { headTurnRadians } from '../head/headTurn'
 import { bindTurnKeyform } from '../head/turnKeyforms'
 import { BROAD, madeFigure, madeHand, SKIRTED, SLIGHT } from './figure.test-support'
 import { isOfHead } from './format'
@@ -31,7 +32,7 @@ function staged(): StagedLayer[] {
 const DEG = Math.PI / 180
 const MANIFEST: VnextHeadManifest = { format: VNEXT_HEAD_FORMAT, version: VNEXT_HEAD_VERSION, playback: 'playback.json', atlas: 'atlas.png', place: { scale: 1, x: 0, y: 0 }, back: ['back-hair'] }
 
-const NO_KEYS = { layers: [] }
+const NO_KEYS = { layers: [], anchors: playback().anchors }
 
 function playback(): Anime25DPlayback {
   return JSON.parse(readFileSync(new URL('../fixtures/test-figure/manifest.json', import.meta.url), 'utf8')).anime25dPlayback
@@ -357,13 +358,29 @@ test('an ornament goes with the place in the layer it was painted on, or the nea
   near(inside!.moved, [[0, 20], [0, 40], [0, 40]])
   // (155, 50) turned a quarter round is (-50, 155).
   near(turned!.moved, [[-400, 210]])
-  // Past the face goes what is on an ear turned away, as the other player has it.
   assert.deepEqual([inside!.past, turned!.past], [false, false])
-  assert.deepEqual(new Holding(staged().map((layer, i) => ({ ...layer, behindFace: i })), { ...MANIFEST, ornaments }, NO_KEYS).read(2, 0, 0, 0).map(({ past }) => past), [false, true])
-  assert.ok(!new Holding(staged().map(layer => ({ ...layer, behindFace: 1 })), { ...MANIFEST, ornaments: [{ ...ornaments[1]!, behind: true }] }, NO_KEYS).read(2, 0, 0, 0)[0]!.past)
   // Of a breath the head is held in none.
   near(new Holding(staged(), { ...MANIFEST, ornaments }, NO_KEYS).read(1, 3, 0, 0)[0]!.moved, [[0, 13], [0, 23], [0, 23]])
   assert.deepEqual(new Holding(staged(), MANIFEST, NO_KEYS).read(1, 0, 0, 0), [])
+})
+
+test('what is held by an ear goes past the face as that is turned away', () => {
+  const layers = [{ name: 'one ear', role: 'ears' }, { name: 'other ear', role: 'ears' }, { name: 'rings', role: 'earwear' }, { name: 'hair', role: 'front-hair' }]
+  const [square] = staged()
+  const stage = layers.map(({ name }) => ({ ...square!, source: { name } }))
+  const package_ = { layers, turnKeyforms: {}, anchors: { face: { cx: 100, x0: 20, x1: 180 } } } as unknown as Anime25DPlayback
+  const ring = (key: string, layer: string, x: number, more: object = {}) => ({ key, layer, at: [[x, 62]] as [number, number][], ...more })
+  const ornaments = [ring('left', 'one ear', 10), ring('right', 'other ear', 190), ring('own', 'rings', 190), ring('middle', 'rings', 100), ring('back', 'other ear', 190, { behind: true }), ring('lock', 'hair', 190)]
+  const holding = new Holding(stage, { ...MANIFEST, ornaments }, package_)
+  const past = (yaw: number) => holding.read(1, 0, yaw, 0).filter(held => held.past).map(({ key }) => key)
+  assert.deepEqual([past(0), past(1), past(-1), past(0)], [[], ['right', 'own'], ['left'], []])
+  // Held about where it goes past, it does not go back and forth.
+  const share = DEG / headTurnRadians(true)
+  assert.deepEqual([past(share), past(3 * share), past(share), past(0)], [[], ['right', 'own'], ['right', 'own'], []])
+  // Told to forget it stands as if it had come from rest.
+  past(3 * share)
+  holding.forget()
+  assert.deepEqual(past(share), [])
 })
 
 test('glasses go by the eyes behind them, and not by a blink', () => {
@@ -374,7 +391,8 @@ test('glasses go by the eyes behind them, and not by a blink', () => {
   /** The left eye goes 40 and the right one 10 at the full turn to the right, and the face 15; the other way they keep apart as they were. */
   const turnKeyforms = { 'face': { plus: key(15, 3), minus: key(-15) }, 'eye:L': { plus: key(40), minus: key(-20) }, 'eye:R': { plus: key(10), minus: key(-20) } }
   const layers = [{ name: 'skin', role: 'face' }, { name: 'left', role: 'eyewhite', side: 'L' }, { name: 'right', role: 'eyewhite', side: 'R' }, { name: 'glasses', role: 'eyewear' }].map(layer => ({ ...layer, group: 'head' }))
-  const package_ = { layers, turnKeyforms } as unknown as Anime25DPlayback
+  const { anchors } = NO_KEYS
+  const package_ = { layers, anchors, turnKeyforms } as unknown as Anime25DPlayback
   /** The stage at half the turn: all of the face a quarter round and 7 down besides, and the eyes shut somewhere. */
   const stage = (yaw: number): StagedLayer[] => layers.map(({ name }) => ({
     source: { name },
@@ -392,16 +410,16 @@ test('glasses go by the eyes behind them, and not by a blink', () => {
   assert.equal(read(0.5).fit, true)
   // An eye whose middle alone the keys lift has as a whole not risen so far.
   const bent = { box: [0, 0, 200, 200], grid: 3, back: Array.from({ length: 18 }, (_, i) => i === 9 ? 40 : 0) }
-  const lifted = { layers, turnKeyforms: { ...turnKeyforms, 'eye:L': { plus: bent, minus: bent }, 'face': { plus: key(0), minus: key(0) } } } as unknown as Anime25DPlayback
+  const lifted = { layers, anchors, turnKeyforms: { ...turnKeyforms, 'eye:L': { plus: bent, minus: bent }, 'face': { plus: key(0), minus: key(0) } } } as unknown as Anime25DPlayback
   const rows = stage(0).map(layer => ({ ...layer, rest: [...square, 100, 100], deformed: [...square, 100, 100], indices: [0, 1, 4, 1, 3, 4, 3, 2, 4, 2, 0, 4] }))
   const [, rise] = new Holding(rows, manifest, lifted).read(1, 0, 1, 0)[0]!.moved[0]!
   assert.ok(rise < -1 && rise > -10, `${rise}`)
   // Up goes by the key for up, down by the one for down.
-  const nodding = { layers, turnKeyforms: Object.fromEntries(Object.entries(turnKeyforms).map(([name, keys]) => [name, { ...keys, up: key(0, name === 'face' ? 0 : -30), down: key(0, name === 'face' ? 0 : 20) }])) } as unknown as Anime25DPlayback
+  const nodding = { layers, anchors, turnKeyforms: Object.fromEntries(Object.entries(turnKeyforms).map(([name, keys]) => [name, { ...keys, up: key(0, name === 'face' ? 0 : -30), down: key(0, name === 'face' ? 0 : 20) }])) } as unknown as Anime25DPlayback
   const nod = (pitch: number) => new Holding(stage(0), manifest, nodding).read(1, 0, 0, pitch)[0]!.moved
   near(nod(1), [[0, -30], [0, -30]])
   near(nod(-0.5), [[0, 10], [0, 10]])
   // Where the package has no keys they go with their own layer.
-  assert.ok(!('fit' in read(0, { layers } as unknown as Anime25DPlayback)))
-  near(read(0.5, { layers } as unknown as Anime25DPlayback).moved, [[1898, 1838], [1698, 1838]])
+  assert.ok(!('fit' in read(0, { layers, anchors } as unknown as Anime25DPlayback)))
+  near(read(0.5, { layers, anchors } as unknown as Anime25DPlayback).moved, [[1898, 1838], [1698, 1838]])
 })

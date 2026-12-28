@@ -182,6 +182,7 @@ space as it was drawn. It is taken along by the head as one stiff piece, by wher
 | `seat` | `at`: the point of the head's surface it is fixed at; `out` and `up`: the way out of the head there and the way up along it, unit vectors square to each other. All in figure space |
 | `from` | optional: the key of the ornament it hangs from. It has the same seat, and goes where that one is taken if the head holds that one too |
 | `onBackHair` | optional: it goes with the hair behind the head |
+| `onEar` | optional, `true` for one worn on an ear. `vnext-pack head` has a painted head hold it by that ear then (§6); the player reads it there alone |
 | `box` | where it is in the drawing: left, top, right, bottom |
 | `fine` | texels of its picture to a drawing pixel. The picture's `x` and `y` are drawing pixels all the same, its `w` and `h` texels |
 | `ownPicture` | optional, `true` for one whose picture is not cut from the drawing but made for its surface: `drawn` and `sides` tell places in the picture then, and only `box` tells where it is in the drawing |
@@ -316,7 +317,7 @@ drawn as ever, and a page that does not import `src/vnext/head.ts` does not carr
   what is painted under it: a head with nothing behind the ear shows a slit there in the breeze already, and a wider one
   in the wind. What is worn on the head does not feel it, painted or modelled. After a `cut` all of it starts from hanging still.
 - **Ornaments.** Where the figure has something worn on the head modelled, the package's atlas has it taken out and `head.json`
-  says where it was: `key`, the `layer` that showed it, `at`, one or more points of the canvas it was painted at, `behind`
+  says where it was: `key`, the `layer` it goes with, which showed it or is the ear it is worn on (`onEar`), `at`, one or more points of the canvas it was painted at, `behind`
   if that layer is one of `back`, and `over`, the names of the layers of hair painted later that lie over it, of which a head
   may have four different lists, each the head drawn once more in every frame. The figure's surface is then drawn where
   the layer has taken those points (or, if it hangs from another the head holds, where that one's were), turned as far as the head is painted turned, before the head and under that hair. One the
@@ -338,7 +339,7 @@ drawn as ever, and a page that does not import `src/vnext/head.ts` does not carr
   On the side that turns away an arm goes past its hinge, since that is behind the face and would show through the lens
   alone: within 3°, the front that `armFronts` tells of by 7°. The hinge stays, as far forward as the rims are.
   With the head raised the arms' bent ends go into the hair, since painted ears stay a little behind what the glasses do.
-  An ear-ring on the ear that turns away goes behind the face, as the other player has it; the head is drawn once more while one is there.
+  One whose `layer` is an ear, or shows ear-rings, goes behind the face while the head is turned more than 2° to its side, and until it is back within 0.5°; on which side it is its own place tells. All of it that is over the face is hidden then, at once, also of one that hung partly over the cheek at rest. The head is drawn once more while one is there.
 - A head may have painted itself what is seen of its brows through the hair (docs/format.md §5.2).
 - `blood` does not show on a painted head.
 - `getPose()` keeps the head as it stood, so `renderPose()` draws the frame again, but for a glint on jewellery, which is
@@ -352,7 +353,7 @@ not of one picture: more than half of the places look otherwise, or they are mor
 ornaments it looks for each of them among the head's layers, by colour, and takes it out: hair painted beneath comes to
 light, and where there is none the hair about it is drawn on; the face behind glasses
 or an ear-ring is left to show. Out of what is worn goes also what hung together with it there and is small beside it: the
-shadow painted about it, or the edge of a painted one that the modelled one does not cover. What is in a layer of the role `eyewear`, with the middles of both whites of the eyes within its `box`, is held by those (`by`). With more than four different lists of hair over them the least of it is left out, but never what `armsUnder` names. It refuses names there of what is no layer of hair before the face, more than four such lists, and parts of one ornament that say different things of one arm. It prints which layers had each, and which it did not find.
+shadow painted about it, or the edge of a painted one that the modelled one does not cover. What is in a layer of the role `eyewear`, with the middles of both whites of the eyes within its `box`, is held by those (`by`). What is worn on an ear (`onEar`) is held by the ear painted nearest to its seat, whichever layer showed it: one layer may have the rings of both ears, or a ring may be painted into the hair. With no ear within 0.15 of the face's width it goes with that layer, and so does one painted behind the figure; that is printed. With more than four different lists of hair over them the least of it is left out, but never what `armsUnder` names. It refuses names there of what is no layer of hair before the face, more than four such lists, and parts of one ornament that say different things of one arm. It prints which layers had each, and which it did not find.
 The shadow a lock of hair casts on the face goes with the lock, not with the face, and shows nowhere but on the face. A
 rig has it as a layer of its own, `facedetail-N`, over the face and under the eyes and the hair, with a turn key of its
 own, `facedetail:N`: most often the lock's, nods and all, as what a key leaves out goes with the computed head. Such a

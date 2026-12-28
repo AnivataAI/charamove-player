@@ -5,7 +5,10 @@ import type { BoundTurnKeyform } from '../head/turnKeyforms'
 import type { Anime25DPlayback, Anime25DPlaybackLayer } from '../package/types'
 import type { Held } from './face'
 import type { VnextHeadManifest, VnextHeadOrnament } from './head'
+import { earSideOf } from '../clothes/earwearPhysics'
+import { headTurnRadians } from '../head/headTurn'
 import { bindTurnKeyform, turnKeyformOffset } from '../head/turnKeyforms'
+import { earBehindFace } from '../stage/layerFrameDeformation'
 
 /** Of a layer of the other player's stage, what is read here: poseStage() hands over the stage's own, but tells less of them. */
 export interface StagedLayer {
@@ -16,9 +19,10 @@ export interface StagedLayer {
   deformed: ArrayLike<number>
   indices: ArrayLike<number>
   layerTransform: ArrayLike<number>
-  /** Above 0 for an ear-ring on the ear that is turned away. */
-  behindFace?: number
 }
+
+/** What is read of the package itself. */
+type Package = Pick<Anime25DPlayback, 'layers' | 'turnKeyforms' | 'anchors'>
 
 /** A point of a layer by three of its vertices. */
 interface Point { layer: number, corners: readonly number[], shares: readonly number[] }
@@ -104,11 +108,45 @@ function wornOf({ at, by = [] }: VnextHeadOrnament, layers: readonly StagedLayer
   return eyes.length === 2 ? eyes : null
 }
 
-export class Holding {
-  private readonly points: { key: string, behind: boolean, at: VnextHeadOrnament['at'], points: (Point | null)[], worn: Worn[] | null }[]
+/** The roles of the layers an ear-ring is held by. */
+const ON_EARS = /^(?:ears|earwear)$/
 
-  constructor(private readonly layers: readonly StagedLayer[], { ornaments = [] }: VnextHeadManifest, playback: Pick<Anime25DPlayback, 'layers' | 'turnKeyforms'>) {
-    this.points = ornaments.map(ornament => ({ key: ornament.key, behind: ornament.behind ?? false, at: ornament.at, points: ornament.at.map(([x, y]) => pointIn(layers, ornament.layer, x, y)), worn: wornOf(ornament, layers, playback) }))
+interface Holder {
+  key: string
+  at: VnextHeadOrnament['at']
+  points: (Point | null)[]
+  worn: Worn[] | null
+  /** The side of the head the ear is on that it hangs from, 1 for the right of the picture; 0 for all else. */
+  side: number
+  past: boolean
+}
+
+function holderOf(ornament: VnextHeadOrnament, layers: readonly StagedLayer[], playback: Package): Holder {
+  const { key, layer, at, by, behind } = ornament
+  const rings = !by && ON_EARS.test(playback.layers.find(({ name }) => name === layer)?.role ?? '')
+  return {
+    key,
+    at,
+    points: at.map(([x, y]) => pointIn(layers, layer, x, y)),
+    worn: wornOf(ornament, layers, playback),
+    // What hangs behind the figure is behind the face as it is.
+    side: rings && !behind ? earSideOf(at[0]![0], playback.anchors.face) : 0,
+    past: false,
+  }
+}
+
+export class Holding {
+  private readonly holders: Holder[]
+  private readonly fullTurn: number
+
+  constructor(private readonly layers: readonly StagedLayer[], { ornaments = [] }: VnextHeadManifest, playback: Package) {
+    this.holders = ornaments.map(ornament => holderOf(ornament, layers, playback))
+    this.fullTurn = headTurnRadians(Boolean(playback.turnKeyforms))
+  }
+
+  /** Forgets how the head stood before: what has gone past the face stays there a little longer than it takes to go. */
+  forget(): void {
+    for (const holder of this.holders) holder.past = false
   }
 
   /**
@@ -116,10 +154,10 @@ export class Holding {
    * none. The head stands at `yaw` of its full turn and `pitch` of its full nod, up above 0.
    */
   read(scale: number, up: number, yaw: number, pitch: number): Held[] {
-    return this.points.map(({ key, behind, at, points, worn }) => ({
+    for (const holder of this.holders) holder.past = holder.side !== 0 && earBehindFace(holder.side, Math.sin(yaw * this.fullTurn), Number(holder.past)) > 0
+    return this.holders.map(({ key, past, at, points, worn }) => ({
       key,
-      // What hangs behind the figure is behind the face as it is.
-      past: !behind && (this.layers[points[0]?.layer ?? -1]?.behindFace ?? 0) > 0,
+      past,
       ...(worn && { fit: true }),
       moved: worn
         ? worn.map((each, k): [number, number] => this.before(each, at[k]!, yaw, pitch).map((v, c) => (v - at[k]![c]! + c * up) * scale) as [number, number])

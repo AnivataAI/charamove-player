@@ -118,6 +118,7 @@ export function ornamentOf(p: SceneOrnament, all: readonly SceneOrnament[], vert
     seat: { at: high(seat.at), out: seat.out, up: seat.up },
     ...(holder && { from: holder.key }),
     ...((holder ?? p).ride === 'hairback' && { onBackHair: true }),
+    ...(p.where === 'ear' && { onEar: true }),
     box,
     fine,
     ...(own && { ownPicture: true }),
@@ -192,7 +193,7 @@ export function ornamentPictures({ parts, drawing }: VnextManifest, atlas: Pixel
     const near = distance / (distance - z)
     const seat: [number, number] = [(x - cx) * near + cx - offsetX, (-y - cy) * near + cy]
     // A stiff one is held by its ends too: what it was painted on may not go quite as one.
-    return { key, box: [x0, y0, x1, y1], pixels: { width, height, rgba }, at: [seat, ...(swing ? [] : ends.filter(end => end.least < Infinity).map(end => end.at))], ...(armsUnder.some(Boolean) && { armsUnder }) }
+    return { key, box: [x0, y0, x1, y1], pixels: { width, height, rgba }, at: [seat, ...(swing ? [] : ends.filter(end => end.least < Infinity).map(end => end.at))], ...(its.some(({ onEar }) => onEar) && { onEar: true }), ...(armsUnder.some(Boolean) && { armsUnder }) }
   })
 }
 
@@ -205,6 +206,8 @@ export interface OrnamentPicture {
   pixels: Pixels
   /** Points of the drawing it is held by, the first where it is fixed. */
   at: [number, number][]
+  /** It is worn on an ear. */
+  onEar?: boolean
   /** The layers of hair its arms go under (format.ts). */
   armsUnder?: [string[] | null, string[] | null]
 }
@@ -228,6 +231,8 @@ const SAME = 40
  * may have, and more for hair where such a one shows it already, since hair may be of an ornament's colour.
  */
 const DRAWS = { worn: 0.08, alone: 0.35, too: 0.55 }
+/** Once some layer draws it, one that has only ornaments and this much of it of that one goes with it, however little it is: a scrap of a clasp may have a layer to itself. */
+const MOSTLY = 0.5
 /** How far round an ornament its soft edge is taken with it, in drawing pixels. */
 const RIM = 3.5
 /** A layer with less than this much left of it is not drawn at all. */
@@ -441,6 +446,26 @@ function eyesBehind({ layers }: Pick<Anime25DPlayback, 'layers'>, [x0, y0, x1, y
   return eyes.length === 2 ? eyes.sort((a, b) => a.at[0] - b.at[0]) : null
 }
 
+/** What is worn on an ear is fixed no further from it than this, in widths of the face. */
+const ON_EAR = 0.15
+
+/** The ear a point of the canvas is on, or the nearest one to it by what is drawn of each; null with none so near. */
+function earAt(layers: readonly { layer: Anime25DPlaybackLayer, cut: Cut }[], { rgba, width }: Pixels, x: number, y: number): string | null {
+  let ear: string | null = null
+  let least = ON_EAR * (layers.find(({ layer }) => layer.role === 'face')?.layer.w ?? 0)
+  for (const { layer, cut } of layers) {
+    if (layer.role !== 'ears') continue
+    for (let v = 0; v < cut.height; v++) {
+      for (let u = 0; u < cut.width; u++) {
+        if (rgba[((cut.top + v) * width + cut.left + u) * 4 + 3]! < OPAQUE) continue
+        const off = Math.hypot(layer.x + (u + 0.5) / cut.across - x, layer.y + (v + 0.5) / cut.down - y)
+        if (off < least) [ear, least] = [layer.name, off]
+      }
+    }
+  }
+  return ear
+}
+
 /** Of an ear not hidden by the face, this much is to be seen past the hair for that to be tucked behind it. */
 const TUCKED = 0.5
 
@@ -481,10 +506,10 @@ export function takeOff(playback: Pick<Anime25DPlayback, 'layers'>, source: Pixe
       return u >= 0 && v >= 0 && u < width && v < height && there[v * width + u] === 1
     }
   }
-  const opaqueIn = (cut: Cut) => {
+  const opaqueIn = (cut: Cut, least = THERE) => {
     let sum = 0
     for (let v = 0; v < cut.height; v++) {
-      for (let u = 0; u < cut.width; u++) sum += Number(rgba[((cut.top + v) * atlas.width + cut.left + u) * 4 + 3]! >= THERE)
+      for (let u = 0; u < cut.width; u++) sum += Number(rgba[((cut.top + v) * atlas.width + cut.left + u) * 4 + 3]! >= least)
     }
     return sum
   }
@@ -510,12 +535,15 @@ export function takeOff(playback: Pick<Anime25DPlayback, 'layers'>, source: Pixe
       }
     }
     const shares = [...shown].map(([each, sum]) => ({ ...each, share: sum / Math.max(1, area) }))
+    const texels = (fine * place.scale) ** 2
+    const mostly = ({ cut, share }: typeof shares[number]) => share * area * cut.across * cut.down >= texels * opaqueIn(cut, OPAQUE) * MOSTLY
     const worn = shares.filter(({ layer, share }) => WORN.test(layer.role) && share >= DRAWS.worn)
     const drawing = shares.filter(each => worn.includes(each) || (!WORN.test(each.layer.role) && each.share >= (worn.length > 0 ? DRAWS.too : DRAWS.alone)))
     if (drawing.length === 0) {
       report.push(`${key}: no layer of the head shows it, so it is not held there`)
       continue
     }
+    const scrap = shares.filter(each => WORN.test(each.layer.role) && each.share > 0 && !drawing.includes(each) && mostly(each))
     const own = drawing.toSorted((a, b) => Number(WORN.test(b.layer.role)) - Number(WORN.test(a.layer.role)) || b.share - a.share)[0]!
     const behind = back.includes(own.layer.name)
     // Hair drawn after it covers it wherever the two meet; what lay under the hair may have been left out of its picture, which ends beside the hair then.
@@ -532,7 +560,7 @@ export function takeOff(playback: Pick<Anime25DPlayback, 'layers'>, source: Pixe
     const under = covers(solid(later, reach)) * fine * fine >= area * UNDER
     overs.push(new Map(under ? later.map(each => [each.layer.name, covers(solid([each], reach))]) : []))
     let filled = 0
-    for (const { layer, cut } of drawing) {
+    for (const { layer, cut } of [...drawing, ...scrap]) {
       const gone = new Set<number>()
       overTexels(layer, cut, atlas, place, reach, (at, x, y) => {
         if (rgba[at + 3]! > 0 && near(x, y)) gone.add(at)
@@ -603,16 +631,19 @@ export function takeOff(playback: Pick<Anime25DPlayback, 'layers'>, source: Pixe
     if (missing?.length) throw new Error(`${key}: the head has no layers of hair before the face called ${missing.join(', ')} for an arm to go under`)
     if (armsUnder && !eyes) report.push(`${key}: it is not worn before both eyes, so its arms go under all of the hair or none`)
     const points = eyes?.map(({ at }) => at) ?? ornament.at.map(([x, y]) => canvas(x, y))
+    // It goes with the ear itself: its layer may show the rings of both, or it was painted into the hair.
+    const ear = ornament.onEar && !behind ? earAt(layers, source, ...points[0]!) : null
+    if (ornament.onEar && !ear) report.push(`${key}: it is worn on an ear, but ${behind ? 'painted behind the figure, and goes with the hair there' : 'the head has none there to hold it by'}`)
     held.push({
       key,
-      layer: own.layer.name,
+      layer: ear ?? own.layer.name,
       at: points.map(at => at.map(v => Math.round(v * 100) / 100) as [number, number]),
       ...(eyes && { by: eyes.map(({ name }) => name) }),
       ...(arms?.some(Boolean) && { arms }),
       ...(eyes && armsUnder && { armsUnder }),
       ...(behind && { behind }),
     })
-    report.push(`${key}: ${drawing.map(({ layer, share }) => `${layer.name} ${Math.round(share * 100)}%`).join(', ')}${behind ? ', behind the figure' : ''}${eyes ? ', held by both eyes' : ''}${arms?.some(Boolean) ? `, ${arms.every(Boolean) ? 'both arms' : `its ${arms[0] ? 'left' : 'right'} arm`} before the hair once turned` : ''}${under ? ', under hair' : ''}${filled > 0 ? `, ${filled} texels filled` : ''}`)
+    report.push(`${key}: ${[...drawing, ...scrap].map(({ layer, share }) => `${layer.name} ${Math.round(share * 100)}%`).join(', ')}${behind ? ', behind the figure' : ''}${eyes ? ', held by both eyes' : ear ? `, held by ${ear}` : ''}${arms?.some(Boolean) ? `, ${arms.every(Boolean) ? 'both arms' : `its ${arms[0] ? 'left' : 'right'} arm`} before the hair once turned` : ''}${under ? ', under hair' : ''}${filled > 0 ? `, ${filled} texels filled` : ''}`)
   }
   // Only now: what is beside one may be the next.
   for (const [cut, gone] of taken) scraps(atlas, cut, gone).forEach(at => rgba[at + 3] = 0)
@@ -627,7 +658,7 @@ export function takeOff(playback: Pick<Anime25DPlayback, 'layers'>, source: Pixe
   const hidden = new Set(layers.filter(({ layer, cut }) => before.has(layer) && opaqueIn(cut) < before.get(layer)! * LEFT_OVER).map(({ layer }) => layer.name))
   // By what is left of one it may tell wrong, so that is said: a pair of ear-rings of which one is modelled, say.
   for (const { layer, cut } of layers) {
-    if (layer.role === 'earwear' && !hidden.has(layer.name) && opaqueIn(cut) < before.get(layer)!) report.push(`${layer.name}: some of it is still shown, so what was taken out of it may go with the wrong ear`)
+    if (layer.role === 'earwear' && held.some(each => each.layer === layer.name) && !hidden.has(layer.name) && opaqueIn(cut) < before.get(layer)!) report.push(`${layer.name}: some of it is still shown, so what was taken out of it may go with the wrong ear`)
   }
   // The player still moves a layer it does not show, and tells by its picture what it is held by and how it hangs.
   for (const { layer, cut } of layers) {

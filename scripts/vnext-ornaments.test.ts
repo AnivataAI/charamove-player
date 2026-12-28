@@ -106,6 +106,57 @@ test('of a layer with two ornaments only the one that is modelled goes', () => {
   assert.ok(takeOff(pair, atlas, PLACE, [], [gold()]).report.some(line => /wrong ear/.test(line)))
 })
 
+test('a scrap of one that has a layer to itself goes with it, and not a thing beside it that it only touches', () => {
+  const scrap = (x: number, y: number) => x >= 40 && x < 45 && y >= 40 && y < 45
+  const touching = (x: number, y: number) => x >= 30 && x < 42 && y >= 56 && y < 64
+  const { playback, atlas } = head([
+    { name: 'face', role: 'face', at: () => SKIN },
+    { name: 'wear', role: 'earwear', at: (x, y) => inside(x, y) && !scrap(x, y) ? GOLD : CLEAR },
+    { name: 'scrap', role: 'earwear', at: (x, y) => scrap(x, y) ? GOLD : CLEAR },
+    { name: 'other', role: 'earwear', at: (x, y) => touching(x, y) ? GOLD : CLEAR },
+  ])
+  const off = takeOff(playback, atlas, PLACE, [], [gold()])
+  assert.equal(off.ornaments[0]!.layer, 'wear')
+  assert.deepEqual(off.hidden, ['wear', 'scrap'])
+})
+
+test('a scrap in a layer of its own does not tell what holds an ornament that is painted into the hair', () => {
+  const scrap = (x: number, y: number) => x >= 40 && x < 43 && y >= 40 && y < 43
+  // The hair shows less than half of it: enough while no layer of what is worn does.
+  const { playback, atlas, texel } = head([
+    { name: 'scrap', role: 'earwear', at: (x, y) => scrap(x, y) ? GOLD : CLEAR },
+    { name: 'face', role: 'face', at: () => SKIN },
+    { name: 'hair', role: 'front-hair', at: (x, y) => inside(x, y) && y < 49 ? GOLD : BROWN },
+  ])
+  const off = takeOff(playback, atlas, PLACE, [], [gold()])
+  assert.deepEqual(off.ornaments, [{ key: 'pin', layer: 'hair', at: [[50, 50]] }])
+  assert.deepEqual(off.hidden, ['scrap'])
+  assert.notDeepEqual(texel(off.atlas, 'hair', 50, 45), GOLD)
+  // Nothing but the scrap shows it: it is not held.
+  const alone = takeOff({ layers: playback.layers.slice(0, 2) }, atlas, PLACE, [], [gold()])
+  assert.deepEqual([alone.ornaments, alone.hidden], [[], []])
+})
+
+test('one worn on an ear is held by that ear, whichever layer showed it', () => {
+  const heldBy = (role: string, onEar: boolean, near = true) => {
+    const { playback, atlas } = head([
+      { name: 'one ear', role: 'ears', at: (x, y) => x < 20 && y < 50 ? SKIN : CLEAR },
+      { name: 'other ear', role: 'ears', at: (x, y) => x >= 55 && x < 70 && y < (near ? 45 : 20) ? SKIN : CLEAR },
+      { name: 'face', role: 'face', at: () => SKIN },
+      { name: 'wear', role, at: (x, y) => inside(x, y) ? GOLD : CLEAR },
+    ])
+    return takeOff(playback, atlas, PLACE, [], [{ ...gold(), ...(onEar && { onEar }) }])
+  }
+  for (const role of ['earwear', 'front-hair']) {
+    assert.equal(heldBy(role, true).ornaments[0]!.layer, 'other ear')
+    assert.equal(heldBy(role, false).ornaments[0]!.layer, 'wear')
+    // With none near it goes with its layer, and that is told.
+    const far = heldBy(role, true, false)
+    assert.equal(far.ornaments[0]!.layer, 'wear')
+    assert.ok(far.report.some(line => /has none there/.test(line)))
+  }
+})
+
 test('the shadow painted about one goes with it, but not the next one beside it nor what is not modelled', () => {
   // One bar by the other, the second no wider than a scrap; a shadow under the first, and a third thing apart from them.
   const [bar, next, shadow, other] = [[40, 40, 80, 50], [80, 44, 85, 50], [50, 50, 60, 58], [10, 40, 16, 46]].map(([x0, y0, x1, y1]) => (x: number, y: number) => x >= x0! && x < x1! && y >= y0! && y < y1!) as [typeof inside, typeof inside, typeof inside, typeof inside]

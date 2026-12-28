@@ -160,7 +160,7 @@ export async function ornaments(figure: VnextFigure, hand: VnextHand, plainHead:
   if (player.renderPose(stored)) failures.push('a stored frame of a figure with another ornament is drawn')
 
   // On a painted head.
-  const playback = document_ as unknown as { anchors: { face: { cx: number, y1: number } }, layers: Parameters<typeof layersBehind>[0]['layers'] }
+  const playback = document_ as unknown as { anchors: { face: { cx: number, cy: number, x0: number, x1: number, y1: number } }, layers: Parameters<typeof layersBehind>[0]['layers'] }
   const scale = figure.manifest.drawing.height / 1100
   const place = { scale, x: middle - offsetX - playback.anchors.face.cx * scale, y: chin - playback.anchors.face.y1 * scale }
   const manifest: VnextHeadManifest = { format: VNEXT_HEAD_FORMAT, version: VNEXT_HEAD_VERSION, playback: 'playback.json', atlas: 'atlas.png', place, back: layersBehind(playback), hidden: [EAR] }
@@ -186,11 +186,15 @@ export async function ornaments(figure: VnextFigure, hand: VnextHand, plainHead:
     tell(`ornaments on a painted head turned ${what}`, seen, seen > count * 0.5 && Math.hypot(x - b[0], y - b[1]) > 4)
   }
   // What hangs on an ear goes behind the face as that ear turns away, and only then.
-  const onEar = { ornaments: [held('pin', EAR), held('drop', EAR)] }
-  const seenAt = async (yaw: number) => differing(await draw(none!, { head: { yaw } }, onEar), await draw(full!, { head: { yaw } }, onEar))
-  const [away, toward] = [await seenAt(20), await seenAt(-20)]
-  tell('ornaments on the ear turned away, behind the face', away, away < toward * 0.5)
-  tell('ornaments on the ear turned to the viewer', toward, toward > count * 0.5)
+  // One layer may show the rings of both ears: which ear it is, is told by the place.
+  const { face } = playback.anchors
+  for (const [ear, at, turned] of [['right', face.x1 + 9, 20], ['left', face.x0 - 9, -20]] as const) {
+    const onEar = { ornaments: ['pin', 'drop'].map(name => held(name, EAR, { at: [[at, face.cy + 10]] })) }
+    const seenAt = async (yaw: number) => differing(await draw(none!, { head: { yaw } }, onEar), await draw(full!, { head: { yaw } }, onEar))
+    const [away, toward] = [await seenAt(turned), await seenAt(-turned)]
+    tell(`ornaments on the ${ear} ear turned away, behind the face`, away, away < toward * 0.5)
+    tell(`ornaments on the ${ear} ear turned to the viewer`, toward, toward > count * 0.5)
+  }
   // Hair that is in no layer of its own leaves half of it to be seen, and goes with the head.
   // It lies well before the place it is held at, as what hangs on an ear does.
   const nearer = (of: VnextFigure): VnextFigure => ({ ...of, surfaces: of.surfaces.map(s => s.part.name === 'pin' ? { ...s, positions: s.positions.map((v, o) => o % 3 === 2 ? v + 25 : v) } : s) })
