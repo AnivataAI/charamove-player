@@ -7,7 +7,7 @@ impl Stage {
     /// Takes from `last`, the stage of the package this one replaces, what the TypeScript stage keeps across a swap:
     /// what its body, face and stage hold themselves (her torso's turn, her posture's rise and pitch, her arms'
     /// pendulums and their choreography, her head's volume, her head ball's coming in, her breath's weight, her chest's
-    /// spring, her jaw, her brows' show through her hair, her irises' rebound), at her size and from where her
+    /// spring, her jaw, her brows' show through her hair but where this package has painted that, her irises' rebound), at her size and from where her
     /// shoulders, chest and chin are. What it measures anew with the package starts at rest: her sleeves' volumes, her
     /// closed eyes' pick, her mouths' handoff, her gesture arms; her skirt, knees and parts' sway where her pose holds
     /// them, and her hair and her pieces' and earrings' swing hanging still from where her first step finds them.
@@ -33,6 +33,9 @@ impl Stage {
         }
         self.jaw = last.jaw;
         self.brows = last.brows;
+        if self.brows_painted {
+            self.brows.0 = 0.0;
+        }
         self.rebound = last.rebound.clone();
         // What else of her is made anew does not start at rest, or as drawn, to be flung toward where the pose she is
         // taken in holds it: her skirt, knees and parts' sway settle there for her next two steps, her hair and what

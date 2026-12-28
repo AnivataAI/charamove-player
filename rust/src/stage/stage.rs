@@ -268,6 +268,8 @@ pub struct Stage {
     rebound: IrisRebound,
     /// How far her brows show through her hair, eased in time, and the clock it was last eased at.
     brows: (f64, Option<f64>),
+    /// `brows_painted_over_hair` of her package.
+    brows_painted: bool,
     jaw: (f64, f64),
     /// How much of her breath comes through (`breathWeight`): 1 while she breathes, easing to 0
     /// (mid-breath) while she does not; none until her first frame, which takes it as it is.
@@ -470,6 +472,7 @@ impl Stage {
             posture: Posture::default(),
             rebound: IrisRebound::new(),
             brows: (0.0, None),
+            brows_painted: brows_painted_over_hair(&playback.layers),
             jaw: (0.0, 0.0),
             breath: None,
             mouths: Mouths::new(),
@@ -1064,7 +1067,7 @@ impl Stage {
             cry: crying(t, d[Key::eyeCry] as f32),
             behind: self.earwear.behind(self.turn.sine()),
             mouth: self.painted_mouth.as_ref().map(|m| m.texture.clone()),
-            brows_over_hair: self.brows_over_hair(brow_over_hair(d), t) as f32,
+            brows_over_hair: self.brows_over_hair(if self.brows_painted { 0.0 } else { brow_over_hair(d) }, t) as f32,
             time: t,
             glints,
         };
@@ -1105,6 +1108,13 @@ const BROW_OVER_HAIR_FROM: f64 = 0.18;
 const BROW_OVER_HAIR_BY: f64 = 0.5;
 const BROW_OVER_HAIR_IN: f64 = 0.08;
 const BROW_OVER_HAIR_OUT: f64 = 0.7;
+
+/// Whether her package has painted what is seen of her brows through her hair, a brow's layer after her last front hair as
+/// they are drawn: that is all that shows of them over it then (`browsPaintedOverHair`).
+pub(crate) fn brows_painted_over_hair(layers: &[crate::package::Layer]) -> bool {
+    let hair = layers.iter().rposition(|l| l.role == "front-hair" && l.group.as_deref() == Some("head"));
+    hair.is_some_and(|hair| layers[hair + 1..].iter().any(|l| l.role == "eyebrow"))
+}
 
 /// How much of her brows shows through her front hair as `d` moves them (`browOverHair`).
 pub(crate) fn brow_over_hair(d: &Driver) -> f64 {

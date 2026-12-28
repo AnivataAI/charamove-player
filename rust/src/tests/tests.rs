@@ -2836,6 +2836,57 @@ fn her_brows_show_through_her_hair_as_the_typescript_player_has_them() {
 }
 
 #[test]
+fn her_brows_painted_over_her_hair_are_not_shown_through_it_once_more() {
+    // As browOverHair.test.ts has it: a role with a star is her body's.
+    let painted = |roles: &[&str]| {
+        let mut layers: Vec<_> = roles.iter().map(|_| sample().layers[0].clone()).collect();
+        for (layer, role) in layers.iter_mut().zip(roles) {
+            layer.role = role.trim_end_matches('*').to_owned();
+            layer.group = Some(if role.ends_with('*') { "body" } else { "head" }.to_owned());
+        }
+        crate::stage::brows_painted_over_hair(&layers)
+    };
+    assert!(painted(&["face", "eyebrow", "front-hair", "front-hair", "eyebrow", "headwear"]));
+    assert!(painted(&["face", "front-hair", "eyebrow", "front-hair*"]));
+    for roles in [&["face", "eyebrow", "front-hair"][..], &["front-hair", "eyebrow", "front-hair"], &["face", "eyebrow"], &["front-hair*", "eyebrow"], &["front-hair", "face"], &[]] {
+        assert!(!painted(roles), "{roles:?}");
+    }
+    // And on her stage: a second of brows raised.
+    let of = |roles: &[&str]| {
+        let own = ["mouth-close", "mouth-open"].map(|role| layer(role, role, None, None, [140.0, 170.0, 20.0, 10.0]));
+        let more = roles.iter().enumerate().map(|(i, role)| layer(&format!("{role}-{i}"), role, None, None, [100.0, 80.0, 100.0, 20.0]));
+        let mut playback = Playback::read(&manifest(own.into_iter().chain(more).collect())).unwrap();
+        crate::brow_order::brows_over_face(&mut playback);
+        let mesh = Mesh::build(&playback).unwrap();
+        (playback, mesh)
+    };
+    let raised = |roles: &[&str]| {
+        let (playback, mesh) = of(roles);
+        let mut stage = Stage::new(&playback, &mesh, None);
+        let mut d = Driver::default();
+        d[Key::brow] = 0.8;
+        (1..=60).map(|i| stage.step(&playback, &mesh, &StageFrame::new(i as f64 / 60.0, 1.0 / 60.0, &d)).brows_over_hair).last().unwrap()
+    };
+    assert!((raised(&["face", "eyebrow", "front-hair"]) - 0.45).abs() < 1e-3);
+    assert_eq!(raised(&["face", "eyebrow", "front-hair", "eyebrow"]), 0.0);
+    // As they are drawn: a brow the package has under the face is over the hair there.
+    assert_eq!(raised(&["eyebrow", "front-hair", "face"]), 0.0);
+    // Nor are those the package before had showing; from hers to one that has not, they come through from none.
+    let mut d = Driver::default();
+    d[Key::brow] = 0.8;
+    let [(plain, plain_mesh), (painted, painted_mesh)] = [&["face", "eyebrow", "front-hair"][..], &["face", "eyebrow", "front-hair", "eyebrow"]].map(of);
+    let mut stage = Stage::new(&plain, &plain_mesh, None);
+    let before = (1..=60).map(|i| stage.step(&plain, &plain_mesh, &StageFrame::new(i as f64 / 60.0, 1.0 / 60.0, &d)).brows_over_hair).last().unwrap();
+    let mut next = Stage::new(&painted, &painted_mesh, None);
+    next.carry_on(&stage);
+    assert!(before > 0.44 && next.step(&painted, &painted_mesh, &StageFrame::new(61.0 / 60.0, 1.0 / 60.0, &d)).brows_over_hair == 0.0, "{before}");
+    let mut back = Stage::new(&plain, &plain_mesh, None);
+    back.carry_on(&next);
+    let shown = back.step(&plain, &plain_mesh, &StageFrame::new(62.0 / 60.0, 1.0 / 60.0, &d)).brows_over_hair;
+    assert!(shown > 0.0 && shown < 0.2, "{shown}");
+}
+
+#[test]
 fn her_blinks_keep_the_typescript_clock() {
     // driverComposition.ts's stepAnime25DBlink and blinkInterval on the TypeScript runtime (fixtures/figure-oracle.json).
     let oracle: serde_json::Value = serde_json::from_str(include_str!("../../fixtures/figure-oracle.json")).unwrap();
