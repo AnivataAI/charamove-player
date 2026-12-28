@@ -335,7 +335,7 @@ export class Anime25DArmVariants {
     return { L: of('L'), R: of('R') }
   }
 
-  /** Raises on each side the gesture whose driver is strongest past RAISED_AT, or puts it down. */
+  /** Raises on each side the gesture whose driver is strongest past RAISED_AT, or puts it down; a modelled arm waves as the driver says. */
   follow(driver: Readonly<Anime25DDriver>): void {
     for (const side of ['L', 'R'] as const) {
       let best: string | null = null
@@ -349,6 +349,7 @@ export class Anime25DArmVariants {
         }
       }
       this.request(side, best)
+      this.modelled[side]?.waveAt(driver[`handWaveRate${side}`], driver[`handWaveReach${side}`])
     }
   }
 

@@ -28,6 +28,11 @@ export interface Anime25DDriver {
   handPointR: number
   handChestR: number
   handChinR: number
+  /** How fast each side's raised hand waves, and how far, as shares of how it does by itself: 1 as ever. A modelled arm's. */
+  handWaveRateL: number
+  handWaveRateR: number
+  handWaveReachL: number
+  handWaveReachR: number
   maniac: number
   silly: number
   lovestruck: number
@@ -36,6 +41,9 @@ export interface Anime25DDriver {
   gazeY: number
   /** The brows' height: + raises them. */
   browLift: number
+  /** Each brow's own height, on top of that. */
+  browLiftL: number
+  browLiftR: number
   /** How far the mouth opens: 0 shut, 1 fully open. */
   jaw: number
   mouthWide: number
@@ -147,12 +155,18 @@ export const IDENTITY_DRIVER: Anime25DDriver = {
   handPointR: 0,
   handChestR: 0,
   handChinR: 0,
+  handWaveRateL: 1,
+  handWaveRateR: 1,
+  handWaveReachL: 1,
+  handWaveReachR: 1,
   maniac: 0,
   silly: 0,
   lovestruck: 0,
   gazeX: 0,
   gazeY: 0,
   browLift: 0,
+  browLiftL: 0,
+  browLiftR: 0,
   jaw: 0,
   mouthWide: 0,
   mouthRound: 0,
@@ -247,12 +261,18 @@ export const DRIVER_LIMITS: Partial<
   handPointR: [0, 1],
   handChestR: [0, 1],
   handChinR: [0, 1],
+  handWaveRateL: [0.25, 3],
+  handWaveRateR: [0.25, 3],
+  handWaveReachL: [0, 2],
+  handWaveReachR: [0, 2],
   maniac: [0, 1],
   silly: [0, 1],
   lovestruck: [0, 1],
   gazeX: [-1, 1],
   gazeY: [-1, 1],
   browLift: [-1, 1],
+  browLiftL: [-1, 1],
+  browLiftR: [-1, 1],
   jaw: [0, 1],
   mouthWide: [0, 1],
   mouthRound: [0, 1],

@@ -111,6 +111,14 @@ test('all a drawn eye takes hers by moves her eyes', () => {
   }
 })
 
+test('each brow\'s own height moves the eyes\' layers', () => {
+  for (const key of ['browLift', 'browLiftL', 'browLiftR'] as const) {
+    const state = createAnime25DDeformationChangeState()
+    captureAnime25DDeformationChanges(state, IDENTITY_DRIVER, MORPH, 0, 0, null)
+    assert.ok(captureAnime25DDeformationChanges(state, { ...IDENTITY_DRIVER, [key]: 0.8 }, MORPH, 0, 0, null) & ANIME25D_DEFORMATION_EYE, key)
+  }
+})
+
 test('dependency plans classify static, eye, mouth, and timed geometry', () => {
   const base = {
     baseRole: 'decoration',

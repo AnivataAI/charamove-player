@@ -869,6 +869,14 @@ impl Side {
         self.wanted = gesture.filter(|g| self.gestures.iter().any(|it| it.gesture == *g)).map(str::to_string);
     }
 
+    /// `waveAt`: how fast and how far it waves, as shares of how it does by itself (what is no number: as it does).
+    pub(crate) fn wave_at(&mut self, (rate, reach): (f64, f64)) {
+        for g in &mut self.gestures {
+            g.motion.wave_rate = if rate.is_finite() { rate } else { 1.0 };
+            g.motion.wave_reach = if reach.is_finite() { reach } else { 1.0 };
+        }
+    }
+
     /// `aimAt`: put the hand where `aim` says; none lets it follow the gestures asked for again.
     pub(crate) fn aim_at(&mut self, aim: Option<Aim>) {
         let sound = aim.as_ref().is_some_and(|a| [a.out, a.up, a.forward, a.swivel].iter().all(|n| n.is_finite()));

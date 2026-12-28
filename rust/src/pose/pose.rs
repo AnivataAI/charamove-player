@@ -12,6 +12,8 @@ use std::fmt;
 use serde::de::{Deserializer, IgnoredAny, MapAccess, Visitor};
 use serde_json::Value;
 
+use crate::driver::Key;
+
 /// The version of a pose and of its JSON (docs/format.md); version 1 is read too.
 pub const POSE_VERSION: u32 = 2;
 
@@ -140,6 +142,16 @@ const DRIVER_V1_KEYS: [(&str, &str); 22] = [
     ("talking", "talk"),
 ];
 
+/// The driver fields since 0.5.3 (`NEWER_FIELDS`): a pose written before is without them, and read with each at its rest.
+const NEWER_FIELDS: [(&str, Key); 6] = [
+    ("handWaveRateL", Key::handWaveRateL),
+    ("handWaveRateR", Key::handWaveRateR),
+    ("handWaveReachL", Key::handWaveReachL),
+    ("handWaveReachR", Key::handWaveReachR),
+    ("browLiftL", Key::browLiftL),
+    ("browLiftR", Key::browLiftR),
+];
+
 /// One drawn frame of her as plain data (`Anime25DPose`). Of one package: `pose_frame` draws it on no other.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FigurePose(pub(crate) Data);
@@ -200,6 +212,13 @@ impl FigurePose {
                 }
             }
             other => return Err(PoseError::Version(other.map_or("undefined".into(), |v| said(&v)))),
+        }
+        if let Data::Record(fields) = &mut pose
+            && let Some(Data::Record(driver)) = fields.get_mut("driver")
+        {
+            for (name, key) in NEWER_FIELDS {
+                driver.entry(name.into()).or_insert(Data::Number(key.rest()));
+            }
         }
         Ok(FigurePose(pose))
     }

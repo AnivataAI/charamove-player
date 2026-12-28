@@ -2814,7 +2814,7 @@ fn her_brows_show_through_her_hair_as_the_typescript_player_has_them() {
     let mut stage = Stage::new(&playback, &mesh, None);
     for frame in oracle["browOverHair"].as_array().unwrap() {
         let f: Vec<f64> = frame.as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
-        let d = crate::tests_support::driver_from_ts(&json!({"browLift": f[1], "browTilt": f[2], "browTiltL": f[3], "browTiltR": f[4]}));
+        let d = crate::tests_support::driver_from_ts(&json!({"browLift": f[1], "browTilt": f[2], "browTiltL": f[3], "browTiltR": f[4], "browLiftL": f[7], "browLiftR": f[8]}));
         let target = crate::stage::brow_over_hair(&d);
         assert!((target - f[5]).abs() < 1e-6, "{frame}: {target}");
         let shown = stage.brows_over_hair(f[5], f[0]);

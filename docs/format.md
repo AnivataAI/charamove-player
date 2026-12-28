@@ -2010,8 +2010,9 @@ figure the pose is drawn on.
 
 - Numbers: `headYaw`, `headPitch`, `headRoll`, `lidL`, `lidR`, `eyeDizzy`, `eyeSqueeze`, `eyeCry`, `anger`,
   `speechless`, `accentNotes`, `accentQuestion`, `accentSleep`, `accentSparkle`, `accentBlush`, `handWaveL`,
-  `handPointL`, `handChestL`, `handChinL`, `handWaveR`, `handPointR`, `handChestR`, `handChinR`, `maniac`, `silly`,
-  `lovestruck`, `gazeX`, `gazeY`, `browLift`, `jaw`, `mouthWide`, `mouthRound`, `mouthNarrow`, `mouthSeal`,
+  `handPointL`, `handChestL`, `handChinL`, `handWaveR`, `handPointR`, `handChestR`, `handChinR`, `handWaveRateL`,
+  `handWaveRateR`, `handWaveReachL`, `handWaveReachR`, `maniac`, `silly`,
+  `lovestruck`, `gazeX`, `gazeY`, `browLift`, `browLiftL`, `browLiftR`, `jaw`, `mouthWide`, `mouthRound`, `mouthNarrow`, `mouthSeal`,
   `lipCurve`, `mouthCY`, `bodyLean`, `torsoFollow`, `torsoTurn`, `bodyLift`, `bodyPitch`, `rearHairSway`, `soft`,
   `browTiltL`, `browTiltR`, `browTilt`, `bangL`, `bangC`, `bangR`, `armY`, `armPos`, `armRaiseL`, `armRaiseR`,
   `armSwingL`, `armSwingR`, `bust`, `bustY`, `irisScale`, `eyeSmile`, `eyeWide`, `mouthEase`, `eyeEase`, `fhAmp`,
@@ -2025,6 +2026,10 @@ host in another language; `driverManifest()` in `./contract` returns the same. `
 lifts a figure; it goes on to 2.4 for a host that asks, and each figure takes only as much as its body has to give
 (`bodyLiftLimit`: anywhere from 1.14 to 2.4, by how long her body is drawn below her neck), drawn as at that when
 asked for more.
+`handWaveRateL`/`R` and `handWaveReachL`/`R` are how fast and how far a side's modelled arm waves while its `wave` is up,
+as shares of how it does by itself (1); in a loop it still comes round a whole number of times. `browLiftL`/`R` add to
+`browLift`, each brow's sum held within −1 to 1. All six came after 0.5.3: a pose of either version written before is
+without them, and a reader gives its `driver` each of those it lacks at its rest. A reader from before ignores them.
 
 ### 9.5 Binding a pose to its package
 

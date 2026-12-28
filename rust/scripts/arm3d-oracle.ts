@@ -64,6 +64,9 @@ for (const [name, model, wave, side, keep, hang, away] of [
   ['bustHeldLoop', bust, false, 0, false, false, 1],
   ['bustWaveLoop', bust, true, 0, false, false, 0],
   ['figureWaveLoop', figure, true, 1, true, false, 1],
+  // Waving faster and farther, then slower and less from halfway on (`waveRate`, `waveReach`).
+  ['bustWaveAsked', bust, true, 0, false, false, 0],
+  ['figureWaveAskedLoop', figure, true, 1, true, false, 1],
 ] as const) {
   const shape = arm3DShape(model, 100, 50)
   const hung = hang ? { rest: { s: shape.rest.s, e: [shape.rest.e[0] + 20, shape.rest.e[1] - 10, 5], w: [shape.rest.w[0] + 30, shape.rest.w[1] - 30, 10] }, upper: 220, fore: 270 } as any : undefined
@@ -75,6 +78,7 @@ for (const [name, model, wave, side, keep, hang, away] of [
   for (let i = 0; i < 150; i += 1) {
     // (Caught: let go early on its way up, raised again on its way down, let go again from near the top.)
     motion.wanted = name === 'bustCaught' ? i < 4 || (i >= 20 && i < 50) : i < 90
+    if (name.includes('Asked')) [motion.waveRate, motion.waveReach] = i < 60 ? [2.2, 1.8] : [0.6, 0.5]
     t += 1 / 60
     motion.step(t)
     const pose = motion.pose(anchor)

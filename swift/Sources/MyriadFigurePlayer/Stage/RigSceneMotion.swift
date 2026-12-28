@@ -290,6 +290,8 @@ public struct RigSceneMotion: Sendable {
         // Her gesture arms: raised on each side as her driver asks, her drawn arm fading under the one that comes up.
         // (Her modelled arm first: a gesture arm comes up in the frame that is gone.)
         modelled.request(gestures.follow(visible.driver,modelled: modelled.gestures))
+        let driver = visible.driver
+        modelled.waveAt([(driver.handWaveRateL,driver.handWaveReachL),(driver.handWaveRateR,driver.handWaveReachR)])
         modelled.makeWay(gestures.calls)
         modelled.applyOpacity(time: visible.time,loop: input.loopSeconds,&opacities)
         gestures.applyOpacity(time: visible.time,&opacities,free: modelled.leaves)

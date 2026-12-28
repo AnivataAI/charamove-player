@@ -26,12 +26,20 @@ public struct RigDriver: Codable, Sendable {
     public var handPointR: Double = 0
     public var handChestR: Double = 0
     public var handChinR: Double = 0
+    /// driver.ts: how fast each side's raised hand waves, and how far, as shares of how it does by itself (a modelled arm's).
+    public var handWaveRateL: Double = 1
+    public var handWaveRateR: Double = 1
+    public var handWaveReachL: Double = 1
+    public var handWaveReachR: Double = 1
     public var maniac: Double = 0
     public var silly: Double = 0
     public var lovestruck: Double = 0
     public var eyeX: Double = 0
     public var eyeY: Double = 0
     public var brow: Double = 0
+    /// Each brow's own height, on top of that.
+    public var browLiftL: Double = 0
+    public var browLiftR: Double = 0
     public var mouthOpen: Double = 0
     public var mouthWide: Double = 0
     public var mouthRound: Double = 0
@@ -100,7 +108,7 @@ public struct RigDriver: Codable, Sendable {
         self.init()
         let c = try decoder.container(keyedBy: Name.self)
         for key in Key.allCases {
-            if key == .bodyLift || key == .bodyPitch || [.torsoTurn,.armRaiseL,.armRaiseR,.armSwingL,.armSwingR,.accentNotes,.accentQuestion,.accentSleep,.accentSparkle,.accentBlush].contains(key) || Self.handKeys.contains(key) { self[key] = try c.decodeIfPresent(Double.self,forKey: Name(key.rawValue)) ?? 0 }
+            if key == .bodyLift || key == .bodyPitch || [.torsoTurn,.armRaiseL,.armRaiseR,.armSwingL,.armSwingR,.accentNotes,.accentQuestion,.accentSleep,.accentSparkle,.accentBlush].contains(key) || Self.newerKeys.contains(key) { self[key] = try c.decodeIfPresent(Double.self,forKey: Name(key.rawValue)) ?? self[key] }
             else { self[key] = try c.decode(Double.self,forKey: Name(key.rawValue)) }
         }
         idle = try c.decode(Bool.self,forKey: Name("idle")); blink = try c.decode(Bool.self,forKey: Name("blink"))
@@ -114,11 +122,11 @@ public struct RigDriver: Codable, Sendable {
     var switches: [(name: String, on: Bool)] {
         [("idle",idle),("hairWind",hairWind),("breathing",breathing),("blink",blink),("rand",rand),("thinking",thinking),("singing",singing),("talk",talk),("mouse",mouse),("phys",phys)]
     }
-    /// The gesture arms' numbers, newer than the rest: a driver written without them reads them at rest.
-    static let handKeys: Set<Key> = [.handWaveL,.handPointL,.handChestL,.handChinL,.handWaveR,.handPointR,.handChestR,.handChinR]
+    /// The gesture arms' numbers and each brow's own height, newer than the rest: a driver written without them reads them at rest.
+    static let newerKeys: Set<Key> = [.browLiftL,.browLiftR,.handWaveRateL,.handWaveRateR,.handWaveReachL,.handWaveReachR,.handWaveL,.handPointL,.handChestL,.handChinL,.handWaveR,.handPointR,.handChestR,.handChinR]
     public static var workbench: Self { var d = Self(); d.idle = false; d.hairWind = false; d.rand = false; d.talk = false; return d }
     public enum Key: String, CaseIterable, Codable, Sendable {
-        case angleX, angleY, angleZ, eyeOpenL, eyeOpenR, eyeDizzy, eyeSqueeze, eyeCry, anger, speechless, accentNotes, accentQuestion, accentSleep, accentSparkle, accentBlush, handWaveL, handPointL, handChestL, handChinL, handWaveR, handPointR, handChestR, handChinR, maniac, silly, lovestruck, eyeX, eyeY, brow, mouthOpen, mouthWide, mouthRound, mouthNarrow, mouthSeal, mouthForm, mouthCY, body, bodyLift, bodyPitch, bodyYaw, torsoTurn, physAmp, soft, browAngL, browAngR, browAngSym, bangL, bangC, bangR, armY, armPos, armRaiseL, armRaiseR, armSwingL, armSwingR, bust, bustY, irisScale, eyeWide, eyeSmile, mouthEase, eyeEase, fhAmp, fhSoft, eyeCY, eyeCAng, mouthCAng, eyeScaleL, eyeScaleR, mouthScale
+        case angleX, angleY, angleZ, eyeOpenL, eyeOpenR, eyeDizzy, eyeSqueeze, eyeCry, anger, speechless, accentNotes, accentQuestion, accentSleep, accentSparkle, accentBlush, handWaveL, handPointL, handChestL, handChinL, handWaveR, handPointR, handChestR, handChinR, handWaveRateL, handWaveRateR, handWaveReachL, handWaveReachR, maniac, silly, lovestruck, eyeX, eyeY, brow, browLiftL, browLiftR, mouthOpen, mouthWide, mouthRound, mouthNarrow, mouthSeal, mouthForm, mouthCY, body, bodyLift, bodyPitch, bodyYaw, torsoTurn, physAmp, soft, browAngL, browAngR, browAngSym, bangL, bangC, bangR, armY, armPos, armRaiseL, armRaiseR, armSwingL, armSwingR, bust, bustY, irisScale, eyeWide, eyeSmile, mouthEase, eyeEase, fhAmp, fhSoft, eyeCY, eyeCAng, mouthCAng, eyeScaleL, eyeScaleR, mouthScale
         public var path: WritableKeyPath<RigDriver, Double> {
             switch self {
             case .accentNotes: return \RigDriver.accentNotes
@@ -134,6 +142,10 @@ public struct RigDriver: Codable, Sendable {
             case .handPointR: return \RigDriver.handPointR
             case .handChestR: return \RigDriver.handChestR
             case .handChinR: return \RigDriver.handChinR
+            case .handWaveRateL: return \RigDriver.handWaveRateL
+            case .handWaveRateR: return \RigDriver.handWaveRateR
+            case .handWaveReachL: return \RigDriver.handWaveReachL
+            case .handWaveReachR: return \RigDriver.handWaveReachR
             case .angleX: return \RigDriver.angleX
             case .angleY: return \RigDriver.angleY
             case .angleZ: return \RigDriver.angleZ
@@ -150,6 +162,8 @@ public struct RigDriver: Codable, Sendable {
             case .eyeX: return \RigDriver.eyeX
             case .eyeY: return \RigDriver.eyeY
             case .brow: return \RigDriver.brow
+            case .browLiftL: return \RigDriver.browLiftL
+            case .browLiftR: return \RigDriver.browLiftR
             case .mouthOpen: return \RigDriver.mouthOpen
             case .mouthWide: return \RigDriver.mouthWide
             case .mouthRound: return \RigDriver.mouthRound
@@ -197,6 +211,8 @@ public struct RigDriver: Codable, Sendable {
             switch self {
             case .accentNotes, .accentQuestion, .accentSleep, .accentSparkle, .accentBlush: return 0...1
             case .handWaveL, .handPointL, .handChestL, .handChinL, .handWaveR, .handPointR, .handChestR, .handChinR: return 0...1
+            case .handWaveRateL, .handWaveRateR: return 0.25...3
+            case .handWaveReachL, .handWaveReachR: return 0...2
             case .angleX: return -1...1
             case .angleY: return -1...1
             case .angleZ: return -1...1
@@ -212,7 +228,7 @@ public struct RigDriver: Codable, Sendable {
             case .lovestruck: return 0...1
             case .eyeX: return -1...1
             case .eyeY: return -1...1
-            case .brow: return -1...1
+            case .brow, .browLiftL, .browLiftR: return -1...1
             case .mouthOpen: return 0...1
             case .mouthWide: return 0...1
             case .mouthRound: return 0...1

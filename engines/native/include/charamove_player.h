@@ -93,7 +93,7 @@ typedef struct CharamoveNumber {
     float rest;
     float min;
     float max;
-    /* 1 for a number whose part no frame carries (docs/engine-support.json). None is so today. */
+    /* 1 for a number whose part no frame carries (docs/engine-support.json): setting it moves nothing. */
     uint32_t unsupported;
 } CharamoveNumber;
 

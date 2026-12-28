@@ -138,6 +138,13 @@ impl Arms {
         }
     }
 
+    /// `waveAt`: how fast and how far each side (`[L, R]`) waves, as shares of how it does by itself.
+    pub(crate) fn wave_at(&mut self, waves: [(f64, f64); 2]) {
+        for (i, side, _) in &mut self.sides {
+            side.wave_at(waves[*i]);
+        }
+    }
+
     /// Each side's arm out of the way from before a gesture arm comes up flat till that is down again (`standAside`):
     /// `flat`, whether one is not down, and whether one is asked for.
     pub(crate) fn make_way(&mut self, flat: [(bool, bool); 2]) {

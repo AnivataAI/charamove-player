@@ -66,6 +66,8 @@ fn the_arm_rises_holds_and_comes_down_as_the_webs() {
         ("bustHeldLoop", "bust", false, 0.0, false, false, 1.0),
         ("bustWaveLoop", "bust", true, 0.0, false, false, 0.0),
         ("figureWaveLoop", "figure", true, 1.0, true, false, 1.0),
+        ("bustWaveAsked", "bust", true, 0.0, false, false, 0.0),
+        ("figureWaveAskedLoop", "figure", true, 1.0, true, false, 1.0),
     ] {
         let shape = Shape::of(&model(&oracle, model_name), 100.0, 50.0);
         let hung = hang.then(|| Hang {
@@ -87,6 +89,9 @@ fn the_arm_rises_holds_and_comes_down_as_the_webs() {
         for i in 0..150 {
             // (Caught: let go early on its way up, raised again on its way down, let go again from near the top.)
             motion.wanted = if name == "bustCaught" { i < 4 || (20..50).contains(&i) } else { i < 90 };
+            if name.contains("Asked") {
+                (motion.wave_rate, motion.wave_reach) = if i < 60 { (2.2, 1.8) } else { (0.6, 0.5) };
+            }
             t += 1.0 / 60.0;
             motion.step(t, motion.last);
             if i % 5 != 4 {

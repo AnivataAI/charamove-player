@@ -35,6 +35,8 @@ const EYE_DRIVER_KEYS = [
   'eyeSmile',
   'eyeWide',
   'browLift',
+  'browLiftL',
+  'browLiftR',
   'browTiltL',
   'browTiltR',
   'browTilt',
