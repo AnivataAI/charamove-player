@@ -59,13 +59,13 @@ test('a head package is read whole or refused by the place that is wrong', () =>
     ['jawAsDrawn', { jawAsDrawn: 1 }],
   ]
   const pin = { key: 'pin', layer: 'front-hair', at: [[1, 2]] }
-  const worn = { key: 'glasses', layer: 'eyewear', at: [[1, 2], [3, 4]], by: ['one', 'other'] }
+  const worn = { key: 'glasses', layer: 'eyewear', at: [[1, 2], [3, 4]], by: ['one', 'other'], arms: [false, true] }
   const held = { ...MANIFEST, ink: [120, 59, 60], jawAsDrawn: true, hidden: ['headwear'], ornaments: [pin, { ...pin, key: 'other', behind: false, over: ['front-hair'] }, worn] }
   assert.deepEqual(readVnextHeadManifest(structuredClone(held)), held)
   wrong.push(['hidden', { hidden: [1] }], ['ornaments', { ornaments: {} }], ['ornaments[1]', { ornaments: [pin, pin] }])
   for (const patch of [{ key: 1 }, { layer: undefined }, { at: [] }, { at: [[1]] }, { at: [[1, Number.NaN]] }, { behind: 1 }, { over: true }, { over: [1] }]) wrong.push(['ornaments[0]', { ornaments: [{ ...pin, ...patch }] }])
   // Two points go by two layers.
-  for (const patch of [{ by: 'one' }, { by: ['one'] }, { by: ['one', 2] }, { at: [[1, 2]] }]) wrong.push(['ornaments[0]', { ornaments: [{ ...worn, ...patch }] }])
+  for (const patch of [{ by: 'one' }, { by: ['one'] }, { by: ['one', 2] }, { by: undefined }, { arms: [true] }, { arms: [1, 0] }, { at: [[1, 2]] }]) wrong.push(['ornaments[0]', { ornaments: [{ ...worn, ...patch }] }])
   // Each set of hair over an ornament is one more picture to draw in every frame.
   wrong.push(['ornaments', { ornaments: Array.from({ length: 5 }, (_, i) => ({ ...pin, key: `${i}`, over: [`hair ${i}`] })) }])
   assert.doesNotThrow(() => readVnextHeadManifest({ ...MANIFEST, ornaments: Array.from({ length: 9 }, (_, i) => ({ ...pin, key: `${i}`, over: ['a', 'b'] })) }))

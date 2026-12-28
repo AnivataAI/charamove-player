@@ -29,6 +29,7 @@ import { readVnextHandManifest, readVnextManifest, VNEXT_FORMAT, VNEXT_HAND_FORM
 import { GeometryWriter } from '../src/vnext/geometry'
 import { layersBehind, readVnextHeadManifest, VNEXT_HEAD_FORMAT, VNEXT_HEAD_VERSION } from '../src/vnext/head'
 import { Lens } from '../src/vnext/lens'
+import { readSurfaces } from '../src/vnext/load'
 import { align, painted, paintedHead } from './vnext-align'
 import { outlineOf, shadeUnderJaw } from './vnext-neck'
 import { ornamentOf, ornamentPictures, takeOff } from './vnext-ornaments'
@@ -741,7 +742,7 @@ function packHead(rig: string, figure: string, out: string, jawAsDrawn: boolean)
   const { place, error } = align(paintedHead(playback, own, new Set(back)), painted(figures, picture, picture.x, picture.y))
   console.log(`scale ${place.scale.toFixed(5)}, x ${place.x.toFixed(2)}, y ${place.y.toFixed(2)}; of ${error.places} places ${Math.round(error.unlike * 100)}% look otherwise, the others are apart by ${error.median.toFixed(2)} px in the middle, ${error.most.toFixed(2)} px at most in 19 of 20`)
   if (error.unlike > UNLIKE || error.median > FAR_APART) throw new Error('the two heads are not of the same picture')
-  const pictures = ornamentPictures(its, figures)
+  const pictures = ornamentPictures(its, figures, () => readSurfaces(its, Uint8Array.from(readFileSync(join(figure, its.geometry.file))).buffer))
   const off = pictures.length > 0 ? takeOff(playback, own, place, back, pictures) : null
   for (const line of off?.report ?? []) console.log(line)
   const ink = outlineOf(playback, own)

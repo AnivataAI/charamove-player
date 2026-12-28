@@ -11,6 +11,9 @@ import { atlasBitmap } from '../src/vnext/load'
 const [WIDTH, HEIGHT] = [420, 480]
 /** The layer of an ear-ring, which the made-up head has none of. */
 const EAR = 'ear-ring'
+/** And its ear, and the lock beside it. */
+const LOBE = 'ear'
+const LOCK = 'lock'
 
 /** Pixels that differ, those in `only` where it is given. */
 function differing(a: Uint8Array, b: Uint8Array, by = 3): number {
@@ -58,16 +61,22 @@ async function worn(figure: VnextFigure, alpha: number, without: readonly string
   return { ...figure, atlas: await atlasBitmap(new ImageData(data, width, height)), blood: null, surfaces } as VnextFigure
 }
 
-/** The made-up head with an ear-ring beside its face, to the picture's right. */
-function ringed(head: Anime25DPlaybackDocument): Anime25DPlaybackDocument {
+/** The made-up head with an ear-ring beside its face, to the picture's right; or with an ear there under the face as well, and a lock over all of it. */
+function ringed(head: Anime25DPlaybackDocument, eared = false): Anime25DPlaybackDocument {
   const made = structuredClone(head)
   const { layers, anchors: { face } } = made as unknown as Anime25DPlayback
-  layers.push({ ...layers.find(({ role }) => role === 'front-hair')!, name: EAR, role: 'earwear', x: face.x1 + 4, y: face.cy, w: 10, h: 50 })
+  const hair = layers.find(({ role }) => role === 'front-hair')!
+  // Of one of its texels, all of it opaque.
+  const beside = { ...hair, x: face.x1, y: face.y0, w: 120, h: 120, atlas: { ...hair.atlas, x: hair.atlas.x + hair.atlas.w / 2, y: hair.atlas.y + hair.atlas.h / 4, w: 1 / 256, h: 1 / 256 } }
+  layers.push({ ...hair, name: EAR, role: 'earwear', x: face.x1 + 4, y: face.cy, w: 10, h: 50 })
+  if (!eared) return made
+  layers.push({ ...beside, name: LOCK })
+  layers.splice(layers.findIndex(({ role }) => role === 'face'), 0, { ...beside, name: LOBE, role: 'ears' })
   return made
 }
 
 export async function ornaments(figure: VnextFigure, hand: VnextHand, plainHead: Anime25DPlaybackDocument, picture: string, counts: Record<string, number>): Promise<string[]> {
-  const document_ = ringed(plainHead)
+  const [document_, eared] = [ringed(plainHead), ringed(plainHead, true)]
   const failures: string[] = []
   const tell = (what: string, count: number, right: boolean) => {
     counts[what] = Math.round(count)
@@ -113,7 +122,7 @@ export async function ornaments(figure: VnextFigure, hand: VnextHand, plainHead:
   const drawAnew = async (of: VnextFigure, patch: VnextPosePatch, head: Partial<VnextHeadManifest> | null = null, scale = view.scale): Promise<Uint8Array> => {
     player.replaceFigure(of)
     player.setView({ ...view, scale })
-    if (head) await player.setHead(makeVnextHead({ ...manifest, ...head }, document_, picture))
+    if (head) await player.setHead(makeVnextHead({ ...manifest, ...head }, head.hidden ? eared : document_, picture))
     player.drawPose(patchPose(standingPose(), patch), 0, { cut: true, face: { autoBlink: false, hairWind: false } })
     return read()
   }
@@ -199,6 +208,38 @@ export async function ornaments(figure: VnextFigure, hand: VnextHand, plainHead:
   const [drop, pin] = [differing(apart, underHair), differing(apart, shown)]
   tell('one of two ornaments no longer under the hair', drop, drop > 50)
   tell('the other still under it', pin, pin > 1000)
+  // What goes on back along the head, as the arms of glasses do, goes behind the ear there, and before a lock if it is to.
+  const DEEP = -160
+  // The pin made a flat strip, which from the middle on lies a little further back than what counts as before the head.
+  const armed = (back = -8): VnextFigure => ({ ...alone, surfaces: alone.surfaces.map((s) => {
+    if (s.part.name !== 'pin') return s
+    const { ornament } = s.part
+    const { at } = ornament!.seat
+    const positions = s.positions.map((v, o, all) => {
+      const right = all[o - o % 3]! > at[0]
+      return o % 3 === 1 ? v : at[o % 3]! + (o % 3 === 0 ? (right ? 130 : -20) : right ? back : 0)
+    })
+    return { ...s, positions, part: { ...s.part, ornament: { ...ornament!, seat: { ...ornament!.seat, out: [0, 0, 1] as [number, number, number] } } } }
+  }) })
+  const seatAt = seatOf(figure.surfaces.find(s => s.part.name === 'pin')!.part.ornament!)
+  const arms = async (hidden: string[], yaw: number, more: Partial<VnextHeadOrnament>, back?: number) => {
+    const on = { hidden: [EAR, ...hidden], ornaments: [held('pin', front, { at: [seatAt, seatAt], ...more })] }
+    return differing(await draw(none!, { head: { yaw } }, on, 1.2), await draw(armed(back), { head: { yaw } }, on, 1.2))
+  }
+  const by = ['eyewhite-L', 'eyewhite-R']
+  const [arm, behindEar] = [await arms([LOBE, LOCK], 0, { by }), await arms([LOCK], 0, { by })]
+  tell('an arm of glasses', arm, arm > 1000)
+  tell('behind the ear', behindEar, behindEar > 100 && behindEar < arm * 0.7)
+  tell('what is no arm, before the ear', await arms([LOCK], 0, {}), await arms([LOCK], 0, {}) > arm * 0.9)
+  const under = { by, over: [LOCK] }
+  for (const [what, yaw, before, seen] of [['under a lock', -25, [true, false], false], ['before it once turned', -25, [false, true], true], ['under it till then', 0, [false, true], false], ['and turned the other way', 25, [false, true], false]] as const) {
+    const [open, shown] = [await arms([LOBE], yaw, { by }), await arms([LOBE], yaw, { ...under, arms: [...before] })]
+    tell(`an arm of glasses ${what}`, shown, seen ? shown > open * 0.9 : shown < open * 0.7)
+    // It goes on back into the head there, as arms do that have the hair's lock before them.
+    if (!seen) continue
+    const [into, cut] = [await arms([LOBE], yaw, { ...under, arms: [...before] }, DEEP), await arms([LOBE], yaw, { by }, DEEP)]
+    tell('all of one that goes on back into the head', into, into > cut * 1.3)
+  }
   const onBack = { ornaments: [held('clasp', back, { behind: true })] }
   tell('a clasp on the hair behind', differing(await draw(none!, {}, onBack), await draw(full!, {}, onBack)), differing(await draw(none!, {}, onBack), await draw(full!, {}, onBack)) < 20)
   // One wide enough shows on both sides of the head, and nowhere before it.

@@ -379,3 +379,57 @@ export class OrnamentMotion implements OrnamentShown {
     }
   }
 }
+
+/** How far behind its seat, of its size, a vertex of an ornament lies at most to count as before the head: the arms of glasses go on back along it. */
+const BACK = 0.15
+/** Looked at from the back in slices this deep, of its size, an arm goes on forward for as long as it is no wider than this from side to side: what it is hinged to is. */
+const SLICE = 0.025
+const NARROW = 0.04
+/** Vertices of an ornament at most that are asked how the head lies about them. */
+const ASKED = 400
+
+const sizeOf = ({ box: [left, top, right, bottom] }: VnextOrnament) => Math.max(right - left, bottom - top)
+
+/** How far each vertex of an ornament is before its seat, along the way out of the head there. */
+function beforeSeat(positions: Float32Array, { seat: { at, out } }: VnextOrnament): Float32Array {
+  return Float32Array.from({ length: positions.length / 3 }, (_, v) => out.reduce((sum, way, c) => sum + (positions[v * 3 + c]! - at[c]!) * way, 0))
+}
+
+/** For each vertex of an ornament −1 or 1 if it is of what goes on back along the head, on the picture's left or right, as the arms of glasses do, and 0 if not. */
+export function alongHead(positions: Float32Array, ornament: VnextOrnament): Float32Array {
+  const size = sizeOf(ornament)
+  const far = beforeSeat(positions, ornament)
+  const sides = far.map((_, v) => positions[v * 3]! < ornament.seat.at[0] ? -1 : 1)
+  // From which slice on it is no arm any more, on either side.
+  const [left, right] = [-1, 1].map((side) => {
+    const slices = new Map<number, [number, number]>()
+    far.forEach((z, v) => {
+      if (sides[v] !== side) return
+      const x = positions[v * 3]!
+      const [least, most] = slices.get(Math.floor(z / size / SLICE)) ?? [x, x]
+      slices.set(Math.floor(z / size / SLICE), [Math.min(least, x), Math.max(most, x)])
+    })
+    const all = [...slices].sort(([a], [b]) => a - b)
+    if (all.length === 0 || all[0]![0] * SLICE >= -BACK) return -Infinity
+    return all.find(([slice, [least, most]]) => slice >= 0 || most - least > size * NARROW)?.[0] ?? 0
+  }) as [number, number]
+  return far.map((z, v) => Math.floor(z / size / SLICE) < (sides[v]! < 0 ? left : right) ? sides[v]! : 0)
+}
+
+/** Where in an ornament's points the vertices are that `is` holds for: enough of them. */
+function asked(count: number, is: (v: number) => boolean): Uint32Array {
+  const all = Uint32Array.from({ length: count }, (_, v) => v * 3).filter((_, v) => is(v))
+  const each = Math.ceil(all.length / ASKED)
+  return all.filter((_, i) => i % each === 0)
+}
+
+/** Those of an ornament that lie before the head, or on it. */
+export function beforeHead(positions: Float32Array, ornament: VnextOrnament): Uint32Array {
+  const far = beforeSeat(positions, ornament)
+  return asked(far.length, v => far[v]! >= -BACK * sizeOf(ornament))
+}
+
+/** Those of what goes on back along the head on the left, and on the right. */
+export function armsOf(along: Float32Array): [Uint32Array, Uint32Array] {
+  return [-1, 1].map(side => asked(along.length, v => along[v] === side)) as [Uint32Array, Uint32Array]
+}

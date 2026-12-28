@@ -184,7 +184,8 @@ space as it was drawn. It is taken along by the head as one stiff piece, by wher
 | `onBackHair` | optional: it goes with the hair behind the head |
 | `box` | where it is in the drawing: left, top, right, bottom |
 | `fine` | texels of its picture to a drawing pixel. The picture's `x` and `y` are drawing pixels all the same, its `w` and `h` texels |
-| `window` | optional, a picture as `picture` is and as fine: opaque where hair leaves it to be seen, for one half hidden in hair that is in no layer of its own. It stays on the head while the ornament swings |
+| `ownPicture` | optional, `true` for one whose picture is not cut from the drawing but made for its surface: `drawn` and `sides` tell places in the picture then, and only `box` tells where it is in the drawing |
+| `window` | optional, a picture cut from the drawing, as fine as `picture` or with `windowFine` texels to a drawing pixel: opaque where hair leaves it to be seen, for one half hidden in hair that is in no layer of its own. It stays on the head while the ornament swings |
 | `swing` | for one that hangs, below |
 | `sides` | with `swing`, accessor, 2 to a vertex: the drawing x its colour is taken from once it is turned, further in than the edge it was drawn with, and how far it goes over to that, 0 to 1 |
 
@@ -323,6 +324,10 @@ drawn as ever, and a page that does not import `src/vnext/head.ts` does not carr
   the head, are then narrowed across until they are as far across as the eyes are painted, by no more than 1.4 times either
   way, and lean as the line between the eyes does. Their height stays as it is, and what swings from them is not narrowed. A blink or a glance does not move them.
   Without such keys they go with `layer`.
+  What of glasses goes on back along the head, their arms, goes behind the ears where those are layers under the face: the
+  ears and the bare face are each drawn once more in every frame for that. `arms`, optional with `by`, is two booleans, for
+  the arm on the picture's left and the one on its right: true for one that comes before the hair as the head turns to show it.
+  `vnext-pack head` says so of an arm to an ear that at least half of can be seen past the hair, which is tucked behind it then.
   An ear-ring on the ear that turns away goes behind the face, as the other player has it; the head is drawn once more while one is there.
 - `blood` does not show on a painted head.
 - `getPose()` keeps the head as it stood, so `renderPose()` draws the frame again, but for a glint on jewellery, which is
@@ -335,7 +340,8 @@ many of those look otherwise in the two and by how much the others are apart, in
 not of one picture: more than half of the places look otherwise, or they are more than 2 apart. If the figure has
 ornaments it looks for each of them among the head's layers, by colour, and takes it out: hair painted beneath comes to
 light, and where there is none the hair about it is drawn on; the face behind glasses
-or an ear-ring is left to show. What is in a layer of the role `eyewear`, with the middles of both whites of the eyes within its `box`, is held by those (`by`). With more than four different lists of hair over them the least of it is left out. It prints which layers had each, and which it did not find.
+or an ear-ring is left to show. Out of what is worn goes also what hung together with it there and is small beside it: the
+shadow painted about it, or the edge of a painted one that the modelled one does not cover. What is in a layer of the role `eyewear`, with the middles of both whites of the eyes within its `box`, is held by those (`by`). With more than four different lists of hair over them the least of it is left out. It prints which layers had each, and which it did not find.
 What is painted on a face, brows, eyes, nose, mouth or what an expression adds to them, but lies under it in the package is put just over it, and an expression's eye that lies over the front hair while the eye itself lies under it goes to just over the eye; both are printed too; a package
 with none such has its playback document written as it came.
 

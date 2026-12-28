@@ -18,9 +18,10 @@ export interface HeadTurn { yaw: number, nod: number, roll: number }
 /**
  * The pictures of a head: what hangs behind the figure, all the rest, and both at once, which tells what the head shows
  * where the rest is opaque: a face may be painted over with the hair behind it. Each `over` is the hair alone that lies
- * over an ornament, or over several; and `face` the bare face, while an ornament has gone past it.
+ * over an ornament, or over several; `ears` the ears alone, that the arms of glasses go behind; and `face` the bare
+ * face, with those, or while an ornament has gone past it.
  */
-export type HeadPicture = 'back' | 'front' | 'whole' | 'face' | `over${number}`
+export type HeadPicture = 'back' | 'front' | 'whole' | 'face' | 'ears' | `over${number}`
 
 /** An ornament the head's pictures leave to a surface of the figure's own. */
 export interface HeldOrnament {
@@ -32,6 +33,10 @@ export interface HeldOrnament {
   behind: boolean
   /** The picture of the hair that lies over it; null for none. */
   over: HeadPicture | null
+  /** What of it goes on back along the head goes behind the ears. */
+  ears: boolean
+  /** Whether of that the left side in the picture, and the right, comes before the hair once the head has turned to show it. */
+  arms: readonly [boolean, boolean]
 }
 
 /**

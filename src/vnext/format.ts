@@ -122,8 +122,12 @@ export interface VnextOrnament {
   box: [number, number, number, number]
   /** Texels of its picture to a drawing pixel. */
   fine: number
-  /** For one half hidden in the hair, as fine as its picture: opaque where the hair leaves it to be seen. It stays on the head while the ornament swings. */
+  /** Its picture is its own, not cut from the drawing: `drawn` tells places in that, and only `box` where it is in the drawing. */
+  ownPicture?: boolean
+  /** For one half hidden in the hair, as fine as its picture unless `windowFine` says otherwise: opaque where the hair leaves it to be seen. It stays on the head while the ornament swings. */
   window?: VnextPicture
+  /** Texels of `window` to a drawing pixel. */
+  windowFine?: number
   swing?: VnextSwing
   /** Two to a vertex, for one that hangs: the drawing x its side is painted from once it has turned, and how much. */
   sides?: VnextAccessor
@@ -392,6 +396,11 @@ function readOrnament(value: unknown, atlas: Json, drawn: VnextAccessor, bytes: 
   numbers([o.fine], 1, `${field}.fine`)
   above(o.fine, 0, `${field}.fine`)
   if (o.window !== undefined) picture(o.window, atlas, `${field}.window`)
+  if (o.windowFine !== undefined) {
+    numbers([o.windowFine], 1, `${field}.windowFine`)
+    above(o.windowFine, 0, `${field}.windowFine`)
+  }
+  if (o.ownPicture !== undefined && typeof o.ownPicture !== 'boolean') throw new VnextPackageError(`${field}.ownPicture`, 'This figure package is malformed')
   if (o.swing === undefined) {
     if (o.sides !== undefined) throw new VnextPackageError(`${field}.sides`, 'This figure package has sides on an ornament that does not hang')
     return o

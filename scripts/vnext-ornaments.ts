@@ -9,9 +9,11 @@ import type { VnextManifest, VnextOrnament, VnextOutline, VnextPart, VnextPictur
 import type { GeometryWriter } from '../src/vnext/geometry'
 import type { VnextHeadOrnament } from '../src/vnext/head'
 import type { Lens } from '../src/vnext/lens'
+import type { VnextSurface } from '../src/vnext/load'
 import type { Pixels, Place } from './vnext-align'
 import { HAIR, headLayers, MOST_OVER } from '../src/vnext/head'
 import { SHOWN } from './vnext-align'
+import { asDrawn, boxAbout, scraps, seenAt } from './vnext-asdrawn'
 
 type Point = [number, number, number]
 
@@ -36,9 +38,12 @@ export interface SceneOrnament {
   /** What of the hair is under each joint of one that lies on hair. */
   under?: { at: Point, out: Point }[] | null
   solid?: ({ on: 'head' | 'trunk', at: Point, r: Point } | Outline)[]
-  /** With `f` texels to a drawing pixel its place is in drawing pixels; without, it and the vertices' are in texels, however fine. */
+  /**
+   * With `f` texels to a drawing pixel its place is in drawing pixels; without, it and the vertices' are in texels, however
+   * fine. At 0, 0 and with an `f` of 1 it is a picture of its own, not cut from the drawing: the vertices tell places in it.
+   */
   tex: { x: number, y: number, w: number, h: number, f?: number } | null
-  /** Where the hair leaves one that is half hidden in it to be seen: told as `tex` is, and as fine. */
+  /** Where the hair leaves one that is half hidden in it to be seen: told as `tex` is, but always by the drawing. */
   window?: { x: number, y: number, w: number, h: number, f?: number }
 }
 
@@ -88,14 +93,17 @@ export function ornamentOf(p: SceneOrnament, all: readonly SceneOrnament[], vert
   if (sides) {
     for (let v = 0; v < count; v++) sides[v * 2] = at(sides[v * 2]!)
   }
+  const own = tex!.f === 1 && tex!.x === 0 && tex!.y === 0
   const place = tex!.f === undefined ? { x: tex!.x / fine, y: tex!.y / fine } : tex!
   const ornament: VnextOrnament = {
     key: p.key,
     seat: { at: high(seat.at), out: seat.out, up: seat.up },
     ...(holder && { from: holder.key }),
     ...((holder ?? p).ride === 'hairback' && { onBackHair: true }),
-    box: p.box ?? [place.x, place.y, place.x + tex!.w / fine, place.y + tex!.h / fine],
+    box: p.box ?? (own ? boxAbout(seenAt(positions, drawing)) : [place.x, place.y, place.x + tex!.w / fine, place.y + tex!.h / fine]),
     fine,
+    ...(own && { ownPicture: true }),
+    ...(p.window?.f !== undefined && p.window.f !== fine && { windowFine: p.window.f }),
     ...(joints && {
       swing: {
         joints: joints.map(high),
@@ -117,8 +125,15 @@ export function ornamentOf(p: SceneOrnament, all: readonly SceneOrnament[], vert
 }
 
 /** The ornaments of a packed figure as its atlas shows them, each with all of its parts. */
-export function ornamentPictures({ parts, drawing: { center: [cx, cy], distance, offsetX } }: VnextManifest, atlas: Pixels): OrnamentPicture[] {
-  const all = parts.flatMap(({ ornament, picture }) => ornament && picture ? [{ ...ornament, picture }] : [])
+export function ornamentPictures({ parts, drawing }: VnextManifest, atlas: Pixels, surfaces: () => readonly VnextSurface[]): OrnamentPicture[] {
+  const { center: [cx, cy], distance, offsetX } = drawing
+  const all = parts.flatMap(({ ornament, picture }, i) => {
+    if (!ornament || !picture) return []
+    if (!ornament.ownPicture) return [{ ...ornament, picture, from: atlas }]
+    // It is not a part of the drawing, so what is looked for is what the surface looks like there.
+    const shown = asDrawn(surfaces()[i]!, drawing, atlas, ornament.box, FINEST)
+    return [{ ...ornament, fine: FINEST, picture: { x: ornament.box[0], y: ornament.box[1], w: shown.width, h: shown.height, u: 0, v: 0 }, from: shown }]
+  })
   return [...new Set(all.map(({ key }) => key))].map((key) => {
     const its = all.filter(each => each.key === key)
     const [x0, y0] = [0, 1].map(i => Math.min(...its.map(({ box }) => box[i]!))) as [number, number]
@@ -126,16 +141,16 @@ export function ornamentPictures({ parts, drawing: { center: [cx, cy], distance,
     const fine = Math.max(...its.map(each => each.fine))
     const [width, height] = [Math.round((x1 - x0) * fine), Math.round((y1 - y0) * fine)]
     const rgba = new Uint8Array(width * height * 4)
-    for (const { box, picture, fine: own } of its) {
+    for (const { box, picture, fine: own, from: { width: across, rgba: texels } } of its) {
       for (let v = 0; v < height; v++) {
         for (let u = 0; u < width; u++) {
           const [x, y] = [x0 + (u + 0.5) / fine, y0 + (v + 0.5) / fine]
           if (x < box[0] || y < box[1] || x >= box[2] || y >= box[3]) continue
           const [column, row] = [Math.floor((x - picture.x) * own), Math.floor((y - picture.y) * own)]
           if (column < 0 || row < 0 || column >= picture.w || row >= picture.h) continue
-          const from = ((picture.v + row) * atlas.width + picture.u + column) * 4
+          const from = ((picture.v + row) * across + picture.u + column) * 4
           const to = (v * width + u) * 4
-          if (atlas.rgba[from + 3]! > rgba[to + 3]!) rgba.set(atlas.rgba.subarray(from, from + 4), to)
+          if (texels[from + 3]! > rgba[to + 3]!) rgba.set(texels.subarray(from, from + 4), to)
         }
       }
     }
@@ -392,6 +407,23 @@ function eyesBehind({ layers }: Pick<Anime25DPlayback, 'layers'>, [x0, y0, x1, y
   return eyes.length === 2 ? eyes.sort((a, b) => a.at[0] - b.at[0]) : null
 }
 
+/** Of an ear not hidden by the face, this much is to be seen past the hair for that to be tucked behind it. */
+const TUCKED = 0.5
+
+/**
+ * Which arms of glasses, the left one in the picture first, go before the hair: those to an ear that is seen, since the
+ * hair by it goes under them. `hair` and `ear` tell where the two are to be seen on the canvas.
+ */
+function armsBefore({ layers }: Pick<Anime25DPlayback, 'layers'>, middle: number, seen: (ear: Anime25DPlaybackLayer) => { all: number, free: number }): [boolean, boolean] {
+  const face = layers.findIndex(({ group, role }) => group === 'head' && role === 'face')
+  const ears = layers.slice(0, Math.max(0, face)).filter(({ group, role }) => group === 'head' && role === 'ears')
+  return [-1, 1].map((side) => {
+    const its = ears.filter(({ x, w }) => (x + w / 2 - middle) * side > 0).map(seen)
+    const [all, free] = [its.reduce((sum, ear) => sum + ear.all, 0), its.reduce((sum, ear) => sum + ear.free, 0)]
+    return all > 0 && free >= all * TUCKED
+  }) as [boolean, boolean]
+}
+
 export function takeOff(playback: Pick<Anime25DPlayback, 'layers'>, source: Pixels, place: Place, back: readonly string[], ornaments: readonly OrnamentPicture[]): TakenOff {
   const atlas: Pixels = { ...source, rgba: source.rgba.slice() }
   const { rgba } = atlas
@@ -426,6 +458,8 @@ export function takeOff(playback: Pick<Anime25DPlayback, 'layers'>, source: Pixe
   const report: string[] = []
   const held: VnextHeadOrnament[] = []
   const overs: Map<string, number>[] = []
+  /** The texels taken out of what is worn. */
+  const taken = new Map<Cut, Set<number>>()
 
   for (const ornament of ornaments) {
     const { key, pixels, box } = ornament
@@ -470,7 +504,10 @@ export function takeOff(playback: Pick<Anime25DPlayback, 'layers'>, source: Pixe
         if (rgba[at + 3]! > 0 && near(x, y)) gone.add(at)
       })
       for (const at of gone) rgba[at + 3] = 0
-      if (WORN.test(layer.role)) continue
+      if (WORN.test(layer.role)) {
+        gone.forEach(at => taken.set(cut, (taken.get(cut) ?? new Set()).add(at)))
+        continue
+      }
       // It was painted into the hair: the hair goes on under it, but not past its own edge.
       const holes = new Set<number>()
       const hair = solid([{ layer, cut }], reach)
@@ -513,16 +550,32 @@ export function takeOff(playback: Pick<Anime25DPlayback, 'layers'>, source: Pixe
     }
 
     const eyes = own.layer.role === 'eyewear' ? eyesBehind(playback, box.map((v, i) => (v - (i % 2 === 0 ? place.x : place.y)) / place.scale)) : null
+    const arms = eyes && armsBefore(playback, (eyes[0]!.at[0] + eyes[1]!.at[0]) / 2, (ear) => {
+      const at = [ear.x, ear.y, ear.x + ear.w, ear.y + ear.h].map((v, i) => v * place.scale + (i % 2 === 0 ? place.x : place.y))
+      const [own, skin, hair] = [layers.filter(({ layer }) => layer.name === ear.name), layers.filter(({ layer }) => layer.role === 'face'), later].map(among => solid(among, at)) as [Solid, Solid, Solid]
+      let [all, free] = [0, 0]
+      for (let y = at[1]!; y < at[3]!; y++) {
+        for (let x = at[0]!; x < at[2]!; x++) {
+          if (!own(x, y) || skin(x, y)) continue
+          all++
+          free += Number(!hair(x, y))
+        }
+      }
+      return { all, free }
+    })
     const points = eyes?.map(({ at }) => at) ?? ornament.at.map(([x, y]) => canvas(x, y))
     held.push({
       key,
       layer: own.layer.name,
       at: points.map(at => at.map(v => Math.round(v * 100) / 100) as [number, number]),
       ...(eyes && { by: eyes.map(({ name }) => name) }),
+      ...(arms?.some(Boolean) && { arms }),
       ...(behind && { behind }),
     })
-    report.push(`${key}: ${drawing.map(({ layer, share }) => `${layer.name} ${Math.round(share * 100)}%`).join(', ')}${behind ? ', behind the figure' : ''}${eyes ? ', held by both eyes' : ''}${under ? ', under hair' : ''}${filled > 0 ? `, ${filled} texels filled` : ''}`)
+    report.push(`${key}: ${drawing.map(({ layer, share }) => `${layer.name} ${Math.round(share * 100)}%`).join(', ')}${behind ? ', behind the figure' : ''}${eyes ? ', held by both eyes' : ''}${arms?.some(Boolean) ? `, ${arms.every(Boolean) ? 'both arms' : `its ${arms[0] ? 'left' : 'right'} arm`} before the hair once turned` : ''}${under ? ', under hair' : ''}${filled > 0 ? `, ${filled} texels filled` : ''}`)
   }
+  // Only now: what is beside one may be the next.
+  for (const [cut, gone] of taken) scraps(atlas, cut, gone).forEach(at => rgba[at + 3] = 0)
   const lost = fewer(overs, MOST_OVER)
   if (lost > 0) report.push(`too many different layers of hair lie over the ornaments: ${lost} drawing pixels of it are drawn under them`)
   held.forEach((each, i) => {

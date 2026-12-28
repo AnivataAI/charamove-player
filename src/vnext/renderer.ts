@@ -1,7 +1,7 @@
 // The graphics card's half of a vNext frame: draws a FigureMotion's surfaces (shaders.ts tells how).
 
 import type { Program } from './card'
-import type { VnextManifest, VnextOrnament, VnextPart, VnextPicture } from './format'
+import type { VnextManifest, VnextPart, VnextPicture } from './format'
 import type { HeadSheet } from './headcard'
 import type { VnextFigure, VnextHand } from './load'
 import type { FigureMotion, PosedSurface } from './motion'
@@ -12,6 +12,7 @@ import { HeadCard } from './headcard'
 import { Lens } from './lens'
 import { clamp, onLine, smoothstep } from './math'
 import { holderOf, overDrawing } from './neck'
+import { alongHead, armsOf, beforeHead } from './ornament'
 import { finishFragment, handFragment, KIND, linesFragment, ornamentFragment, SURFACE_VERTEX, surfaceFragment, TRAIT, WHOLE_VERTEX } from './shaders'
 
 /** Where the canvas looks: the drawing's point at its middle (figure x, drawing y), and canvas pixels to a drawing unit. */
@@ -27,6 +28,8 @@ const WIDEST_PEN = 10
 const TRUNK_UNIT = 3
 /** And the heights told by the drawing's columns here (load.ts). */
 const HEIGHTS_UNIT = 4
+/** And, while what is worn on a painted head is drawn, that head's ears. */
+const EARS_UNIT = 5
 
 interface Drawn {
   posed: PosedSurface
@@ -41,6 +44,8 @@ interface Drawn {
   heights: [number, number]
   /** Of an ornament, where in its points the vertices are that are seen to lie before the head. */
   before?: Uint32Array
+  /** And those of what goes on back along it, on the left and on the right. */
+  arms?: [Uint32Array, Uint32Array]
   /** Of one half hidden in hair, which places of the drawing its vertices are over, and the card's buffer of them. */
   over?: { buffer: WebGLBuffer, places: Float32Array }
 }
@@ -168,6 +173,8 @@ export class VnextRenderer {
         : posed.surface.sides ?? (part.ring && isWorn(part) && !handVertices ? repainted(drawn, part.ring) : part.neck && neckWithin(drawn, part.neck))
       if (more) attribute(4, 2, more)
     }
+    const along = part.ornament && alongHead(posed.surface.positions, part.ornament)
+    if (along) attribute(8, 1, along)
     const over = part.ornament?.window && { buffer: attribute(7, 2, posed.points.length / 3 * 8), places: new Float32Array(posed.points.length / 3 * 2) }
     const indices = gl.createBuffer()
     buffers.push(indices)
@@ -176,8 +183,7 @@ export class VnextRenderer {
     gl.bindVertexArray(null)
     const above = this.figure.surfaces.slice(0, i).reduce((sum, s) => sum + (s.heights?.length ?? 0), 0)
     const kind = part.role === 'strand' && part.material !== 'lock' ? KIND.looseBand : KIND[part.material]
-    const before = part.ornament && beforeHead(posed.surface.positions, part.ornament)
-    return { ...(before && { before }), ...(over && { over }), posed, part, vao, points, light, buffers, tag: [i + 1, kind], heights: [above, posed.surface.heights?.[0]?.length ?? 0] }
+    return { ...(along && { before: beforeHead(posed.surface.positions, part.ornament!), arms: armsOf(along) }), ...(over && { over }), posed, part, vao, points, light, buffers, tag: [i + 1, kind], heights: [above, posed.surface.heights?.[0]?.length ?? 0] }
   }
 
   private sized(width: number, height: number): Target {
@@ -353,14 +359,19 @@ export class VnextRenderer {
       const { x, y, w, h } = head?.place ?? { x: 0, y: 0, w: 1, h: 1 }
       const over = held?.over ? this.sheet?.picture(held.over) : null
       const face = !behind && head?.painter.holding().ornaments[holderOf(head.painter.ornaments, ornament)]?.past ? this.sheet?.picture('face') : null
+      const ears = held?.ears ? this.sheet?.picture('ears') : null
       this.bind(1, over ?? this.atlas, at.u_over!)
-      this.bind(2, face ?? this.atlas, at.u_face!)
-      gl.uniform2i(at.u_covered!, Number(!!over), Number(!!face))
+      this.bind(2, face ?? (ears && this.sheet?.picture('face')) ?? this.atlas, at.u_face!)
+      this.bind(EARS_UNIT, ears ?? this.atlas, at.u_ears!)
+      gl.uniform3i(at.u_covered!, Number(!!over), Number(!!face), Number(!!ears))
+      const yaw = head?.painter.holding().turn.yaw ?? 0
+      const [left, right] = [1, -1].map((side, i) => held?.arms[i] ? smoothstep(...ARM_SHOWS, yaw * side) : 0) as [number, number]
+      gl.uniform2f(at.u_arms!, left, right)
       gl.uniform4f(at.u_headPlace!, x, y, w, h)
       gl.uniform4f(at['u_picture.place']!, picture!.x, picture!.y, picture!.w, picture!.h)
       gl.uniform2f(at['u_picture.at']!, picture!.u, picture!.v)
       gl.uniform1f(at.u_fine!, ornament.fine)
-      const { window } = ornament
+      const { window, windowFine = ornament.fine } = ornament
       gl.uniform1i(at.u_windowed!, Number(!!window))
       if (window) {
         const { buffer, places } = drawn.over!
@@ -369,10 +380,16 @@ export class VnextRenderer {
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, places)
         gl.uniform4f(at['u_window.place']!, window.x, window.y, window.w, window.h)
         gl.uniform2f(at['u_window.at']!, window.u, window.v)
+        gl.uniform1f(at.u_windowFine!, windowFine)
       }
       gl.uniform1f(at.u_sided!, posed.ornament!.sided)
       gl.uniform2i(at.u_tag!, ...drawn.tag)
-      gl.uniform1f(at.u_bias!, head && !behind ? head.relief.lift(head.place, posed.points, drawn.before!) * smoothstep(...AWAY, posed.ornament!.facing) : 0)
+      const nearer = (of: Uint32Array) => head && !behind ? head.relief.lift(head.place, posed.points, of) * smoothstep(...AWAY, posed.ornament!.facing) : 0
+      const bias = nearer(drawn.before!)
+      gl.uniform1f(at.u_bias!, bias)
+      // An arm that comes before the hair is before the head there too: what of the ear it goes behind is painted over it.
+      const [onLeft, onRight] = drawn.arms!.map((of, i) => [left, right][i]! > 0 ? Math.max(0, nearer(of) - bias) : 0) as [number, number]
+      gl.uniform2f(at.u_armBias!, onLeft, onRight)
       gl.bindVertexArray(drawn.vao)
       this.fill(drawn, behind ? head!.relief.flat(head!.place, posed.points) : posed.points)
       gl.drawElements(gl.TRIANGLES, posed.triangles.length, gl.UNSIGNED_SHORT, 0)
@@ -478,19 +495,8 @@ export class VnextRenderer {
 
 /** From facing the viewer this much to this much, what is worn on the head is behind it once it has turned away. */
 const AWAY = [-0.3, -0.1] as const
-/** How far behind its seat, of its size, a vertex of an ornament lies at most to count as before the head: the arms of glasses go on back along it. */
-const BACK = 0.15
-/** Vertices of an ornament at most that are asked how the head lies about them. */
-const ASKED = 400
-
-/** Where in an ornament's points those of its vertices are that lie before the head, or on it: enough of them. */
-function beforeHead(positions: Float32Array, { seat: { at, out }, box: [left, top, right, bottom] }: VnextOrnament): Uint32Array {
-  const least = -BACK * Math.max(right - left, bottom - top)
-  const all = Uint32Array.from({ length: positions.length / 3 }, (_, v) => v * 3)
-    .filter(o => (positions[o]! - at[0]) * out[0] + (positions[o + 1]! - at[1]) * out[1] + (positions[o + 2]! - at[2]) * out[2] >= least)
-  const each = Math.ceil(all.length / ASKED)
-  return all.filter((_, i) => i % each === 0)
-}
+/** And from a turn of the head this far to this far, in radians, the arm of glasses there comes before the hair, if it is to. */
+const ARM_SHOWS = [0.05, 0.25] as const
 
 /** Whether a part of the legs is painted anew round its sides. */
 function hasSides({ role }: VnextPart): boolean {

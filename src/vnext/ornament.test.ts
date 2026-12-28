@@ -9,6 +9,7 @@ import { readHandMesh, readSurfaces } from './load'
 import { transform } from './math'
 import { FigureMotion } from './motion'
 import { headHold, holderOf, overDrawing } from './neck'
+import { alongHead, armsOf, beforeHead } from './ornament'
 import { patchPose, standingPose } from './pose'
 
 const DEG = Math.PI / 180
@@ -45,7 +46,7 @@ const apart = (points: ArrayLike<number>, a: number, b: number) => Math.hypot(..
 function painter({ drawing, landmarks, parts }: VnextManifest, turn = { yaw: 0, nod: 0, roll: 0 }, moved: [number, number] = [0, 0], keys = ['pin', 'drop', 'clasp']) {
   const { center: [cx, cy], distance, offsetX } = drawing
   const at = ({ seat: { at: [x, y, z] } }: VnextOrnament) => [(x - cx) * distance / (distance - z) + cx - offsetX, (-y - cy) * distance / (distance - z) + cy] as const
-  const held = parts.flatMap(({ ornament }) => ornament && keys.includes(ornament.key) ? [{ key: ornament.key, at: [at(ornament)], behind: false, over: null }] : [])
+  const held = parts.flatMap(({ ornament }) => ornament && keys.includes(ornament.key) ? [{ key: ornament.key, at: [at(ornament)], behind: false, over: null, ears: false, arms: [false, false] as const }] : [])
   return {
     pivot: [cx - offsetX, landmarks.chin + 30] as const,
     ornaments: held,
@@ -270,7 +271,7 @@ test('glasses are as far across as the eyes are painted, and lean as they do', (
   const lenses = [[cx - 30, -200, 60], [cx + 30, -200, 60]] as const
   const at = lenses.map(seen)
   const turn = { yaw: 25 * DEG, nod: 0.1, roll: 0.15 }
-  const holder = (moved: [number, number][]) => ({ ...painter(manifest), ornaments: [worn.key, 'chain'].map(key => ({ key, at, behind: false, over: null })), holding: () => ({ turn, ornaments: [worn.key, 'chain'].map(key => ({ key, moved, past: false, fit: true as const })) }) })
+  const holder = (moved: [number, number][]) => ({ ...painter(manifest), ornaments: [worn.key, 'chain'].map(key => ({ key, at, behind: false, over: null, ears: false, arms: [false, false] as const })), holding: () => ({ turn, ornaments: [worn.key, 'chain'].map(key => ({ key, moved, past: false, fit: true as const })) }) })
   // The eyes painted 50 apart, on a line that falls to the right.
   const to: [number, number][] = [[at[0]![0] + 12, at[0]![1] + 3], [at[0]![0] + 12 + 50 * Math.cos(0.3), at[0]![1] + 3 + 50 * Math.sin(0.3)]]
   const hold = headHold(motion.trunk, manifest.drawing, holder(to.map(([x, y], i) => [x - at[i]![0], y - at[i]![1]])))(worn)!
@@ -300,6 +301,21 @@ test('glasses are as far across as the eyes are painted, and lean as they do', (
     return Math.hypot(m[0]!, m[4]!) / Math.cos(25 * DEG)
   }
   assert.ok(Math.abs(wide(1) - 1 / 1.4) < 0.01 && Math.abs(wide(400) - 1.4) < 0.01, `${wide(1)} ${wide(400)}`)
+})
+
+test('the arms of glasses are told from their rims, all the way to the hinge', () => {
+  // Rims that curve back a little to either side, and an arm from there on the right only.
+  const rims = Array.from({ length: 41 }, (_, i) => (i - 20) * 5).flatMap(x => [x, 0, -x * x / 600])
+  const arm = Array.from({ length: 12 }, (_, i) => [98 + i * 0.3, 0, -20 - i * 7]).flat()
+  const positions = Float32Array.from([...rims, ...arm])
+  const glasses: VnextOrnament = { key: 'glasses', seat: { at: [0, 0, 0], out: [0, 0, 1], up: [0, 1, 0] }, box: [-100, -30, 100, 30], fine: 1 }
+  const along = Array.from(alongHead(positions, glasses))
+  assert.ok(along.slice(41).every(side => side === 1), 'all of the arm')
+  assert.ok(along.slice(0, 41).filter(Boolean).length <= 2, 'and none of the rims but where it is hinged')
+  assert.deepEqual(armsOf(Float32Array.from(along)).map(({ length }) => length > 0), [false, true])
+  assert.ok(Array.from(beforeHead(positions, glasses)).length >= 41, 'the rims lie before the head')
+  // Without an arm nothing goes on back.
+  assert.ok(alongHead(Float32Array.from(rims), glasses).every(side => side === 0))
 })
 
 test('what hangs on the head is over the place of the drawing it would be over with the head as drawn', () => {

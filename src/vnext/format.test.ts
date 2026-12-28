@@ -197,6 +197,9 @@ test('an ornament that could not be held or swung is refused', () => {
   // Where the hair leaves it to be seen is a picture of the atlas.
   assert.equal(refused('pin', (o, m) => o.window = { ...part(m, 'pin').picture }), 'nothing')
   assert.equal(refused('pin', (o, m) => o.window = { ...part(m, 'pin').picture, u: m.atlas.width }), `${pin}.window`)
+  assert.equal(refused('pin', o => Object.assign(o, { ownPicture: true, windowFine: 4 })), 'nothing')
+  assert.equal(refused('pin', o => Object.assign(o, { windowFine: 0 })), `${pin}.windowFine`)
+  assert.equal(refused('pin', o => Object.assign(o, { ownPicture: 1 })), `${pin}.ownPicture`)
   assert.equal(refused('drop', o => o.from = 'another'), 'parts')
   assert.equal(refused('drop', o => o.from = 'drop'), 'parts')
   assert.equal(refused('drop', o => o.sides.count--), `${drop}.sides`)

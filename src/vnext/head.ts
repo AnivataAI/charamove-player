@@ -56,6 +56,8 @@ export interface VnextHeadOrnament {
   over?: string[]
   /** The two layers its two points turn as, in place of `layer`: for glasses the eyes. */
   by?: string[]
+  /** With `by`: whether the left arm in the picture, and the right, comes before the hair as the head turns to show it. */
+  arms?: [boolean, boolean]
 }
 
 /** Pictures of hair over ornaments at most: each is the head drawn once more in every frame. */
@@ -113,7 +115,12 @@ export function readVnextHeadManifest(value: unknown): VnextHeadManifest {
     const keys = new Set<unknown>()
     for (const [i, ornament] of (m.ornaments as Partial<VnextHeadOrnament>[]).entries()) {
       const point = (at: unknown) => Array.isArray(at) && at.length === 2 && at.every(n => Number.isFinite(n) && Math.abs(n as number) <= 1e6)
-      if (typeof ornament?.key !== 'string' || typeof ornament.layer !== 'string' || keys.has(ornament.key) || !['undefined', 'boolean'].includes(typeof ornament.behind) || (ornament.over !== undefined && !(Array.isArray(ornament.over) && ornament.over.every(name => typeof name === 'string'))) || !Array.isArray(ornament.at) || ornament.at.length === 0 || !ornament.at.every(point) || (ornament.by !== undefined && !(Array.isArray(ornament.by) && ornament.by.length === 2 && ornament.at.length === 2 && ornament.by.every(name => typeof name === 'string')))) wrong(`ornaments[${i}]`)
+      const names = (list: unknown) => Array.isArray(list) && list.every(name => typeof name === 'string')
+      const fixed = typeof ornament?.key === 'string' && !keys.has(ornament.key) && typeof ornament.layer === 'string' && Array.isArray(ornament.at) && ornament.at.length > 0 && ornament.at.every(point)
+      if (!fixed || !['undefined', 'boolean'].includes(typeof ornament.behind) || (ornament.over !== undefined && !names(ornament.over))) wrong(`ornaments[${i}]`)
+      const { at, by, arms } = ornament as VnextHeadOrnament
+      if (by !== undefined && !(names(by) && by.length === 2 && at.length === 2)) wrong(`ornaments[${i}]`)
+      if (arms !== undefined && !(by && Array.isArray(arms) && arms.length === 2 && arms.every(arm => typeof arm === 'boolean'))) wrong(`ornaments[${i}]`)
       keys.add(ornament!.key)
     }
     if (hairOver(m.ornaments as VnextHeadOrnament[]).length > MOST_OVER) wrong('ornaments')
@@ -220,6 +227,11 @@ function hairOver(ornaments: readonly VnextHeadOrnament[]): string[] {
   return [...new Set(ornaments.map(overOf).filter(over => over !== null))]
 }
 
+/** The ears an ornament's arms go behind: of glasses, those the face is painted over. */
+function earsOver({ by }: VnextHeadOrnament, layers: readonly Anime25DPlaybackLayer[]): string[] {
+  return by ? layers.slice(0, Math.max(0, layers.findIndex(({ role }) => role === 'face'))).filter(({ role }) => role === 'ears').map(({ name }) => name) : []
+}
+
 /** The pictures' hiding of layers, by the other player's names. */
 function hiding({ back, hidden = [], ornaments = [] }: VnextHeadManifest, playback: Anime25DPlayback): Partial<Record<HeadPicture, readonly string[]>> {
   const layers = headLayers(playback)
@@ -227,9 +239,11 @@ function hiding({ back, hidden = [], ornaments = [] }: VnextHeadManifest, playba
     ...playback.layers.filter(layer => layer.group !== 'head').map(layer => layer.name),
     ...layers.filter(layer => hidden.includes(layer.name) || !shown(layer)).map(layer => layer.name),
   ]
+  const ears = new Set(ornaments.flatMap(ornament => earsOver(ornament, layers)))
   return {
     front: but(layer => !back.includes(layer.name)),
     ...(back.length > 0 && { back: but(layer => back.includes(layer.name)), whole: but(() => true) }),
+    ...(ears.size > 0 && { ears: but(layer => ears.has(layer.name)) }),
     ...(ornaments.length > 0 && { face: but(layer => layer.role === 'face') }),
     ...Object.fromEntries(hairOver(ornaments).map((over, i) => [`over${i}`, but(layer => (JSON.parse(over) as string[]).includes(layer.name))])),
   }
@@ -269,7 +283,7 @@ class StagePainter implements HeadPainter {
     this.hidden = hiding(manifest, playback)
     const { ornaments = [], place } = manifest
     const over = hairOver(ornaments)
-    this.ornaments = ornaments.map(ornament => ({ key: ornament.key, behind: ornament.behind ?? false, over: overOf(ornament) === null ? null : `over${over.indexOf(overOf(ornament)!)}`, at: ornament.at.map(([x, y]) => [x * place.scale + place.x, y * place.scale + place.y] as const) }))
+    this.ornaments = ornaments.map(ornament => ({ key: ornament.key, behind: ornament.behind ?? false, over: overOf(ornament) === null ? null : `over${over.indexOf(overOf(ornament)!)}`, ears: earsOver(ornament, headLayers(playback)).length > 0, arms: ornament.arms ?? [false, false], at: ornament.at.map(([x, y]) => [x * place.scale + place.x, y * place.scale + place.y] as const) }))
     this.held = { turn: { yaw: 0, nod: 0, roll: 0 }, ornaments: ornaments.map(({ key, at }) => ({ key, moved: at.map(() => [0, 0]), past: false })) }
     const { neckPivot } = playback.anchors
     this.pivot = [neckPivot.x * manifest.place.scale + manifest.place.x, neckPivot.y * manifest.place.scale + manifest.place.y]
@@ -417,9 +431,9 @@ class StagePainter implements HeadPainter {
     if (!this.stage) return false
     // The one the canvas holds already comes first.
     const all = (Object.keys(this.hidden) as HeadPicture[]).sort((a, b) => Number(b === this.showing) - Number(a === this.showing))
-    const past = this.held.ornaments.some(ornament => ornament.past)
+    const faced = this.held.ornaments.some(ornament => ornament.past) || this.ornaments.some(ornament => ornament.ears)
     for (const which of all) {
-      if (which === 'face' && !past) continue
+      if (which === 'face' && !faced) continue
       if (!this.fresh || which !== this.showing) {
         this.stage.previewEdits({ hidden: this.hidden[which] })
         if (this.stored) this.stage.renderPose(this.stored.pose)

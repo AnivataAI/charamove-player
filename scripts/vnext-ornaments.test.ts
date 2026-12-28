@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ADORNED, madeFigure } from '../src/vnext/figure.test-support'
 import { readVnextHeadManifest, VNEXT_HEAD_FORMAT, VNEXT_HEAD_VERSION } from '../src/vnext/head'
+import { readSurfaces } from '../src/vnext/load'
 import { ornamentPictures, takeOff } from './vnext-ornaments'
 
 type Color = [number, number, number, number]
@@ -33,6 +34,36 @@ function gold(color = GOLD): OrnamentPicture {
   return { key: 'pin', box: [40, 40, 60, 60], pixels: { width: 20, height: 20, rgba: Uint8Array.from({ length: 1600 }, (_, i) => color[i % 4]!) }, at: [[50, 50]] }
 }
 const PLACE = { scale: 1, x: 0, y: 0 }
+
+test('an arm of glasses comes before the hair where the ear it goes to is to be seen', () => {
+  // An ear at either side, under the face as far as that goes, and hair over as much of each as is told.
+  const armsWith = (left: number, right: number, earsLast = false) => {
+    const ears = { name: 'ears', role: 'ears', at: (x: number, y: number): Color => y >= 40 && y < 60 && (x < 15 || x >= 85) ? SKIN : CLEAR }
+    const { playback, atlas } = head([
+      ...(earsLast ? [] : [{ ...ears, name: 'one ear' }, { ...ears, name: 'other ear' }]),
+      { name: 'face', role: 'face', at: x => x >= 10 && x < 90 ? SKIN : CLEAR },
+      ...(earsLast ? [{ ...ears, name: 'one ear' }, { ...ears, name: 'other ear' }] : []),
+      { name: 'one', role: 'eyewhite', at: () => CLEAR },
+      { name: 'other', role: 'eyewhite', at: () => CLEAR },
+      { name: 'wear', role: 'eyewear', at: (x, y) => inside(x, y) ? GOLD : CLEAR },
+      { name: 'hair', role: 'front-hair', at: (x, y) => y >= 40 && y < 40 + 20 * (x < 50 ? left : right) && (x < 15 || x >= 85) ? BROWN : CLEAR },
+    ])
+    const eye = { y: 46, w: 4, h: 6 }
+    const placed: Record<string, object> = { 'one': { side: 'L', x: 42, ...eye }, 'other': { side: 'R', x: 54, ...eye }, 'one ear': { side: 'L', w: 15 }, 'other ear': { side: 'R', x: 85, w: 15 } }
+    const layers = playback.layers.map((layer) => {
+      const to = { ...layer, ...placed[layer.name] }
+      // A layer that is narrower than the canvas shows that part of it.
+      return layer.role === 'ears' ? { ...to, atlas: { ...layer.atlas, x: layer.atlas.x + to.x / 100 * layer.atlas.w, w: layer.atlas.w * 0.15 } } : to
+    })
+    return takeOff({ layers } as typeof playback, atlas, PLACE, [], [gold()]).ornaments[0]!.arms
+  }
+  assert.deepEqual(armsWith(0, 0), [true, true])
+  assert.deepEqual(armsWith(0.8, 0.2), [false, true])
+  assert.deepEqual(armsWith(0.2, 0.8), [true, false])
+  assert.equal(armsWith(1, 1), undefined)
+  // Ears painted over the face are no such ears.
+  assert.equal(armsWith(0, 0, true), undefined)
+})
 
 test('an ornament with a layer of its own has it hidden, and the hair behind is left as it was painted', () => {
   const { playback, atlas, texel } = head([
@@ -67,6 +98,17 @@ test('of a layer with two ornaments only the one that is modelled goes', () => {
   assert.ok(!off.report.some(line => /wrong ear/.test(line)))
   const pair = { layers: playback.layers.map(layer => layer.name === 'wear' ? { ...layer, role: 'earwear' } : layer) } as typeof playback
   assert.ok(takeOff(pair, atlas, PLACE, [], [gold()]).report.some(line => /wrong ear/.test(line)))
+})
+
+test('the shadow painted about one goes with it, but not the next one beside it nor what is not modelled', () => {
+  // One bar by the other, the second no wider than a scrap; a shadow under the first, and a third thing apart from them.
+  const [bar, next, shadow, other] = [[40, 40, 80, 50], [80, 44, 85, 50], [50, 50, 60, 58], [10, 40, 16, 46]].map(([x0, y0, x1, y1]) => (x: number, y: number) => x >= x0! && x < x1! && y >= y0! && y < y1!) as [typeof inside, typeof inside, typeof inside, typeof inside]
+  const worn = (x: number, y: number) => bar(x, y) || next(x, y) ? GOLD : shadow(x, y) ? PINK : other(x, y) ? GOLD : CLEAR
+  const { playback, atlas, texel } = head([{ name: 'back', role: 'back-hair', at: () => BROWN }, { name: 'pins', role: 'headwear', at: worn }])
+  const picture = (key: string, [x0, y0, x1, y1]: [number, number, number, number]): OrnamentPicture => ({ ...gold(), key, box: [x0, y0, x1, y1], pixels: { width: x1 - x0, height: y1 - y0, rgba: Uint8Array.from({ length: (x1 - x0) * (y1 - y0) * 4 }, (_, i) => GOLD[i % 4]!) } })
+  const off = takeOff(playback, atlas, PLACE, [], [picture('bar', [40, 40, 80, 50]), picture('next', [80, 44, 85, 50])])
+  assert.deepEqual(off.ornaments.map(({ key }) => key), ['bar', 'next'])
+  assert.deepEqual([[60, 45], [82, 47], [55, 57], [13, 43]].map(([x, y]) => texel(off.atlas, 'pins', x!, y!)[3]! > 0), [false, false, false, true])
 })
 
 test('one painted into the hair leaves hair, not a hole', () => {
@@ -231,7 +273,7 @@ test('the ornaments of a figure are cut from its atlas, each with all of its par
   const clasp = manifest.parts.find(p => p.name === 'clasp')!.ornament!
   const pin = manifest.parts.find(p => p.name === 'pin')!.ornament!
   clasp.key = 'pin'
-  const pictures = ornamentPictures(manifest, atlas)
+  const pictures = ornamentPictures(manifest, atlas, () => [])
   assert.deepEqual(pictures.map(({ key }) => key), ['pin', 'drop'])
   const { box, pixels } = pictures[0]!
   assert.deepEqual(box, [0, 1, 2, 3].map(i => Math[i < 2 ? 'min' : 'max'](pin.box[i]!, clasp.box[i]!)))
@@ -240,4 +282,30 @@ test('the ornaments of a figure are cut from its atlas, each with all of its par
   assert.equal(pixels.width, box[2] - box[0])
   // A stiff one is held by its seat and its ends, what hangs by its seat alone.
   assert.deepEqual(pictures.map(({ at }) => at.length), [5, 1])
+})
+
+test('one with a picture of its own is looked for as its surface looks in the drawing', () => {
+  const { manifest, geometry } = madeFigure(ADORNED)
+  const { width, height } = manifest.atlas
+  const part = manifest.parts.find(p => p.name === 'pin')!
+  const { center: [cx, cy], distance, offsetX } = manifest.drawing
+  // A wire 20 wide and 2 high, whose picture goes on down it, and one behind it that is hidden.
+  const wire = (z: number, high: number, row: number) => [[0, 0], [20, 0], [0, 1], [20, 1]].map(([x, y]) => {
+    const near = distance / (distance - z)
+    return { position: [(90 + x! - 0.5 + offsetX - cx) / near + cx, -((60 + y! * high - 0.5 - cy) / near + cy), z], drawn: [x! / 20 * 4 - 0.5, row + y! * 2 - 0.5, 0] }
+  })
+  const vertices = [...wire(30, 2, 0), ...wire(-40, 2, 2)]
+  const surfaces = readSurfaces(manifest, geometry.buffer)
+  Object.assign(surfaces[manifest.parts.indexOf(part)]!, { positions: Float32Array.from(vertices.flatMap(v => v.position)), drawn: Float32Array.from(vertices.flatMap(v => v.drawn)), triangles: Uint16Array.of(0, 1, 2, 1, 3, 2, 4, 5, 6, 5, 7, 6) })
+  Object.assign(part.picture!, { x: 0, y: 0, w: 4, h: 4 })
+  Object.assign(part.ornament!, { fine: 1, ownPicture: true, box: [88, 58, 112, 64] })
+  const atlas = { width, height, rgba: new Uint8Array(width * height * 4) }
+  for (let i = 0; i < 16; i++) atlas.rgba.set(i < 8 ? GOLD : PINK, ((part.picture!.v + (i >> 2)) * width + part.picture!.u + i % 4) * 4)
+  manifest.parts = [part]
+  const { box, pixels } = ornamentPictures(manifest, atlas, () => [surfaces.find(each => each.part === part)!])[0]!
+  assert.deepEqual(box, [88, 58, 112, 64])
+  const fine = pixels.width / 24
+  const read = (x: number, y: number) => Array.from(pixels.rgba.subarray((Math.floor((y - 58) * fine) * pixels.width + Math.floor((x - 88) * fine)) * 4).subarray(0, 4))
+  for (const [x, y] of [[90.2, 60.2], [100, 61], [109.8, 61.8]] as const) assert.deepEqual(read(x, y), GOLD, `${x} ${y}`)
+  for (const [x, y] of [[89.5, 61], [110.5, 61], [100, 59.5], [100, 62.5]] as const) assert.deepEqual(read(x, y), CLEAR, `${x} ${y}`)
 })
