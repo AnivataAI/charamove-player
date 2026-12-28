@@ -22,6 +22,7 @@ import { join, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { deflateSync, inflateSync } from 'node:zlib'
+import { anime25DLayerUsesFaceSurface } from '../src/package/anime25dLayerSemantics'
 import { readAnime25DPlayback } from '../src/package/packageFormat'
 import { readVnextHandManifest, readVnextManifest, VNEXT_FORMAT, VNEXT_HAND_FORMAT, VNEXT_VERSION } from '../src/vnext/format'
 import { GeometryWriter } from '../src/vnext/geometry'
@@ -676,10 +677,31 @@ const FAR_APART = 2
 /** And so are not two that look otherwise in more places than this. */
 const UNLIKE = 0.5
 
+/**
+ * What is painted on a face, its brows, eyes, nose and mouth and what an expression adds to them, is drawn over it. A
+ * picture taken apart may have some of them under the face, which then hides them: those go to just over it, in the
+ * order they were in, and so under what else lies over the face, the front hair too. All the others stay as they are,
+ * and a document with none is given back.
+ */
+export function featuresOverFace<Of extends Pick<Anime25DPlaybackDocument, 'layers'>>(document: Of): Of {
+  const { layers } = document
+  // Of two, the first is the face to the player as well.
+  const face = layers.findIndex(layer => layer.group === 'head' && layer.role === 'face')
+  const hidden = layers.slice(0, Math.max(0, face)).filter(layer => layer.role !== 'face' && anime25DLayerUsesFaceSurface(layer))
+  if (hidden.length === 0) return document
+  // The others' z is left alone: by it they are compared with one another, and it sets off how each of them sways.
+  const z = layers[face]!.z
+  const moved = hidden.map((layer, i) => ({ ...layer, ...(z !== undefined && { z: z + (i + 1) / (hidden.length + 1) }) }))
+  return { ...document, layers: [...layers.slice(0, face + 1).filter(layer => !hidden.includes(layer)), ...moved, ...layers.slice(face + 1)] }
+}
+
 function packHead(rig: string, figure: string, out: string): void {
   const file = JSON.parse(readFileSync(join(rig, 'manifest.json'), 'utf8')) as { anime25dPlayback?: Anime25DPlaybackDocument }
-  const document = file.anime25dPlayback ?? file as Anime25DPlaybackDocument
+  const given = file.anime25dPlayback ?? file as Anime25DPlaybackDocument
+  readAnime25DPlayback(given)
+  const document = featuresOverFace(given)
   const playback = readAnime25DPlayback(document)
+  if (document !== given) console.log(`put over the face, which hid them: ${given.layers.filter(layer => !document.layers.includes(layer)).map(layer => layer.name).join(', ')}`)
   const its = readVnextManifest(JSON.parse(readFileSync(join(figure, 'figure.json'), 'utf8')))
   const { parts, atlas } = its
   const picture = parts.find(p => p.role === 'head')?.picture

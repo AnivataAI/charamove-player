@@ -324,6 +324,8 @@ not of one picture: more than half of the places look otherwise, or they are mor
 ornaments it looks for each of them among the head's layers, by colour, and takes it out: hair painted beneath comes to
 light, and where there is none the hair about it is drawn on; the face behind glasses
 or an ear-ring is left to show. With more than four different lists of hair over them the least of it is left out. It prints which layers had each, and which it did not find.
+What is painted on a face, brows, eyes, nose, mouth or what an expression adds to them, but lies under it in the package is put just over it, which is printed too; a package
+with none such has its playback document written as it came.
 
 ## 7. Tools
 

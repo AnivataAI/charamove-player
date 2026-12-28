@@ -1,7 +1,8 @@
+import type { Anime25DPlaybackDocument, Anime25DPlaybackLayer } from '../src/package/types'
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
@@ -14,7 +15,7 @@ import { headLayers, layersBehind, readVnextHeadManifest } from '../src/vnext/he
 import { Lens } from '../src/vnext/lens'
 import { readHandMesh, readSurfaces } from '../src/vnext/load'
 import { paintedHead } from './vnext-align'
-import { partAtWaist, readPng } from './vnext-pack'
+import { featuresOverFace, partAtWaist, readPng } from './vnext-pack'
 
 const SCRIPT = fileURLToPath(new URL('vnext-pack.ts', import.meta.url))
 function pack(...args: string[]) {
@@ -397,8 +398,50 @@ test('a head is put where it lies in the figure’s drawing, and one of another 
   assert.ok(Math.abs(made.place.y + 135 * made.place.scale - (195 - head.y)) < 0.15, String(made.place.y))
   assert.equal(headLayers(JSON.parse(readFileSync(join(out, 'playback.json'), 'utf8'))).length, headLayers(playback).length)
   assert.deepEqual(readFileSync(join(out, 'atlas.png')), readFileSync(join(rig, 'atlas.png')))
+  // With nothing under its face the document is written as it came.
+  assert.equal(readFileSync(join(out, 'playback.json'), 'utf8'), JSON.stringify(playback))
+
+  // The same head with its brows and nose under the face: they are put back over it.
+  const under = join(dir, 'under')
+  mkdirSync(under)
+  copyFileSync(join(rig, 'atlas.png'), join(under, 'atlas.png'))
+  const low = (layer: { role: string }) => ['eyebrow', 'nose'].includes(layer.role)
+  const at = playback.layers.findIndex((layer: { role: string }) => layer.role === 'face')
+  assert.ok(playback.layers.slice(at).some(low))
+  writeFileSync(join(under, 'manifest.json'), JSON.stringify({ anime25dPlayback: { ...playback, layers: [...playback.layers.slice(0, at), ...playback.layers.slice(at).filter(low), ...playback.layers.slice(at).filter((layer: { role: string }) => !low(layer))] } }))
+  const again = pack('head', under, join(dir, 'own'), join(dir, 'over'))
+  assert.equal(again.status, 0, again.stderr)
+  assert.match(again.stdout, new RegExp(`put over the face, which hid them: ${playback.layers.slice(at).filter(low).map((layer: { name: string }) => layer.name).join(', ')}\\n`))
+  const { layers } = JSON.parse(readFileSync(join(dir, 'over', 'playback.json'), 'utf8')) as { layers: { role: string }[] }
+  assert.ok(layers.findIndex(low) > layers.findIndex(layer => layer.role === 'face'))
 
   assert.match(pack('head', rig, figure('another', -1), join(dir, 'none')).stderr, /not of the same picture/)
+})
+
+test('what is painted on a face goes over it, whatever its name, and nothing else moves', () => {
+  const document = (names: string[]) => ({ layers: names.map((name, z) => ({ name, role: name.replace(/-[LR]$/, ''), group: name === 'neck' ? 'body' : 'head', z })) }) as unknown as Pick<Anime25DPlaybackDocument, 'layers'>
+  const names = ({ layers }: Pick<Anime25DPlaybackDocument, 'layers'>) => layers.map(layer => layer.name)
+  const right = document(['back-hair', 'neck', 'ears', 'face', 'nose', 'eyebrow-L', 'eyewhite-L', 'mouth-open', 'front-hair'])
+  assert.equal(featuresOverFace(right), right)
+
+  const wrong = document(['back-hair', 'mouth-open', 'neck', 'eyebrow-R', 'ears', 'earwear', 'eyebrow-L', 'headwear', 'face', 'nose', 'eyewhite-L', 'front-hair'])
+  const mended = featuresOverFace(wrong)
+  assert.deepEqual(names(mended), ['back-hair', 'neck', 'ears', 'earwear', 'headwear', 'face', 'mouth-open', 'eyebrow-R', 'eyebrow-L', 'nose', 'eyewhite-L', 'front-hair'])
+  // By z they lie in the same order, and those that stayed have their own.
+  assert.deepEqual(mended.layers.map(layer => layer.z), [0, 2, 4, 5, 7, 8, 8.25, 8.5, 8.75, 9, 10, 11])
+  assert.equal(featuresOverFace(mended), mended)
+  // What lay under the body too is of the front of the head now.
+  assert.deepEqual([wrong, mended].map(({ layers }) => layersBehind({ layers: layers as Anime25DPlaybackLayer[] })), [['back-hair', 'mouth-open'], ['back-hair']])
+  // Without a z they are ordered by their places alone.
+  const plain = featuresOverFace({ layers: wrong.layers.map(({ z: _, ...layer }) => layer) })
+  assert.deepEqual(names(plain), names(mended))
+  assert.ok(plain.layers.every(layer => !('z' in layer)))
+  // A second face over the hair draws nothing up there after it.
+  const two = document(['back-hair', 'neck', 'face', 'nose', 'front-hair', 'face'])
+  assert.equal(featuresOverFace(two), two)
+  // A head with no face is told of elsewhere.
+  const none = document(['eyebrow-L', 'front-hair'])
+  assert.equal(featuresOverFace(none), none)
 })
 
 test('the pipeline’s hand is cut off above the wrist and its vertices numbered anew', (t) => {
