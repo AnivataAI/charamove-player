@@ -1998,7 +1998,7 @@ private struct BakeOracle: Decodable {
 @Test func anElbowTakesItsClothFromShortOfTheCuffAsTheWebDoes() throws {
     // `arm3DPlainSleeve`, `arm3DElbowCloth` (rust/src/arm3d/tests.rs draws the same arms).
     let cases = oracle["elbowCloth"].array
-    #expect(cases.count == 14)
+    #expect(cases.count == 19)
     for (k, want) in cases.enumerated() {
         guard case .string(let kind) = want["kind"] else { Issue.record("no kind \(k)"); continue }
         let made = kind.hasPrefix("shifted") ? Arm3D.ArmModel.read(oracle["meshModels"][kind]) : try model("bust")
@@ -2010,6 +2010,7 @@ private struct BakeOracle: Decodable {
         var pose = drawnPose(shape)
         if kind == "bustLeaning" { pose.w.x += 40 }
         let band = want["band"].finiteNumber ?? 0, folded = want["look"] == .string("folded"), striped = want["look"] == .string("striped"), lined = want["look"] == .string("lined")
+        let cut = want["look"] == .string("cut"), gap = want["look"] == .string("gap"), shaded = want["look"] == .string("shaded")
         let tone = want["tone"].array.map { Int($0.finiteNumber ?? 0) }
         var arm = [UInt8](repeating: 0, count: 200 * 400 * 4)
         for y in 0..<400 {
@@ -2020,8 +2021,10 @@ private struct BakeOracle: Decodable {
                 let cuff = (t > band && !line) || (striped && x % 8 < 3) || (folded && x > 103 && x < 108)
                 let c = cuff ? tone : off == 0 ? [150, 170, 230] : [90, 100, 170]
                 let at = (y * 200 + x) * 4
-                for i in 0..<3 { arm[at + i] = UInt8(c[i] + off) }
-                arm[at + 3] = abs(x - 100) < 32 && y > 20 ? 255 : 0
+                let drawn = !(cut && t < 0.12) && !(gap && t > -0.04 && t < 0.36)
+                let shade = shaded && t < 0.31 ? 40 : 0
+                for i in 0..<3 { arm[at + i] = UInt8(c[i] + off - shade) }
+                arm[at + 3] = abs(x - 100) < 32 && y > 20 && drawn ? 255 : 0
             }
         }
         let plain = Arm3D.plainSleeve(arm, 200, 400, shape, pose) { Arm3D.P2(($0 - 100) / 2, ($1 - 50) / 2) }
