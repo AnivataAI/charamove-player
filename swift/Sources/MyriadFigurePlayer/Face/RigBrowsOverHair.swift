@@ -13,6 +13,14 @@ public struct RigBrowsOverHair: Sendable, Equatable {
     public private(set) var shown = 0.0
     private var at: Double?
     public init() {}
+    /// Whether her package has painted what is seen of her brows through her hair, a brow's layer after her last front
+    /// hair as they are drawn: that is all that shows of them over it then (browsPaintedOverHair).
+    static func painted(_ layers: [(role: String, group: String)]) -> Bool {
+        guard let hair = layers.lastIndex(where: { $0.role == "front-hair" && $0.group == "head" }) else { return false }
+        return layers[(hair + 1)...].contains { $0.role == "eyebrow" }
+    }
+    /// None shown: what a package that has painted them starts from, whatever the one before had showing.
+    mutating func hide() { shown = 0 }
     /// The share the driver asks for.
     public static func target(_ d: RigDriver) -> Double {
         let left = RigFeatureDeformation.browLift(d.brow,d.browLiftL), right = RigFeatureDeformation.browLift(d.brow,d.browLiftR)

@@ -446,6 +446,13 @@ One order is not drawn as written: a head layer of role `eyebrow` before the hea
 the skin and never be seen. The player draws such layers just after that `face`, in their own order. A writer still puts
 the brows after the face: earlier players draw the array as it is.
 
+At rest a brow under the front hair stays hidden by it; as a brow is raised, lowered or knit, the player draws the brows
+again over the front hair, faintly. A package whose picture shows the brows through the hair even at rest may paint what
+is seen of them there itself, as a layer of role `eyebrow` after the head's last `front-hair` layer. That is then all
+that shows of either brow over the hair: the player draws none of them again. Players up to 0.5.3 still do. Give such a
+layer the rectangle of the brow it belongs to, clear where nothing is seen: a brow tilts about the middle of its own
+rectangle, and one of another size would come away from the brow under the hair.
+
 ### 5.3 `layers`
 
 An array of 1 to 128 layers. The maximum is the rig contract's `limits.maxParts` (`MAX_RIG_PARTS`, 128 in
@@ -1967,7 +1974,7 @@ versions.
 | `layers` | array | One per drawn layer (below) |
 | `collar` | f32 or `null` | The collar clip's vertices, when the figure has one |
 | `mouth` | record or `null` | The live mouth's shape: `wide`, `round`, `narrow` (the rest of the weight is the plain open mouth) |
-| `browOverHair` | number, optional | How much of the brows is drawn again over the front hair, 0 to 0.45 |
+| `browOverHair` | number, optional | How much of the brows is drawn again over the front hair, 0 to 0.45 (0 for a package that has painted them there, §5.2) |
 | `sticker` | record or `null` | `time`, `amount`, `x`, `y`, `size` |
 | `arms` | array | One per modelled arm side (below) |
 
