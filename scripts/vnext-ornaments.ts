@@ -458,8 +458,8 @@ export function takeOff(playback: Pick<Anime25DPlayback, 'layers'>, source: Pixe
   const report: string[] = []
   const held: VnextHeadOrnament[] = []
   const overs: Map<string, number>[] = []
-  /** The texels taken out of what is worn. */
-  const taken = new Map<Cut, Set<number>>()
+  /** The texels each took out of what is worn. */
+  const taken: [Cut, Set<number>][] = []
 
   for (const ornament of ornaments) {
     const { key, pixels, box } = ornament
@@ -505,7 +505,7 @@ export function takeOff(playback: Pick<Anime25DPlayback, 'layers'>, source: Pixe
       })
       for (const at of gone) rgba[at + 3] = 0
       if (WORN.test(layer.role)) {
-        gone.forEach(at => taken.set(cut, (taken.get(cut) ?? new Set()).add(at)))
+        taken.push([cut, gone])
         continue
       }
       // It was painted into the hair: the hair goes on under it, but not past its own edge.

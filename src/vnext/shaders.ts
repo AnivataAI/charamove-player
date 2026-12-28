@@ -82,7 +82,7 @@ layout(location = 4) in vec2 a_repaint;
 layout(location = 5) in vec3 a_normal;  // as drawn, for what the trunk carries
 layout(location = 6) in float a_side;
 layout(location = 7) in vec2 a_over;    // the place of the drawing an ornament half hidden in hair is over
-layout(location = 8) in float a_along;  // of an ornament: −1 or 1 where it goes on back along the head, on the left or right
+layout(location = 8) in float a_along;  // of an ornament: −1 or 1 where it goes on back along the head, on the left or right, up to twice that at its end
 ${CARRY}
 uniform bool u_carried;
 uniform vec3 u_eye;     // the middle of the view in figure x and drawing y, and the viewer's distance
@@ -393,7 +393,7 @@ uniform sampler2D u_over;    // the hair that lies over it
 uniform sampler2D u_face;    // the bare face
 uniform sampler2D u_ears;    // the ears, some of which that is painted over
 uniform bvec3 u_covered;     // whether there is such hair, whether it has gone past the face, and whether its arms go behind the ears
-uniform vec2 u_arms;         // how far what goes back on the left, and on the right, has come before that hair
+uniform vec3 u_arms;         // how far what goes back on the left, and on the right, has come before that hair, and how far their ends are gone
 uniform vec4 u_headPlace;    // where the two are as the viewer sees them
 uniform Picture u_window;    // where the hair leaves it to be seen, a place on the head
 uniform bool u_windowed;     // whether it has such a window
@@ -428,6 +428,7 @@ void main() {
     if (color.a < 8.0 / 255.0) discard;
   }
   if (u_covered.z && abs(v_along) > 0.5) {
+    color *= 1.0 - u_arms.z * clamp(abs(v_along) - 1.0, 0.0, 1.0);
     color *= 1.0 - textureLod(u_ears, at, 0.0).a * (1.0 - textureLod(u_face, at, 0.0).a);
     if (color.a < 8.0 / 255.0) discard;
   }

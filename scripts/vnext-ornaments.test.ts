@@ -109,6 +109,9 @@ test('the shadow painted about one goes with it, but not the next one beside it 
   const off = takeOff(playback, atlas, PLACE, [], [picture('bar', [40, 40, 80, 50]), picture('next', [80, 44, 85, 50])])
   assert.deepEqual(off.ornaments.map(({ key }) => key), ['bar', 'next'])
   assert.deepEqual([[60, 45], [82, 47], [55, 57], [13, 43]].map(([x, y]) => texel(off.atlas, 'pins', x!, y!)[3]! > 0), [false, false, false, true])
+  // What touches a small one is no scrap of it for being small beside a large one of the same layer.
+  const few = takeOff(playback, atlas, PLACE, [], [picture('next', [80, 44, 85, 50]), picture('other', [10, 40, 16, 46])])
+  assert.ok(texel(few.atlas, 'pins', 60, 45)[3]! > 0)
 })
 
 test('one painted into the hair leaves hair, not a hole', () => {

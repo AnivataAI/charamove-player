@@ -385,6 +385,13 @@ const BACK = 0.15
 /** Looked at from the back in slices this deep, of its size, an arm goes on forward for as long as it is no wider than this from side to side: what it is hinged to is. */
 const SLICE = 0.025
 const NARROW = 0.04
+/** An arm is bent if it goes this much of its ornament's size above the line from its hinge to its tip; before the bend it fades over this share of itself. */
+const BENT = 0.012
+const FADES = 0.2
+/** From a turn of the head this far to this far, in radians, the arm of glasses there comes before the hair, if it is to. */
+const ARM_SHOWS = [0.05, 0.25] as const
+/** And from its being raised this far to this far their ends go into the hair. */
+const ENDS_GO = [0.08, 0.13] as const
 /** Vertices of an ornament at most that are asked how the head lies about them. */
 const ASKED = 400
 
@@ -395,7 +402,11 @@ function beforeSeat(positions: Float32Array, { seat: { at, out } }: VnextOrnamen
   return Float32Array.from({ length: positions.length / 3 }, (_, v) => out.reduce((sum, way, c) => sum + (positions[v * 3 + c]! - at[c]!) * way, 0))
 }
 
-/** For each vertex of an ornament −1 or 1 if it is of what goes on back along the head, on the picture's left or right, as the arms of glasses do, and 0 if not. */
+/**
+ * For each vertex of an ornament −1 or 1 if it is of what goes on back along the head, on the picture's left or right, as
+ * the arms of glasses do, and 0 if not. Toward the bend that goes down behind the ear that rises to −2 or 2, and stays so
+ * from there on.
+ */
 export function alongHead(positions: Float32Array, ornament: VnextOrnament): Float32Array {
   const size = sizeOf(ornament)
   const far = beforeSeat(positions, ornament)
@@ -413,7 +424,29 @@ export function alongHead(positions: Float32Array, ornament: VnextOrnament): Flo
     if (all.length === 0 || all[0]![0] * SLICE >= -BACK) return -Infinity
     return all.find(([slice, [least, most]]) => slice >= 0 || most - least > size * NARROW)?.[0] ?? 0
   }) as [number, number]
-  return far.map((z, v) => Math.floor(z / size / SLICE) < (sides[v]! < 0 ? left : right) ? sides[v]! : 0)
+  const along = far.map((z, v) => Math.floor(z / size / SLICE) < (sides[v]! < 0 ? left : right) ? sides[v]! : 0)
+  const up = far.map((_, v) => ornament.seat.up.reduce((sum, way, c) => sum + positions[v * 3 + c]! * way, 0))
+  for (const side of [-1, 1]) {
+    const of = Array.from(along.keys()).filter(v => along[v] === side).sort((a, b) => far[b]! - far[a]!)
+    if (of.length === 0) continue
+    // Seen from the side: from its hinge to its tip, and where it is furthest above that line.
+    const [hinge, tip] = [of[0]!, of.at(-1)!]
+    const back = (v: number) => (far[hinge]! - far[v]!) / Math.max(1e-6, far[hinge]! - far[tip]!)
+    const above = (v: number) => up[v]! - up[hinge]! - (up[tip]! - up[hinge]!) * back(v)
+    const bend = of.reduce((a, b) => above(b) > above(a) ? b : a)
+    if (above(bend) < size * BENT) continue
+    for (const v of of) along[v] = side * (1 + smoothstep(back(bend) - FADES, back(bend), back(v)))
+  }
+  return along
+}
+
+/**
+ * How far each arm of glasses, on the picture's left and right, has come before the hair with the head turned so, and
+ * how far their ends are gone into it: a raised head's ears stay behind what the glasses do, and those would hang free.
+ */
+export function armsShown(arms: readonly boolean[], { yaw, nod }: { yaw: number, nod: number }): [number, number, number] {
+  const [left, right] = [1, -1].map((side, i) => arms[i] ? smoothstep(...ARM_SHOWS, yaw * side) : 0) as [number, number]
+  return [left, right, smoothstep(...ENDS_GO, -nod)]
 }
 
 /** Where in an ornament's points the vertices are that `is` holds for: enough of them. */
@@ -431,5 +464,5 @@ export function beforeHead(positions: Float32Array, ornament: VnextOrnament): Ui
 
 /** Those of what goes on back along the head on the left, and on the right. */
 export function armsOf(along: Float32Array): [Uint32Array, Uint32Array] {
-  return [-1, 1].map(side => asked(along.length, v => along[v] === side)) as [Uint32Array, Uint32Array]
+  return [-1, 1].map(side => asked(along.length, v => Math.sign(along[v]!) === side)) as [Uint32Array, Uint32Array]
 }

@@ -12,7 +12,7 @@ import { HeadCard } from './headcard'
 import { Lens } from './lens'
 import { clamp, onLine, smoothstep } from './math'
 import { holderOf, overDrawing } from './neck'
-import { alongHead, armsOf, beforeHead } from './ornament'
+import { alongHead, armsOf, armsShown, beforeHead } from './ornament'
 import { finishFragment, handFragment, KIND, linesFragment, ornamentFragment, SURFACE_VERTEX, surfaceFragment, TRAIT, WHOLE_VERTEX } from './shaders'
 
 /** Where the canvas looks: the drawing's point at its middle (figure x, drawing y), and canvas pixels to a drawing unit. */
@@ -364,9 +364,8 @@ export class VnextRenderer {
       this.bind(2, face ?? (ears && this.sheet?.picture('face')) ?? this.atlas, at.u_face!)
       this.bind(EARS_UNIT, ears ?? this.atlas, at.u_ears!)
       gl.uniform3i(at.u_covered!, Number(!!over), Number(!!face), Number(!!ears))
-      const yaw = head?.painter.holding().turn.yaw ?? 0
-      const [left, right] = [1, -1].map((side, i) => held?.arms[i] ? smoothstep(...ARM_SHOWS, yaw * side) : 0) as [number, number]
-      gl.uniform2f(at.u_arms!, left, right)
+      const [left, right, ends] = held ? armsShown(held.arms, head!.painter.holding().turn) : [0, 0, 0]
+      gl.uniform3f(at.u_arms!, left, right, ends)
       gl.uniform4f(at.u_headPlace!, x, y, w, h)
       gl.uniform4f(at['u_picture.place']!, picture!.x, picture!.y, picture!.w, picture!.h)
       gl.uniform2f(at['u_picture.at']!, picture!.u, picture!.v)
@@ -495,8 +494,6 @@ export class VnextRenderer {
 
 /** From facing the viewer this much to this much, what is worn on the head is behind it once it has turned away. */
 const AWAY = [-0.3, -0.1] as const
-/** And from a turn of the head this far to this far, in radians, the arm of glasses there comes before the hair, if it is to. */
-const ARM_SHOWS = [0.05, 0.25] as const
 
 /** Whether a part of the legs is painted anew round its sides. */
 function hasSides({ role }: VnextPart): boolean {
