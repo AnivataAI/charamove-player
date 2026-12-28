@@ -97,6 +97,8 @@ enum RigHiddenMaterial {
         }
         return .init(width: width,height: height,pixels: out)
     }
+    /// Skin no more opaque than this is the soft edge of its drawing, not skin that shows (SHOWING).
+    private static let showing: UInt8 = 192
     /// clearHiddenTemples: beside the eyes and above them the head is hair, down to the eyes' height. What the hair
     /// covers there is cleared, outline and all, so the back hair behind the face shows; a column where skin shows at
     /// rest keeps its skin from that height down. Nothing that shows at rest changes. Nil when nothing is cleared.
@@ -106,7 +108,7 @@ enum RigHiddenMaterial {
         let pixelX = face.w / Double(width), pixelY = face.h / Double(height), count = width * height
         let covered = RigPixelMasks.covered(face,width: width,height: height,by: covers,threshold: 230)
         // The highest skin that shows in each column.
-        let seen = (0..<width).map { x in (0..<height).first { y in covered[y * width + x] == 0 && pixels[(y * width + x) * 4 + 3] > 192 } ?? height }
+        let seen = (0..<width).map { x in (0..<height).first { y in covered[y * width + x] == 0 && pixels[(y * width + x) * 4 + 3] > showing } ?? height }
         let reach = max(0,RigHeadTurn.jsRound(8 / pixelX))
         var temple = [UInt8](repeating: 0,count: count), any = false
         for x in 0..<width {
@@ -121,8 +123,12 @@ enum RigHiddenMaterial {
             }
         }
         guard any else { return nil }
-        // It fades in from the skin that stays, and goes all at once out to the drawing's edge.
-        let cleared = (0..<count).map { temple[$0] != 0 || pixels[$0 * 4 + 3] == 0 ? UInt8(1) : 0 }
+        // It fades in from the skin that stays, and goes all at once out to the drawing's edge: its soft edge too, which
+        // a lock not quite opaque leaves uncovered, is no skin to fade in from.
+        let cleared: [UInt8] = (0..<count).map { p in
+            let alpha = pixels[p * 4 + 3], soft = covered[p] == 0 && alpha <= showing
+            return temple[p] != 0 || alpha == 0 || soft ? 1 : 0
+        }
         let distance = RigPixelMasks.insideDistance(cleared,width: width,height: height), feather = max(1,6 / pixelX)
         var out = pixels
         for p in 0..<count where temple[p] != 0 { out[p * 4 + 3] = RigPixelMasks.byte(Double(pixels[p * 4 + 3]) * (1 - min(1,Double(distance[p]) / feather))) }

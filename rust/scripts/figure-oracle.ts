@@ -317,7 +317,8 @@ for (const [name, colour] of [['skirt', [180, 40, 60]], ['seat', skin]] as const
   out.glint = { spots, envelope, star: Buffer.from(alpha).toString('base64'), places, run: { four, faceWidth: 100, times: times.map((t) => (Number.isNaN(t) ? null : t)), shown } }
 }
 {
-  // clearHiddenTemples: a face drawn out under side locks to the skull's outline, at two scales and three eye heights.
+  // clearHiddenTemples: a face drawn out under side locks to the skull's outline, at two scales and three eye heights;
+  // then under hair not quite opaque, here and there, over its soft edge.
   let seed = 7
   const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648)
   const picture = (width: number, height: number, alpha: (u: number, v: number) => number, tone: number[]) => {
@@ -332,15 +333,18 @@ for (const [name, colour] of [['skirt', [180, 40, 60]], ['seat', skin]] as const
   const head = (u: number, v: number) => ((u - 0.5) / 0.48) ** 2 + ((v - 0.55) / 0.52) ** 2 < 1 ? 1 : ((u - 0.5) / 0.5) ** 2 + ((v - 0.55) / 0.54) ** 2 < 1 ? 0.6 : 0
   const lock = (edge: number) => (u: number, v: number) => { const d = Math.abs(u - edge) - 0.55 * (1 - 0.7 * v); return d < 0 ? 1 : d < 0.05 ? 0.92 : d < 0.12 ? 0.4 : 0 }
   const cases: unknown[] = []
-  for (const [faceW, faceH, width, height] of [[120, 160, 60, 80], [97, 131, 97, 131], [150, 190, 64, 77]] as const) {
+  // Its soft edge is as opaque as a soft edge may be on the left, a step more on the right; solid skin shows under the left lock.
+  const soft = (u: number, v: number) => head(u, v) === 0.6 ? (u < 0.5 ? 192 : 193) / 255 : head(u, v)
+  const hair = (u: number, v: number) => v > 0.75 || Math.abs(u - 0.5) < 0.1 || (v > 0.35 && u > 0.12 && u < 0.25) ? 0 : head(u, v) === 0.6 && Math.floor(v * 24) % 3 === 0 ? 0.8 : 1
+  for (const [faceW, faceH, width, height, eyes] of [[120, 160, 60, 80, [0.25, 0.42, 0.6]], [97, 131, 97, 131, [0.25, 0.42, 0.6]], [150, 190, 64, 77, [0.25, 0.42, 0.6]], [120, 160, 60, 80, [0.5]]] as const) {
     const face = { x: 100, y: 50, w: faceW, h: faceH }
-    const image = picture(width, height, head, [236, 204, 188])
-    const covers = [
+    const image = picture(width, height, eyes.length === 1 ? soft : head, [236, 204, 188])
+    const covers = eyes.length === 1 ? [{ layer: face, image: picture(width, height, hair, [60, 40, 50]) }] : [
       { layer: { x: 90, y: 40, w: faceW * 0.45, h: faceH * 0.8 }, image: picture(31, 47, lock(0.15), [60, 40, 50]) },
       { layer: { x: 100 + faceW * 0.6, y: 44, w: faceW * 0.45, h: faceH * 0.75 }, image: picture(29, 45, lock(0.85), [60, 40, 50]) },
       { layer: { x: 100 + faceW * 0.3, y: 46, w: faceW * 0.4, h: faceH * 0.2 }, image: picture(17, 9, () => 1, [70, 50, 60]) },
     ]
-    for (const eyeShare of [0.25, 0.42, 0.6]) {
+    for (const eyeShare of eyes) {
       const eyeL = { x0: 100 + faceW * 0.3, y0: 50 + faceH * eyeShare }
       const eyeR = { x1: 100 + faceW * 0.7, y0: 50 + faceH * (eyeShare + 0.01) }
       const got = clearHiddenTemples(face, image, covers, eyeL, eyeR)

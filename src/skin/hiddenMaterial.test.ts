@@ -64,6 +64,28 @@ test('beside and above the eyes the face the side locks cover goes, so the hair 
   assert.deepEqual(at(out, 10, 70), [250, 220, 210, 255])
 })
 
+test('a soft edge under a lock not quite opaque is no skin for the temple to fade in from', () => {
+  const box = { x: 0, y: 0, w: 100, h: 100 }
+  // The face goes out to x 5, its last two columns faint; the lock over them is solid but for those, here and there.
+  const face = image(100, 100, x => [250, 220, 210, x < 5 ? 0 : x < 7 ? 120 : 255])
+  const lock = image(100, 100, (x, y) => [0, 0, 0, y >= 60 || (x >= 45 && x < 55) ? 0 : x < 7 && y % 10 < 3 ? 210 : 255])
+  const out = clearHiddenTemples(box, face, [{ layer: box, image: lock }], { x0: 30, y0: 50 }, { x1: 70, y0: 50 })!
+  for (let y = 15; y < 30; y++) assert.equal(at(out, 8, y)[3], 0, `beside the edge at ${y}`)
+  // What the lock leaves uncovered stays as it was.
+  assert.equal(at(out, 6, 21)[3], 120)
+})
+
+test('the temple fades in from solid skin that shows under it', () => {
+  const box = { x: 0, y: 0, w: 100, h: 100 }
+  const face = image(100, 100, () => [250, 220, 210, 255])
+  const lock = image(100, 100, (_, y) => [0, 0, 0, y < 30 ? 255 : 0])
+  const out = clearHiddenTemples(box, face, [{ layer: box, image: lock }], { x0: 30, y0: 50 }, { x1: 70, y0: 50 })!
+  const fade = [30, 29, 28, 27, 26, 25].map(y => at(out, 10, y)[3]!)
+  assert.equal(fade[0], 255)
+  for (let i = 1; i < fade.length; i++) assert.ok(fade[i]! < fade[i - 1]! && fade[i]! > 0, fade.join())
+  assert.equal(at(out, 10, 20)[3], 0)
+})
+
 test('behind the head the back hair is the hair in its own shadow', () => {
   const box = { x: 0, y: 0, w: 100, h: 100 }
   // Hair with a lighter and a darker tone, painted pale behind the face.
