@@ -330,8 +330,7 @@ drawn as ever, and a page that does not import `src/vnext/head.ts` does not carr
   `vnext-pack head` says so of an arm to an ear that at least half of can be seen past the hair, which is tucked behind it then.
   With the head raised the arms' bent ends go into the hair, since painted ears stay a little behind what the glasses do.
   An ear-ring on the ear that turns away goes behind the face, as the other player has it; the head is drawn once more while one is there.
-- A head with a layer of the role `eyebrow` after its last `front-hair` has painted what of its brows is seen through the
-  hair: that is all there is of them then. On any other the player lets raised and knit brows show through the hair by itself.
+- A head may have painted itself what is seen of its brows through the hair (docs/format.md §5.2).
 - `blood` does not show on a painted head.
 - `getPose()` keeps the head as it stood, so `renderPose()` draws the frame again, but for a glint on jewellery, which is
   only drawn live. The frame after it takes the face and the hair on from where they were before, not from the stored one.

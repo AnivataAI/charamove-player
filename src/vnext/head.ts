@@ -147,12 +147,6 @@ export function layersBehind(playback: Pick<Anime25DPlayback, 'layers'>): string
   return headLayers({ layers: playback.layers.slice(0, Math.max(0, body)) }).map(layer => layer.name)
 }
 
-/** Whether a head has painted what is to be seen of its brows through the hair: a layer of a brow after the last front hair. */
-export function browsOverHair(playback: Pick<Anime25DPlayback, 'layers'>): boolean {
-  const roles = headLayers(playback).map(({ role }) => role)
-  return roles.includes('front-hair') && roles.lastIndexOf('eyebrow') > roles.lastIndexOf('front-hair')
-}
-
 /** The part of the drawing a head can come to be in. */
 export function headRegion(playback: Pick<Anime25DPlayback, 'layers' | 'anchors'>, { scale, x, y }: VnextHeadManifest['place']): Region {
   const layers = headLayers(playback)
@@ -319,12 +313,6 @@ class StagePainter implements HeadPainter {
     if (this.making !== stage) return false
     this.making = null
     this.stage = stage
-    // The other player lets a raised or knit brow show through the hair by itself, over the one painted there and so twice.
-    if (browsOverHair(this.playback)) {
-      for (const layer of stage.poseStage()!.layers as unknown as { source: Anime25DPlaybackLayer }[]) {
-        if (layer.source.role === 'eyebrow') Object.defineProperty(layer, 'overHair', { enumerable: true, get: () => 0, set: () => {} })
-      }
-    }
     stage.previewEdits({ hidden: this.hidden[this.showing] })
     this.resize(this.scale)
     stage.tick(NO_TIME)

@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import { bindTurnKeyform } from '../head/turnKeyforms'
 import { BROAD, madeFigure, madeHand, SKIRTED, SLIGHT } from './figure.test-support'
 import { isOfHead } from './format'
-import { browsOverHair, headLayers, headRegion, layersBehind, playedAs, readVnextHeadManifest, stagedLayers, VNEXT_HEAD_FORMAT, VNEXT_HEAD_VERSION } from './head'
+import { headLayers, headRegion, layersBehind, playedAs, readVnextHeadManifest, stagedLayers, VNEXT_HEAD_FORMAT, VNEXT_HEAD_VERSION } from './head'
 import { Holding } from './holding'
 import { readHandMesh, readSurfaces } from './load'
 import { mix } from './math'
@@ -92,12 +92,6 @@ test('only what lies under the whole body hangs behind the figure', () => {
   assert.deepEqual(layersBehind({ layers: headLayers(p) }), [])
   const region = headRegion(p, { scale: 2, x: 10, y: 20 })
   for (const l of headLayers(p)) assert.ok(l.x * 2 + 10 >= region.x && (l.x + l.w) * 2 + 10 <= region.x + region.w && l.y * 2 + 20 >= region.y && (l.y + l.h) * 2 + 20 <= region.y + region.h)
-})
-
-test('a head has its brows over the hair if one is painted after the last of that', () => {
-  const head = (...roles: string[]) => ({ layers: roles.map(role => ({ role, group: 'head' })) }) as unknown as Pick<Anime25DPlayback, 'layers'>
-  assert.equal(browsOverHair(head('face', 'eyebrow', 'front-hair', 'front-hair', 'eyebrow')), true)
-  for (const roles of [['face', 'eyebrow', 'front-hair'], ['front-hair', 'eyebrow', 'front-hair'], ['face', 'eyebrow'], ['front-hair']]) assert.equal(browsOverHair(head(...roles)), false, roles.join())
 })
 
 test('the other player is given the neck with the head, and no other layer of the body', () => {
