@@ -1,6 +1,6 @@
 // Of scripts/vnext-check-gl.page.ts: what is modelled of the things worn on a head, on the figure's own and on a painted one.
 
-import type { Anime25DPlaybackDocument } from '../src/package/types'
+import type { Anime25DPlayback, Anime25DPlaybackDocument } from '../src/package/types'
 import type { VnextOrnament } from '../src/vnext/format'
 import type { VnextHeadManifest, VnextHeadOrnament } from '../src/vnext/head'
 import type { VnextFigure, VnextHand, VnextPosePatch, VnextView } from '../src/vnext/index'
@@ -9,6 +9,8 @@ import { patchPose, standingPose, VnextPlayer } from '../src/vnext/index'
 import { atlasBitmap } from '../src/vnext/load'
 
 const [WIDTH, HEIGHT] = [420, 480]
+/** The layer of an ear-ring, which the made-up head has none of. */
+const EAR = 'ear-ring'
 
 /** Pixels that differ, those in `only` where it is given. */
 function differing(a: Uint8Array, b: Uint8Array, by = 3): number {
@@ -50,7 +52,16 @@ async function worn(figure: VnextFigure, alpha: number, without: readonly string
   return { ...figure, atlas: await atlasBitmap(new ImageData(data, width, height)), blood: null, surfaces } as VnextFigure
 }
 
-export async function ornaments(figure: VnextFigure, hand: VnextHand, document_: Anime25DPlaybackDocument, picture: string, counts: Record<string, number>): Promise<string[]> {
+/** The made-up head with an ear-ring beside its face, to the picture's right. */
+function ringed(head: Anime25DPlaybackDocument): Anime25DPlaybackDocument {
+  const made = structuredClone(head)
+  const { layers, anchors: { face } } = made as unknown as Anime25DPlayback
+  layers.push({ ...layers.find(({ role }) => role === 'front-hair')!, name: EAR, role: 'earwear', x: face.x1 + 4, y: face.cy, w: 10, h: 50 })
+  return made
+}
+
+export async function ornaments(figure: VnextFigure, hand: VnextHand, plainHead: Anime25DPlaybackDocument, picture: string, counts: Record<string, number>): Promise<string[]> {
+  const document_ = ringed(plainHead)
   const failures: string[] = []
   const tell = (what: string, count: number, right: boolean) => {
     counts[what] = Math.round(count)
@@ -130,7 +141,7 @@ export async function ornaments(figure: VnextFigure, hand: VnextHand, document_:
   const playback = document_ as unknown as { anchors: { face: { cx: number, y1: number } }, layers: Parameters<typeof layersBehind>[0]['layers'] }
   const scale = figure.manifest.drawing.height / 1100
   const place = { scale, x: middle - offsetX - playback.anchors.face.cx * scale, y: chin - playback.anchors.face.y1 * scale }
-  const manifest: VnextHeadManifest = { format: VNEXT_HEAD_FORMAT, version: VNEXT_HEAD_VERSION, playback: 'playback.json', atlas: 'atlas.png', place, back: layersBehind(playback) }
+  const manifest: VnextHeadManifest = { format: VNEXT_HEAD_FORMAT, version: VNEXT_HEAD_VERSION, playback: 'playback.json', atlas: 'atlas.png', place, back: layersBehind(playback), hidden: [EAR] }
   const seatOf = ({ seat: { at: [x, y, z] } }: VnextOrnament): [number, number] => {
     const near = distance / (distance - z)
     return [((x - middle) * near + middle - offsetX - place.x) / scale, ((-y - cy) * near + cy - place.y) / scale]
@@ -152,6 +163,12 @@ export async function ornaments(figure: VnextFigure, hand: VnextHand, document_:
     const [x, y] = middleOf(without, turned)
     tell(`ornaments on a painted head turned ${what}`, seen, seen > count * 0.5 && Math.hypot(x - b[0], y - b[1]) > 4)
   }
+  // What hangs on an ear goes behind the face as that ear turns away, and only then.
+  const onEar = { ornaments: [held('pin', EAR), held('drop', EAR)] }
+  const seenAt = async (yaw: number) => differing(await draw(none!, { head: { yaw } }, onEar), await draw(full!, { head: { yaw } }, onEar))
+  const [away, toward] = [await seenAt(20), await seenAt(-20)]
+  tell('ornaments on the ear turned away, behind the face', away, away < toward * 0.5)
+  tell('ornaments on the ear turned to the viewer', toward, toward > count * 0.5)
   // Under the hair less of them shows, behind the figure none.
   const covered = (over: string[]) => ({ ornaments: [held('pin', 'face', { over }), held('drop', 'face', { over })] })
   const underHair = await draw(full!, {}, covered([front]))

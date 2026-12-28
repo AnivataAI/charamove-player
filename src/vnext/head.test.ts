@@ -283,6 +283,10 @@ test('an ornament goes with the place in the layer it was painted on, or the nea
   near(inside!.moved, [[0, 20], [0, 40], [0, 40]])
   // (155, 50) turned a quarter round is (-50, 155).
   near(turned!.moved, [[-400, 210]])
+  // Past the face goes what is on an ear turned away, as the other player has it.
+  assert.deepEqual([inside!.past, turned!.past], [false, false])
+  assert.deepEqual(new Holding(staged().map((layer, i) => ({ ...layer, behindFace: i })), { ...MANIFEST, ornaments }).read(2, 0).map(({ past }) => past), [false, true])
+  assert.ok(!new Holding(staged().map(layer => ({ ...layer, behindFace: 1 })), { ...MANIFEST, ornaments: [{ ...ornaments[1]!, behind: true }] }).read(2, 0)[0]!.past)
   // Of a breath the head is held in none.
   near(new Holding(staged(), { ...MANIFEST, ornaments }).read(1, 3)[0]!.moved, [[0, 13], [0, 23], [0, 23]])
   assert.deepEqual(new Holding(staged(), MANIFEST).read(1, 0), [])

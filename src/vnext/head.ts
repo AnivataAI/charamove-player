@@ -220,6 +220,7 @@ function hiding({ back, hidden = [], ornaments = [] }: VnextHeadManifest, playba
   return {
     front: but(layer => !back.includes(layer.name)),
     ...(back.length > 0 && { back: but(layer => back.includes(layer.name)), whole: but(() => true) }),
+    ...(ornaments.length > 0 && { face: but(layer => layer.role === 'face') }),
     ...Object.fromEntries(hairOver(ornaments).map((over, i) => [`over${i}`, but(layer => (JSON.parse(over) as string[]).includes(layer.name))])),
   }
 }
@@ -255,7 +256,7 @@ class StagePainter implements HeadPainter {
     const { ornaments = [], place } = manifest
     const over = hairOver(ornaments)
     this.ornaments = ornaments.map(ornament => ({ key: ornament.key, behind: ornament.behind ?? false, over: overOf(ornament) === null ? null : `over${over.indexOf(overOf(ornament)!)}`, at: ornament.at.map(([x, y]) => [x * place.scale + place.x, y * place.scale + place.y] as const) }))
-    this.held = { turn: { yaw: 0, nod: 0, roll: 0 }, ornaments: ornaments.map(({ key, at }) => ({ key, moved: at.map(() => [0, 0]) })) }
+    this.held = { turn: { yaw: 0, nod: 0, roll: 0 }, ornaments: ornaments.map(({ key, at }) => ({ key, moved: at.map(() => [0, 0]), past: false })) }
     const { neckPivot } = playback.anchors
     this.pivot = [neckPivot.x * manifest.place.scale + manifest.place.x, neckPivot.y * manifest.place.scale + manifest.place.y]
     this.fullTurn = headTurnRadians(Boolean(playback.turnKeyforms))
@@ -399,7 +400,9 @@ class StagePainter implements HeadPainter {
     if (!this.stage) return false
     // The one the canvas holds already comes first.
     const all = (Object.keys(this.hidden) as HeadPicture[]).sort((a, b) => Number(b === this.showing) - Number(a === this.showing))
+    const past = this.held.ornaments.some(ornament => ornament.past)
     for (const which of all) {
+      if (which === 'face' && !past) continue
       if (!this.fresh || which !== this.showing) {
         this.stage.previewEdits({ hidden: this.hidden[which] })
         if (this.stored) this.stage.renderPose(this.stored.pose)
@@ -446,7 +449,7 @@ class StagePainter implements HeadPainter {
 function isState(state: unknown, ornaments: readonly HeldOrnament[]): state is HeadState {
   const { pose, turn, held } = (state ?? {}) as Partial<HeadState>
   return !!pose && !!turn && [turn.yaw, turn.nod, turn.roll].every(Number.isFinite) && Array.isArray(held) && held.length === ornaments.length
-    && held.every((each, i) => each?.key === ornaments[i]!.key && each.moved?.length === ornaments[i]!.at.length && each.moved.every(by => by?.length === 2 && by.every(Number.isFinite)))
+    && held.every((each, i) => each?.key === ornaments[i]!.key && typeof each.past === 'boolean' && each.moved?.length === ornaments[i]!.at.length && each.moved.every(by => by?.length === 2 && by.every(Number.isFinite)))
 }
 
 /** A face's values, each in its range, and nothing that is the figure's. */

@@ -13,6 +13,8 @@ export interface StagedLayer {
   deformed: ArrayLike<number>
   indices: ArrayLike<number>
   layerTransform: ArrayLike<number>
+  /** Above 0 for an ear-ring on the ear that is turned away. */
+  behindFace?: number
 }
 
 /** A point of a layer by three of its vertices. */
@@ -50,16 +52,18 @@ function pointIn(layers: readonly StagedLayer[], name: string, x: number, y: num
 }
 
 export class Holding {
-  private readonly points: { key: string, at: [number, number][], points: (Point | null)[] }[]
+  private readonly points: { key: string, behind: boolean, points: (Point | null)[] }[]
 
   constructor(private readonly layers: readonly StagedLayer[], { ornaments = [] }: VnextHeadManifest) {
-    this.points = ornaments.map(({ key, layer, at }) => ({ key, at, points: at.map(([x, y]) => pointIn(layers, layer, x, y)) }))
+    this.points = ornaments.map(({ key, layer, at, behind = false }) => ({ key, behind, points: at.map(([x, y]) => pointIn(layers, layer, x, y)) }))
   }
 
   /** How far each point has been taken from where it was painted, on the package's canvas times `scale`, `up` of it told as none. */
   read(scale: number, up: number): Held[] {
-    return this.points.map(({ key, points }) => ({
+    return this.points.map(({ key, behind, points }) => ({
       key,
+      // What hangs behind the figure is behind the face as it is.
+      past: !behind && (this.layers[points[0]?.layer ?? -1]?.behindFace ?? 0) > 0,
       moved: points.map((point): [number, number] => {
         if (!point) return [0, 0]
         const { rest, deformed, layerTransform: t } = this.layers[point.layer]!

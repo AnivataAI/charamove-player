@@ -380,7 +380,9 @@ uniform float u_sided;   // how far it has turned to a side
 uniform ivec2 u_tag;
 uniform vec4 u_view;
 uniform sampler2D u_over;    // the hair that lies over it
-uniform vec4 u_overPlace;    // where that is as the viewer sees it; no width without any
+uniform sampler2D u_face;    // the face it has gone past
+uniform bvec2 u_covered;     // whether there is such hair, and whether it has gone past the face
+uniform vec4 u_headPlace;    // where the two are as the viewer sees them
 layout(location = 0) out vec4 o_color;
 layout(location = 1) out uint o_tag;
 vec4 painted(vec2 drawn) {
@@ -398,9 +400,15 @@ void main() {
   if (color.a < 8.0 / 255.0) discard;
   float light = clamp(1.0 + 0.3 * (max(-0.3, v_light.x) - max(-0.3, v_light.y)), 0.7, 1.12);
   color.rgb = min(vec3(1.0), color.rgb * light) * color.a;
-  if (u_overPlace.z > 0.0) {
+  vec2 at = (gl_FragCoord.xy / u_view.zw + u_view.xy - u_headPlace.xy) / u_headPlace.zw;
+  if (u_covered.y) {
+    // The face too, and all that is painted on it.
+    color *= 1.0 - textureLod(u_face, at, 0.0).a;
+    if (color.a < 8.0 / 255.0) discard;
+  }
+  if (u_covered.x) {
     // The hair is there already: what is laid on leaves it as it was.
-    vec4 over = textureLod(u_over, (gl_FragCoord.xy / u_view.zw + u_view.xy - u_overPlace.xy) / u_overPlace.zw, 0.0);
+    vec4 over = textureLod(u_over, at, 0.0);
     color.rgb = color.rgb * (1.0 - over.a) + over.rgb * color.a;
   }
   o_color = color;

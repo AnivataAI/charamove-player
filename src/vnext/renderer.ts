@@ -11,6 +11,7 @@ import { isLow, isOfHead, isOnArm } from './format'
 import { HeadCard } from './headcard'
 import { Lens } from './lens'
 import { clamp, onLine, smoothstep } from './math'
+import { holderOf } from './neck'
 import { DEPTH_RANGE, finishFragment, handFragment, KIND, linesFragment, ornamentFragment, SURFACE_VERTEX, surfaceFragment, TRAIT, WHOLE_VERTEX } from './shaders'
 
 /** Where the canvas looks: the drawing's point at its middle (figure x, drawing y), and canvas pixels to a drawing unit. */
@@ -333,10 +334,13 @@ export class VnextRenderer {
       if (!ornament || !posed.ornament!.shown) continue
       const held = head?.painter.ornaments.find(({ key }) => key === ornament.key)
       if ((held?.behind ?? false) !== behind) continue
-      const { place } = head ?? {}
+      const { x, y, w, h } = head?.place ?? { x: 0, y: 0, w: 1, h: 1 }
       const over = held?.over ? this.sheet?.picture(held.over) : null
+      const face = !behind && head?.painter.holding().ornaments[holderOf(head.painter.ornaments, ornament)]?.past ? this.sheet?.picture('face') : null
       this.bind(1, over ?? this.atlas, at.u_over!)
-      gl.uniform4f(at.u_overPlace!, ...(over && place ? [place.x, place.y, place.w, place.h] as const : [0, 0, 0, 0] as const))
+      this.bind(2, face ?? this.atlas, at.u_face!)
+      gl.uniform2i(at.u_covered!, Number(!!over), Number(!!face))
+      gl.uniform4f(at.u_headPlace!, x, y, w, h)
       gl.uniform4f(at['u_picture.place']!, picture!.x, picture!.y, picture!.w, picture!.h)
       gl.uniform2f(at['u_picture.at']!, picture!.u, picture!.v)
       gl.uniform1f(at.u_fine!, ornament.fine)

@@ -259,7 +259,7 @@ figure's own: a folder with `head.json`, and beside it that package's playback d
 | `place` | where it lies in the drawing: a point of the package's canvas is `scale` times itself, and `x` and `y` on |
 | `back` | the names of the layers that hang behind the figure; the head's others are drawn before what they cover |
 | `ornaments` | optional: the figure's ornaments (§3.4) this head holds, below |
-| `hidden` | optional: the names of layers that are not shown, since all they had is among the `ornaments` |
+| `hidden` | optional: the names of layers that are not shown, since all they had is among the `ornaments`; their picture stays in the atlas, since what they are held by and how they hang is told by it |
 
 ```ts
 import { loadVnextHead } from './src/vnext/head'
@@ -299,6 +299,7 @@ drawn as ever, and a page that does not import `src/vnext/head.ts` does not carr
   may have four different lists, each the head drawn once more in every frame. The figure's surface is then drawn where
   the layer has taken those points (or, if it hangs from another the head holds, where that one's were), turned as far as the head is painted turned, before the head and under that hair. One the
   head does not hold is not drawn: the head shows it painted. `over` says nothing of one that is `behind`.
+  An ear-ring on the ear that turns away goes behind the face, as the other player has it; the head is drawn once more while one is there.
 - `blood` does not show on a painted head.
 - `getPose()` keeps the head as it stood, so `renderPose()` draws the frame again, but for a glint on jewellery, which is
   only drawn live. The frame after it takes the face and the hair on from where they were before, not from the stored one.

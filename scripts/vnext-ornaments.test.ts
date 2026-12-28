@@ -47,6 +47,8 @@ test('an ornament with a layer of its own has it hidden, and the hair behind is 
     assert.deepEqual(texel(off.atlas, 'hair', x, y), BROWN)
     assert.deepEqual(texel(off.atlas, 'face', x, y), SKIN)
   }
+  // It is not shown, but how it moves is told by its picture.
+  assert.deepEqual(texel(off.atlas, 'wear', 50, 50), GOLD)
   // What was given is left as it was.
   assert.deepEqual(texel(atlas, 'wear', 50, 50), GOLD)
 })
@@ -61,6 +63,10 @@ test('of a layer with two ornaments only the one that is modelled goes', () => {
   assert.deepEqual(off.hidden, [])
   assert.equal(texel(off.atlas, 'wear', 50, 50)[3], 0)
   assert.deepEqual(texel(off.atlas, 'wear', 90, 90), GOLD)
+  // Of ear-rings that is told, since the one taken out may be held by the other's ear then.
+  assert.ok(!off.report.some(line => /wrong ear/.test(line)))
+  const pair = { layers: playback.layers.map(layer => layer.name === 'wear' ? { ...layer, role: 'earwear' } : layer) } as typeof playback
+  assert.ok(takeOff(pair, atlas, PLACE, [], [gold()]).report.some(line => /wrong ear/.test(line)))
 })
 
 test('one painted into the hair leaves hair, not a hole', () => {

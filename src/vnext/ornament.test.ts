@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { ADORNED, BROAD, madeFigure, madeHand } from './figure.test-support'
 import { readHandMesh, readSurfaces } from './load'
 import { FigureMotion } from './motion'
-import { headHold } from './neck'
+import { headHold, holderOf } from './neck'
 import { patchPose, standingPose } from './pose'
 
 const DEG = Math.PI / 180
@@ -47,7 +47,7 @@ function painter({ drawing, landmarks, parts }: VnextManifest, turn = { yaw: 0, 
   return {
     pivot: [cx - offsetX, landmarks.chin + 30] as const,
     ornaments: held,
-    holding: () => ({ turn, ornaments: held.map(({ key }) => ({ key, moved: [moved] })) }),
+    holding: () => ({ turn, ornaments: held.map(({ key }) => ({ key, moved: [moved], past: false })) }),
   }
 }
 
@@ -206,4 +206,12 @@ test('one that a painted head does not hold is not shown', () => {
   assert.ok(motion.fits(loose))
   motion.update(standingPose(), 0)
   assert.ok(of('pin').ornament!.shown && of('drop').ornament!.shown)
+})
+
+test('what hangs from an ornament the head holds goes with that one', () => {
+  const held = [{ key: 'pin' }, { key: 'drop' }]
+  assert.equal(holderOf(held, { key: 'drop', from: 'pin' }), 0)
+  assert.equal(holderOf(held, { key: 'drop', from: 'bow' }), 1)
+  assert.equal(holderOf(held, { key: 'pin' }), 0)
+  assert.equal(holderOf(held, { key: 'clasp', from: 'pin' }), -1)
 })

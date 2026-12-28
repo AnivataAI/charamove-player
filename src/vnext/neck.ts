@@ -43,6 +43,13 @@ export function headPlace(trunk: TrunkMotion, drawing: VnextManifest['drawing'],
   return { x: region.x * scale + left, y: region.y * scale + top, w: region.w * scale, h: region.h * scale }
 }
 
+/** Which of what the head holds an ornament goes with: what it hangs from, or it itself; −1 for one the head does not hold. */
+export function holderOf(held: readonly { key: string }[], { key, from }: Pick<VnextOrnament, 'key' | 'from'>): number {
+  const find = (name: string | undefined) => held.findIndex(each => each.key === name)
+  const [own, holder] = [find(key), find(from)]
+  return own >= 0 && holder >= 0 ? holder : own
+}
+
 /** What takes the place an ornament has on the head at rest to where the viewer sees it; null for one the head does not hold. */
 export type HeadHold = (ornament: VnextOrnament) => Affine | null
 
@@ -68,12 +75,10 @@ export function headHold(trunk: TrunkMotion, drawing: VnextManifest['drawing'], 
     return plus(eye, way, far)
   }
   const pivot = onSeat(painter.pivot, { at: [0, 0, PIVOT_DEPTH], out: [0, 0, 1], up: [0, 1, 0] })
-  return ({ key, from, seat }) => {
-    const find = (name: string | undefined) => painter.ornaments.findIndex(each => each.key === name)
-    const own = find(key)
-    if (own < 0) return null
-    const holder = find(from)
-    const i = holder < 0 ? own : holder
+  return (ornament) => {
+    const { seat } = ornament
+    const i = holderOf(painter.ornaments, ornament)
+    if (i < 0) return null
     const { at } = painter.ornaments[i]!
     const { moved } = ornaments[i]!
     const z = depth + transform(turn, ...minus(seat.at, pivot))[2]

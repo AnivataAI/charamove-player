@@ -150,7 +150,7 @@ export interface OrnamentPicture {
 export interface TakenOff {
   atlas: Pixels
   ornaments: VnextHeadOrnament[]
-  /** The layers nothing is left of. */
+  /** The layers nothing else is in: they are not shown, and keep their picture. */
   hidden: string[]
   /** For each ornament, the share of it each layer that drew it shows, and how many places were filled where it had been. */
   report: string[]
@@ -497,6 +497,18 @@ export function takeOff(playback: Pick<Anime25DPlayback, 'layers'>, source: Pixe
   held.forEach((each, i) => {
     if (overs[i]!.size > 0) each.over = [...overs[i]!.keys()]
   })
-  const hidden = layers.filter(({ layer, cut }) => before.has(layer) && opaqueIn(cut) < before.get(layer)! * LEFT_OVER).map(({ layer }) => layer.name)
-  return { atlas, ornaments: held, hidden: [...new Set(hidden)], report }
+  const hidden = new Set(layers.filter(({ layer, cut }) => before.has(layer) && opaqueIn(cut) < before.get(layer)! * LEFT_OVER).map(({ layer }) => layer.name))
+  // By what is left of one it may tell wrong, so that is said: a pair of ear-rings of which one is modelled, say.
+  for (const { layer, cut } of layers) {
+    if (layer.role === 'earwear' && !hidden.has(layer.name) && opaqueIn(cut) < before.get(layer)!) report.push(`${layer.name}: some of it is still shown, so what was taken out of it may go with the wrong ear`)
+  }
+  // The player still moves a layer it does not show, and tells by its picture what it is held by and how it hangs.
+  for (const { layer, cut } of layers) {
+    if (!hidden.has(layer.name)) continue
+    for (let v = 0; v < cut.height; v++) {
+      const row = ((cut.top + v) * atlas.width + cut.left) * 4
+      rgba.set(source.rgba.subarray(row, row + cut.width * 4), row)
+    }
+  }
+  return { atlas, ornaments: held, hidden: [...hidden], report }
 }
