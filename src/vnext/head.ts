@@ -232,9 +232,10 @@ function hiding({ back, hidden = [], ornaments = [] }: VnextHeadManifest, playba
 export const HAIR = /hair/
 
 class StagePainter implements HeadPainter {
-  private readonly canvas = HEAD_CANVASES.take()
+  private readonly canvas: HTMLCanvasElement
   /** Whether a stage was made on the canvas, and with it its context, that the next head can use as well. */
-  private used = false
+  private staged = false
+  private disposed = false
   private readonly driving: HeadDriving
   private stage: Anime25DStage<Anime25DBasicFigure> | null = null
   private stored: HeadState | null = null
@@ -266,6 +267,7 @@ class StagePainter implements HeadPainter {
     this.pivot = [neckPivot.x * manifest.place.scale + manifest.place.x, neckPivot.y * manifest.place.scale + manifest.place.y]
     this.fullTurn = headTurnRadians(Boolean(playback.turnKeyforms))
     this.covered = headRegion(playback, manifest.place)
+    this.canvas = HEAD_CANVASES.take()
     this.canvas.addEventListener('webglcontextlost', this.lost)
     this.canvas.addEventListener('webglcontextrestored', this.restored)
   }
@@ -274,7 +276,7 @@ class StagePainter implements HeadPainter {
   async start(): Promise<boolean> {
     const stage = new Anime25DStage(this.canvas, this.playback, undefined, this.driving, this.driving.shared)
     this.making = stage
-    this.used = true
+    this.staged = true
     try {
       await stage.loadAtlas(this.atlas)
     }
@@ -443,11 +445,12 @@ class StagePainter implements HeadPainter {
   }
 
   dispose(): void {
+    if (this.disposed) return
+    this.disposed = true
     this.canvas.removeEventListener('webglcontextlost', this.lost)
     this.canvas.removeEventListener('webglcontextrestored', this.restored)
     this.drop()
-    if (this.used) HEAD_CANVASES.giveBack(this.canvas)
-    this.used = false
+    HEAD_CANVASES.giveBack(this.canvas, this.staged)
   }
 }
 

@@ -25,15 +25,15 @@ export class HeadCanvases {
   take(): HTMLCanvasElement {
     while (this.free.length > 0) {
       const canvas = this.free.pop()!
-      if (!contextOf(canvas).isContextLost()) return canvas
+      if (!contextOf(canvas)!.isContextLost()) return canvas
     }
     return document.createElement('canvas')
   }
 
-  /** Takes back a canvas that a stage was made on, and on which nothing is left. */
-  giveBack(canvas: HTMLCanvasElement): void {
-    if (contextOf(canvas).isContextLost()) return
-    if (this.players === 0 || this.free.length >= KEPT) return letGo(canvas)
+  /** Takes back a canvas on which nothing is left. One that no stage came to be on is not used again, whatever context it may have by then. */
+  giveBack(canvas: HTMLCanvasElement, staged: boolean): void {
+    if (contextOf(canvas)?.isContextLost() ?? true) return
+    if (!staged || this.players === 0 || this.free.length >= KEPT) return letGo(canvas)
     // A picture as large as the head was is not kept with it.
     canvas.width = canvas.height = 1
     this.free.push(canvas)
@@ -42,11 +42,11 @@ export class HeadCanvases {
 
 export const HEAD_CANVASES = new HeadCanvases()
 
-/** The one the stage made: asked for on a canvas without, it would be made here, and not as the stage needs it. */
-function contextOf(canvas: HTMLCanvasElement): WebGL2RenderingContext {
-  return canvas.getContext('webgl2')!
+/** The one the stage made; asked for on a canvas without, it is made here, and not as a stage needs it. */
+function contextOf(canvas: HTMLCanvasElement): WebGL2RenderingContext | null {
+  return canvas.getContext('webgl2')
 }
 
 function letGo(canvas: HTMLCanvasElement): void {
-  contextOf(canvas).getExtension('WEBGL_lose_context')?.loseContext()
+  contextOf(canvas)?.getExtension('WEBGL_lose_context')?.loseContext()
 }
