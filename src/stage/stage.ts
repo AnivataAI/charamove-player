@@ -963,7 +963,8 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     })
   }
 
-  dispose(): void {
+  /** With `keepContext` the canvas can be given to another stage; without, a canvas that is in no document loses its context. */
+  dispose({ keepContext = false }: { keepContext?: boolean } = {}): void {
     if (this.disposed) return
     this.disposed = true
     this.atlasAbort?.abort()
@@ -989,6 +990,7 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     this.partShares.dispose(this.gl)
     this.fade.dispose(this.gl)
     this.lighting.dispose(this.gl)
+    if (keepContext) return
     // A canvas still in the document must keep the context
     try {
       const surface = this.gl.canvas

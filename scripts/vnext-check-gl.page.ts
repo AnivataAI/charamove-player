@@ -67,9 +67,8 @@ function counting(gl: WebGL2RenderingContext): () => string[] {
 }
 
 /** What a player does on wrong turns: nothing is left on the card, and nothing sticks. */
-function wrongTurns(slight: VnextFigure, broad: VnextFigure, hand: VnextHand): string[] {
+function wrongTurns(canvas: HTMLCanvasElement, slight: VnextFigure, broad: VnextFigure, hand: VnextHand): string[] {
   const failures: string[] = []
-  const canvas = document.createElement('canvas')
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false })!
   const left = counting(gl)
   const tooLarge = { ...broad, atlas: { width: 1e6, height: 8 } as ImageBitmap }
@@ -117,7 +116,7 @@ function wrongTurns(slight: VnextFigure, broad: VnextFigure, hand: VnextHand): s
 const HAND_UP = { elbow: [0.55, 0.75, -0.35] as [number, number, number], forearm: [28, 0, -3] as [number, number, number], twist: 0, fingers: VNEXT_HAND_SHAPES.open.map(f => [...f]) }
 
 /** What the trunk carries, carried by the card as the player has it, looks as it does carried by the processor. */
-function cardAgrees(straight: VnextFigure, hand: VnextHand, counts: Record<string, number>): string[] {
+function cardAgrees(straight: VnextFigure, hand: VnextHand, counts: Record<string, number>, contexts: readonly [WebGL2RenderingContext, WebGL2RenderingContext]): string[] {
   const failures: string[] = []
   const poses: Record<string, VnextPosePatch> = {
     'standing': {},
@@ -141,18 +140,11 @@ function cardAgrees(straight: VnextFigure, hand: VnextHand, counts: Record<strin
   }
   const { center: [x] } = figure.manifest.drawing
   const { height } = figure.manifest.legs ?? figure.manifest.drawing
-  const [card, processor] = [true, false].map((onCard) => {
-    const canvas = document.createElement('canvas')
-    canvas.width = WIDTH
-    canvas.height = HEIGHT
-    const gl = canvas.getContext('webgl2', { antialias: false, depth: false })!
-    const motion = new FigureMotion(figure.manifest, figure.surfaces, hand, onCard)
+  const [card, processor] = contexts.map((gl, i) => {
+    const motion = new FigureMotion(figure.manifest, figure.surfaces, hand, i === 0)
     const renderer = new VnextRenderer(gl, figure, hand, motion)
     return {
-      letGo: () => {
-        renderer.dispose()
-        gl.getExtension('WEBGL_lose_context')?.loseContext()
-      },
+      letGo: () => renderer.dispose(),
       draw: (pose: VnextPosePatch) => {
         motion.update(patchPose(standingPose(), pose), 0)
         renderer.draw(motion, { x, y: height / 2, scale: HEIGHT / height }, 0, 2)
@@ -343,6 +335,8 @@ async function paintedHead(figures: VnextFigure[], hand: VnextHand, document_: A
       }
 
       await player.setHead(null)
+      const remains = painted.left()
+      if (remains.length > 0) failures.push(`a head taken off leaves ${remains.join(', ')} on its canvas`)
       differ('the head taken off', bare, draw('taken off', {}), 0, 0)
       const uncovered = draw('the hand without it', { left: covered })
       // The hand itself is the same with the head behind it.
@@ -367,6 +361,7 @@ async function paintedHead(figures: VnextFigure[], hand: VnextHand, document_: A
       if (workers.size > 0) failures.push(`${workers.size} workers of heads let go still run`)
       const live = contexts.filter(({ gl }) => !players.has(gl) && !gl.isContextLost()).length
       if (live > 0) failures.push(`${live} contexts of heads let go are not given back`)
+      own.gl.getExtension('WEBGL_lose_context')?.loseContext()
     }
   }
   finally {
@@ -376,9 +371,8 @@ async function paintedHead(figures: VnextFigure[], hand: VnextHand, document_: A
   return failures
 }
 
-/** One canvas for one figure after another, each drawn anew: a browser keeps no more than 16 contexts at a time. */
-function drawing(first: VnextFigure, hand: VnextHand, failures: string[]) {
-  const canvas = document.createElement('canvas')
+/** One figure after another on `canvas`, each drawn anew. */
+function drawing(canvas: HTMLCanvasElement, first: VnextFigure, hand: VnextHand, failures: string[]) {
   const player = new VnextPlayer(canvas, first, hand, { samples: 2 })
   const gl = canvas.getContext('webgl2')!
   player.setBreathing(false)
@@ -394,21 +388,18 @@ function drawing(first: VnextFigure, hand: VnextHand, failures: string[]) {
       if (error !== gl.NO_ERROR) failures.push(`the context reports ${error}`)
       return pixels
     },
-    letGo: () => {
-      player.dispose()
-      gl.getExtension('WEBGL_lose_context')?.loseContext()
-    },
+    letGo: () => player.dispose(),
   }
 }
 
 /** The legs' sides are painted from the front once they turn, and trousers have no line where the upper half goes over into them. */
-function legsAndWaist(skirted: VnextFigure, trousered: VnextFigure, hand: VnextHand, counts: Record<string, number>): string[] {
+function legsAndWaist(canvas: HTMLCanvasElement, skirted: VnextFigure, trousered: VnextFigure, hand: VnextHand, counts: Record<string, number>): string[] {
   const failures: string[] = []
   const tell = (what: string, count: number, right: boolean) => {
     counts[what] = count
     if (!right) failures.push(`${what}: ${count} pixels`)
   }
-  const { draw: drawAt, letGo } = drawing(skirted, hand, failures)
+  const { draw: drawAt, letGo } = drawing(canvas, skirted, hand, failures)
   const draw = (figure: VnextFigure, pose: VnextPosePatch, y: number, scale: number) => drawAt(figure, pose, { x: figure.manifest.drawing.center[0], y, scale })
 
   // Nothing is drawn on the outer thirds of the legs: the picture is as if cut out too narrow there.
@@ -457,7 +448,7 @@ function legsAndWaist(skirted: VnextFigure, trousered: VnextFigure, hand: VnextH
 }
 
 /** Raised, a sleeve that is cloth all the way round ends at its own edges, shows its inside and none of what was drawn for hanging, and keeps the arm in it. */
-async function raisedSleeve(hand: VnextHand, counts: Record<string, number>): Promise<string[]> {
+async function raisedSleeve(canvas: HTMLCanvasElement, hand: VnextHand, counts: Record<string, number>): Promise<string[]> {
   const failures: string[] = []
   const { manifest, geometry } = madeFigure(SLEEVED)
   const { width, height } = manifest.atlas
@@ -476,7 +467,7 @@ async function raisedSleeve(hand: VnextHand, counts: Record<string, number>): Pr
     surfaces: surfaces.map(s => ({ ...s, part: { ...s.part, ...change(s.part) }, heights: s.heights?.map(row => row.slice()), positions: s.part.role === 'arm' ? s.positions.map((v, o) => o % 3 === 1 ? v : v * wide) : s.positions })),
   })
   const made = as(() => ({}))
-  const { draw: drawAt, letGo } = drawing(made, hand, failures)
+  const { draw: drawAt, letGo } = drawing(canvas, made, hand, failures)
   const draw = (figure: VnextFigure, pose: VnextPosePatch) => drawAt(figure, pose, { x: manifest.arms[0].shoulder[0] - 60, y: manifest.landmarks.shoulder, scale: 1 })
   const count = (pixels: Uint8Array, is: (r: number, g: number, b: number) => boolean): number => {
     let sum = 0
@@ -535,11 +526,11 @@ async function raisedSleeve(hand: VnextHand, counts: Record<string, number>): Pr
 }
 
 /** The neck's sides are painted from within once the head turns; and no line is drawn where the trunk's skin comes before what it wears. */
-function neckAndCollar(slight: VnextFigure, hand: VnextHand, counts: Record<string, number>): string[] {
+function neckAndCollar(canvas: HTMLCanvasElement, slight: VnextFigure, hand: VnextHand, counts: Record<string, number>): string[] {
   const failures: string[] = []
   const { center: [x], offsetX } = slight.manifest.drawing
   const { chin, collar } = slight.manifest.landmarks
-  const { draw: drawAt, letGo } = drawing(slight, hand, failures)
+  const { draw: drawAt, letGo } = drawing(canvas, slight, hand, failures)
   const draw = (figure: VnextFigure, pose: VnextPosePatch) => drawAt(figure, pose, { x, y: (chin + collar) / 2, scale: 1.2 })
   const tell = (what: string, count: number, right: boolean) => {
     counts[what] = count
@@ -575,7 +566,7 @@ function neckAndCollar(slight: VnextFigure, hand: VnextHand, counts: Record<stri
   return failures
 }
 
-/** What is worn on the head, for a page of its own: it puts on more heads than a page may have contexts. */
+/** What is worn on the head, for a page of its own. */
 export async function runOrnaments(playback: Anime25DPlaybackDocument, playbackAtlas: string): Promise<Omit<VnextGlReport, 'renderer'>> {
   const counts: Record<string, number> = {}
   return { failures: await ornaments(await figureOf(ADORNED), await handOf(), playback, playbackAtlas, counts), counts }
@@ -583,28 +574,26 @@ export async function runOrnaments(playback: Anime25DPlaybackDocument, playbackA
 
 export async function run(playback: Anime25DPlaybackDocument, playbackAtlas: string): Promise<VnextGlReport> {
   const [slight, broad, skirted, trousered, clear, hand] = await Promise.all([figureOf(SLIGHT), figureOf(BROAD), figureOf(SKIRTED), figureOf(TROUSERED), figureOf(SLIGHT, true), handOf()])
-  const failures = wrongTurns(slight, broad, hand)
-  const counts: Record<string, number> = {}
-  // A context given up is only gone once the page has had a turn, and a browser keeps no more than 16 at a time.
-  const turn = () => new Promise(resolve => setTimeout(resolve, 100))
-  for (const figure of [slight, broad, skirted, trousered, await figureOf(SLEEVED)]) {
-    failures.push(...cardAgrees(figure, hand, counts))
-    await turn()
-  }
-  failures.push(...legsAndWaist(skirted, trousered, hand, counts))
-  await turn()
-  failures.push(...await raisedSleeve(hand, counts))
-  await turn()
-  failures.push(...neckAndCollar(slight, hand, counts))
-  await turn()
-  failures.push(...await paintedHead([slight, broad], hand, playback, playbackAtlas, counts))
-  await turn()
-  let renderer = ''
+  // One for all that need none of their own: a browser keeps no more than 16 contexts at a time, and WebKit counts those given back until they are collected.
   const canvas = document.createElement('canvas')
+  const failures = wrongTurns(canvas, slight, broad, hand)
+  const counts: Record<string, number> = {}
+  const [one, other] = [1, 2].map(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = WIDTH
+    canvas.height = HEIGHT
+    return canvas.getContext('webgl2', { antialias: false, depth: false })!
+  }) as [WebGL2RenderingContext, WebGL2RenderingContext]
+  for (const figure of [slight, broad, skirted, trousered, await figureOf(SLEEVED)]) failures.push(...cardAgrees(figure, hand, counts, [one, other]))
+  for (const gl of [one, other]) gl.getExtension('WEBGL_lose_context')?.loseContext()
+  failures.push(...legsAndWaist(canvas, skirted, trousered, hand, counts))
+  failures.push(...await raisedSleeve(canvas, hand, counts))
+  failures.push(...neckAndCollar(canvas, slight, hand, counts))
+  failures.push(...await paintedHead([slight, broad], hand, playback, playbackAtlas, counts))
+  let renderer = ''
   for (const samples of [1, 2, 3, 4]) {
-    const own = samples === 2 ? canvas : document.createElement('canvas')
-    const player = new VnextPlayer(own, slight, hand, { samples })
-    const gl = own.getContext('webgl2')!
+    const player = new VnextPlayer(canvas, slight, hand, { samples })
+    const gl = canvas.getContext('webgl2')!
     const info = gl.getExtension('WEBGL_debug_renderer_info')
     renderer = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER))
     player.setBreathing(false)
@@ -653,7 +642,7 @@ export async function run(playback: Anime25DPlaybackDocument, playbackAtlas: str
       // The context taken away and given back: the same frame, with nothing asked of the host.
       const lose = gl.getExtension('WEBGL_lose_context')
       if (lose) {
-        const event = (name: string) => new Promise(resolve => own.addEventListener(name, resolve, { once: true }))
+        const event = (name: string) => new Promise(resolve => canvas.addEventListener(name, resolve, { once: true }))
         const lost = event('webglcontextlost')
         lose.loseContext()
         await lost
@@ -680,7 +669,6 @@ export async function run(playback: Anime25DPlaybackDocument, playbackAtlas: str
       changed('a figure in trousers', down, draw('in trousers', {}), true)
     }
     player.dispose()
-    if (samples !== 2) gl.getExtension('WEBGL_lose_context')?.loseContext()
   }
   return { renderer, failures, counts }
 }

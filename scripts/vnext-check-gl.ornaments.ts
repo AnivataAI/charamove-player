@@ -77,6 +77,13 @@ export async function ornaments(figure: VnextFigure, hand: VnextHand, plainHead:
   const [full, half, clear, none, noDrop] = await Promise.all([worn(figure, 1), worn(figure, 0.5), worn(figure, 0), worn(figure, 1, NAMES), worn(figure, 1, ['drop'])])
   const { drawing: { center: [middle, cy], distance, offsetX }, landmarks: { chin } } = figure.manifest
   const view: VnextView = { x: middle, y: chin * 0.6, scale: 2.4 }
+  // However many heads it is given, a player draws them on the same few canvases.
+  const { getContext } = HTMLCanvasElement.prototype
+  const drawnOn = new Set<HTMLCanvasElement>()
+  HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: unknown[]) {
+    if (args[0] === 'webgl2') drawnOn.add(this)
+    return (getContext as (...args: unknown[]) => unknown).apply(this, args)
+  } as typeof getContext
   const canvas = document.createElement('canvas')
   const player = new VnextPlayer(canvas, full!, hand, { samples: 2 })
   const gl = canvas.getContext('webgl2')!
@@ -106,8 +113,6 @@ export async function ornaments(figure: VnextFigure, hand: VnextHand, plainHead:
   const drawAnew = async (of: VnextFigure, patch: VnextPosePatch, head: Partial<VnextHeadManifest> | null = null, scale = view.scale): Promise<Uint8Array> => {
     player.replaceFigure(of)
     player.setView({ ...view, scale })
-    // The context of the head before is only gone once the page has had a turn, and a browser keeps no more than 16 at a time.
-    if (head) await new Promise(resolve => setTimeout(resolve, 200))
     if (head) await player.setHead(makeVnextHead({ ...manifest, ...head }, document_, picture))
     player.drawPose(patchPose(standingPose(), patch), 0, { cut: true, face: { autoBlink: false, hairWind: false } })
     return read()
@@ -218,5 +223,7 @@ export async function ornaments(figure: VnextFigure, hand: VnextHand, plainHead:
 
   player.dispose()
   gl.getExtension('WEBGL_lose_context')?.loseContext()
+  HTMLCanvasElement.prototype.getContext = getContext
+  tell('contexts of a player and all its heads', drawnOn.size, drawnOn.size <= 3)
   return failures
 }

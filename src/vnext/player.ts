@@ -8,6 +8,7 @@ import type { HeadHold } from './neck'
 import type { VnextPose, VnextPosePatch } from './pose'
 import type { VnextView } from './renderer'
 import { FigureError } from '../package/errors'
+import { HeadCanvases } from './headcanvases'
 import { checkHandFits } from './load'
 import { FigureMotion } from './motion'
 import { headHold, headPlace, headTurnOn } from './neck'
@@ -69,6 +70,7 @@ export class VnextPlayer {
   private pixelRatio = 1
   private disposed = false
   private head: { painter: HeadPainter, relief: HeadRelief | null, size: number } | null = null
+  private readonly headCanvases = new HeadCanvases()
   /** Counts the heads asked for, so that only the last one is put on. */
   private headsAsked = 0
 
@@ -114,7 +116,7 @@ export class VnextPlayer {
    */
   async setHead(head: VnextHead | null): Promise<void> {
     const asked = ++this.headsAsked
-    const painter = head && await head.open(() => this.headChanged(painter))
+    const painter = head && await head.open(() => this.headChanged(painter), this.headCanvases)
     if (this.disposed || asked !== this.headsAsked) return painter?.dispose()
     this.dropHead()
     if (painter) this.head = { painter, relief: null, size: 0 }
@@ -305,6 +307,7 @@ export class VnextPlayer {
     if (this.disposed) return
     this.disposed = true
     this.dropHead()
+    this.headCanvases.close()
     this.canvas.removeEventListener('webglcontextlost', this.lost)
     this.canvas.removeEventListener('webglcontextrestored', this.restored)
     this.renderer?.dispose()

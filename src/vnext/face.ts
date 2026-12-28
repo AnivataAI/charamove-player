@@ -3,6 +3,7 @@
 // such heads does not carry that player.
 
 import type { Anime25DDriver } from '../motion/driver'
+import type { HeadCanvases } from './headcanvases'
 
 /** The driver's values that belong to the figure below the neck, or that its pose gives. */
 type Bodily = 'headYaw' | 'headPitch' | 'headRoll' | 'bodyLean' | 'torsoFollow' | 'torsoTurn' | 'bodyLift' | 'bodyPitch' | 'bust' | 'bustY' | 'armY' | 'armPos'
@@ -78,6 +79,6 @@ export interface HeadPainter {
 
 /** A head as loaded: any number of players may open it. */
 export interface VnextHead {
-  /** `changed` is called when the head's context is lost, and when it can be drawn again: what ready() says has changed. */
-  open: (changed: () => void) => Promise<HeadPainter>
+  /** `changed` is called when the head's context is lost, and when it can be drawn again: what ready() says has changed. Drawn on one of `canvases`, which has it back at dispose(). */
+  open: (changed: () => void, canvases: HeadCanvases) => Promise<HeadPainter>
 }
