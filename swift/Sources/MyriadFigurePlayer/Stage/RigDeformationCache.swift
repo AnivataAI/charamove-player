@@ -46,12 +46,12 @@ public enum RigDeformationCache {
     }
     public struct Changes: Sendable {
         public private(set) var initialized = false
-        public private(set) var eye = [Double](repeating: 0,count: 20), mouthDriver = [Double](repeating: 0,count: 5), mouthMorph = [Double](repeating: 0,count: 10), stylized = [Double](repeating: 0,count: 18)
+        public private(set) var eye = [Double](repeating: 0,count: 22), mouthDriver = [Double](repeating: 0,count: 5), mouthMorph = [Double](repeating: 0,count: 10), stylized = [Double](repeating: 0,count: 18)
         public private(set) var jawDrop = 0.0, jawOpen = 0.0, irisRebound = RigIrisReboundFrame(), turnAmount = 0.0, nodAmount = 0.0
         public init() {}
         public mutating func capture(driver d: RigDriver, morph m: RigMouthMorph, jawDrop: Double, jawOpen: Double, stylized s: RigStylizedSample?, irisRebound: RigIrisReboundFrame? = nil, headTurn: (amount: Double, nod: Double)? = nil) throws -> Int {
             // A drawn eye taking hers shuts her own (eyeTakeover): eyeDizzy, eyeSqueeze, silly and maniac move her eyes too.
-            let e = [d.eyeOpenL,d.eyeOpenR,d.eyeScaleL,d.eyeScaleR,d.eyeCY,d.eyeCAng,d.eyeX,d.eyeY,d.irisScale,d.eyeSmile,d.eyeWide,d.brow,d.browAngL,d.browAngR,d.browAngSym,d.eyeCry,d.eyeDizzy,d.eyeSqueeze,d.silly,d.maniac]
+            let e = [d.eyeOpenL,d.eyeOpenR,d.eyeScaleL,d.eyeScaleR,d.eyeCY,d.eyeCAng,d.eyeX,d.eyeY,d.irisScale,d.eyeSmile,d.eyeWide,d.brow,d.browLiftL,d.browLiftR,d.browAngL,d.browAngR,d.browAngSym,d.eyeCry,d.eyeDizzy,d.eyeSqueeze,d.silly,d.maniac]
             let md = [d.mouthForm,d.mouthCY,d.mouthCAng,d.mouthScale,d.eyeCry], mm = [m.centerX,m.centerY,m.width,m.height,m.openMix,m.wide,m.round,m.narrow,m.openCenterY,m.openHeight]
             let st: [Double] = s.map { s -> [Double] in [s.maniac,s.maniacUpperMouthPulse,s.sillyEyeScale,s.sillyIrisOffsetXL,s.sillyIrisOffsetYL,s.sillyIrisOffsetXR,s.sillyIrisOffsetYR,s.sillyMouthOpen,s.lovestruckHeartScale,s.lovestruckFaceScale,s.lovestruckDroolOffsetY,s.angerMarkScale,s.angerMarkOffsetY,s.angerMarkRotation,s.speechlessSweatScale,s.speechlessSweatOffsetX,s.speechlessSweatOffsetY,s.speechlessSweatRotation] } ?? Array(repeating: 0.0,count: 18)
             let rebound = irisRebound ?? RigIrisReboundFrame()

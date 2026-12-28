@@ -1751,7 +1751,9 @@ fn eye_point(part: &Part, eye: &EyeAnchor, d: &Driver, open: f32, f: f32, iris: 
 
 /// A brow's vertex (`deformAnime25DEyeFeaturePoint`): up and tilted as she has it, and down a little as her lid is.
 fn brow_point(part: &Part, side: Side, d: &Driver, open: f32, f: f32, mut p: [f32; 2]) -> [f32; 2] {
-    p[1] += (-(d[Key::brow] as f32) * 9.0 + (1.0 - open) * 3.5) * f;
+    let [left, right] = crate::driver::brow_lifts(d);
+    let lift = if side == Side::Left { left } else { right } as f32;
+    p[1] += (-lift * 9.0 + (1.0 - open) * 3.5) * f;
     let angle = match side {
         Side::Left => d[Key::browAngL] as f32 + d[Key::browAngSym] as f32,
         Side::Right => d[Key::browAngR] as f32 - d[Key::browAngSym] as f32,

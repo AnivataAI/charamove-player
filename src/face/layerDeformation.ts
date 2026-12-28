@@ -17,6 +17,8 @@ export interface Anime25DMutablePoint {
 export type Anime25DEyeFeatureExpression = Pick<
   Anime25DDriver,
   | 'browLift'
+  | 'browLiftL'
+  | 'browLiftR'
   | 'browTiltL'
   | 'browTiltR'
   | 'browTilt'
@@ -185,12 +187,20 @@ export function deformAnime25DEyeFeaturePoint(
     wideLids(point, eye, smileAmount(expression.eyeWide))
     return
   }
-  point.y += (-expression.browLift * 9 + (1 - eyeOpen) * 3.5) * input.faceScale
+  point.y += (-browLiftOf(expression, input.side) * 9 + (1 - eyeOpen) * 3.5) * input.faceScale
   const rotation =
     (input.side === 'L'
       ? expression.browTiltL + expression.browTilt
       : expression.browTiltR - expression.browTilt) * 0.3
   rotateAround(point, input.centerX, input.centerY, rotation)
+}
+
+/** How far a side's brow is raised: both brows' lift and its own, together as far as one alone goes. */
+export function browLiftOf(
+  driver: Readonly<Pick<Anime25DDriver, 'browLift' | 'browLiftL' | 'browLiftR'>>,
+  side: Anime25DPlaybackLayer['side'],
+): number {
+  return Math.max(-1, Math.min(1, driver.browLift + (side === 'L' ? driver.browLiftL : driver.browLiftR)))
 }
 
 /**

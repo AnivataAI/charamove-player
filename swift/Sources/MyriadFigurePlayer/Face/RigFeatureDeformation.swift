@@ -47,6 +47,8 @@ public enum RigFeatureDeformation {
         public var brow, browAngL, browAngR, browAngSym, eyeCAng, eyeCY, eyeOpenL, eyeOpenR, eyeScaleL, eyeScaleR, eyeX, eyeY, irisScale: Double
         // Older serialized deformation frames omit these channels; upstream treats missing values as zero.
         public var eyeSmile: Double? = nil, eyeWide: Double? = nil
+        /// Each brow's own height, on top of `brow`.
+        public var browLiftL: Double? = nil, browLiftR: Double? = nil
         /// The drawn eyes that take hers (eyeTakeover), which shut her own first.
         public var eyeDizzy: Double? = nil, eyeCry: Double? = nil, eyeSqueeze: Double? = nil, silly: Double? = nil, maniac: Double? = nil
         var takeoverOpenLimit: Double {
@@ -151,10 +153,13 @@ public enum RigFeatureDeformation {
             }
             return p
         case .eyebrow:
-            p.y += (-d.brow * 9 + (1 - open) * 3.5) * faceScale
+            let lift = browLift(d.brow, (left ? d.browLiftL : d.browLiftR) ?? 0)
+            p.y += (-lift * 9 + (1 - open) * 3.5) * faceScale
             return rotate(p, center: b.source.center, radians: (left ? d.browAngL + d.browAngSym : d.browAngR - d.browAngSym) * 0.3)
         }
     }
+    /// How far a side's brow is raised: both brows' lift and its `own`, together as far as one alone goes (`browLiftOf`).
+    static func browLift(_ both: Double, _ own: Double) -> Double { RigTurnKeyforms.jsMax(-1,RigTurnKeyforms.jsMin(1,both + own)) }
     /// The highlight scaled about its own centre and moved, as much as the eye is open to show it (`glintHighlight`).
     static func glintHighlight(_ p: inout SIMD2<Double>, _ e: RigEyeAnchor, _ source: RigFeatureLayer, _ rebound: RigIrisReboundFrame?, visible: Double) {
         let scale = 1 + ((rebound?.highlightScale ?? 1) - 1) * visible

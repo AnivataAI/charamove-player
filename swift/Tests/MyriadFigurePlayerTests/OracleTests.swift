@@ -148,11 +148,15 @@ func driverFromTS(_ fields: Any?) throws -> RigDriver {
     let frames = try #require(try figureOracle()["browOverHair"] as? [[Double]])
     #expect(!frames.isEmpty)
     for f in frames {
-        let target = RigBrowsOverHair.target(try driverFromTS(["browLift": f[1], "browTilt": f[2], "browTiltL": f[3], "browTiltR": f[4]]))
+        let target = RigBrowsOverHair.target(try driverFromTS(["browLift": f[1], "browTilt": f[2], "browTiltL": f[3], "browTiltR": f[4], "browLiftL": f[7], "browLiftR": f[8]]))
         #expect(abs(target - f[5]) < 1e-9, "\(f): \(target)")
         let shown = brows.step(f[5], time: f[0])
         #expect(abs(shown - f[6]) < 1e-9, "\(f): \(shown)")
     }
+    // Math.min and Math.max keep a NaN, and one shows nothing.
+    var none = RigDriver()
+    none.brow = .nan
+    #expect(RigBrowsOverHair.target(none) == 0)
 }
 
 /// An array the oracle holds, never empty: a fixture that changed shape fails rather than passing on nothing.

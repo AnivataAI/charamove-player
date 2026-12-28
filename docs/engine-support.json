@@ -5,7 +5,7 @@
     {
       "name": "gesture-arms",
       "about": "The models of her gesture arms, which turn in depth as they are raised: drawn by a pipeline of their own, not in a frame. A figure read for its frames raises the same arms flat, as drawn, and her body answers them.",
-      "numbers": [],
+      "numbers": ["handWaveRateL", "handWaveRateR", "handWaveReachL", "handWaveReachR"],
       "switches": []
     },
     {

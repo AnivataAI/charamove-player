@@ -172,6 +172,8 @@ export class Arm3DMotion {
   private p = new Spring(0, 2 * Math.PI * 1.25, 0.72)
   private flick = new Spring(0, 2 * Math.PI * 3.6, 0.38)
   private held = 0
+  /** `held` as the wave counts it: faster or slower by `waveRate`, so that a change of that never makes it leap. */
+  private waved = 0
   /** How much of the held motion (wave, idle sway) is on: eases in when held, out when let go. */
   private sway = 0
   private last: number | null = null
@@ -192,6 +194,9 @@ export class Arm3DMotion {
   wanted = false
   /** The loop its held motion comes round in, seconds; 0 for none. */
   loop = 0
+  /** How fast it waves, and how far, as shares of how it does by itself. */
+  waveRate = 1
+  waveReach = 1
 
   private readonly figure: boolean
 
@@ -345,6 +350,7 @@ export class Arm3DMotion {
     this.lowerFrom = null
     this.sway = 0
     this.held = 0
+    this.waved = 0
   }
 
   /**
@@ -399,9 +405,16 @@ export class Arm3DMotion {
     // The held motion's clock keeps running while it eases out, so letting go never snaps the arm.
     const holding = this.wanted && this.p.x > 0.9
     this.sway += ((holding ? 1 : 0) - this.sway) * Math.min(1, dt / (holding ? 0.35 : 0.12))
-    this.held = holding || this.sway > 0.01 ? this.held + dt : 0
+    const moving = holding || this.sway > 0.01
+    this.held = moving ? this.held + dt : 0
+    this.waved = moving ? this.waved + dt * (this.waveHz(this.waveRate) / this.waveHz(1)) : 0
     const speed = dt > 0 ? (this.p.x - before) / dt : 0
     this.flick.step(Math.max(-0.5, Math.min(0.5, -0.1 * speed)), dt)
+  }
+
+  /** How often it waves at `share` of its own rate (Hz), whole times round in a loop. */
+  private waveHz(share: number): number {
+    return loopRate((this.figure ? 1.6 : BUST_WAVE_HZ) * share, this.loop, 1)
   }
 
   /** The gesture exactly as drawn: no run past it, no wave. */
@@ -538,10 +551,10 @@ export class Arm3DMotion {
     // Past the gesture the forearm runs on a little; held, it waves about the elbow.
     const ramp = this.sway
     let turn = Math.max(0, this.p.x - 1) * -0.9
-    const waveAmp = this.figure ? 0.2 : BUST_WAVE
+    const waveAmp = (this.figure ? 0.2 : BUST_WAVE) * this.waveReach
     const rate = (hz: number) => loopRate(hz, this.loop, 1)
-    const waveHz = rate(this.figure ? 1.6 : BUST_WAVE_HZ)
-    if (this.wave) turn += ramp * waveAmp * Math.sin(this.held * 2 * Math.PI * waveHz)
+    const waveHz = this.waveHz(1)
+    if (this.wave) turn += ramp * waveAmp * Math.sin(this.waved * 2 * Math.PI * waveHz)
     else turn += ramp * (0.025 * Math.sin(this.held * 2 * Math.PI * rate(0.4)) + (this.figure ? 0 : HOLD_DRIFT) * Math.sin(this.held * 2 * Math.PI * rate(0.13)))
     df = spin(df, turn)
     // The picture draws a wave with the elbow at the waist, the hand by the face: small on a whole figure seen
@@ -554,7 +567,7 @@ export class Arm3DMotion {
     const e = add(s, mul(du, this.upper))
     const w = add(e, mul(df, this.foreAt(this.p.x)))
     const wristTurn = turn + this.flick.x + (this.wave
-      ? -ramp * (this.figure ? 0.12 : 0.08) * Math.sin(this.held * 2 * Math.PI * waveHz - 0.9)
+      ? -ramp * (this.figure ? 0.12 : 0.08) * this.waveReach * Math.sin(this.waved * 2 * Math.PI * waveHz - 0.9)
       : ramp * (this.figure ? 0 : HOLD_WRIST) * Math.sin(this.held * 2 * Math.PI * rate(0.21)))
     return { s, e, w, hand: hand.map((o) => add(w, spin(o, wristTurn))) }
   }

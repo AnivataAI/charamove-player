@@ -129,6 +129,8 @@ pub(crate) struct Motion {
     p: Spring,
     flick: Spring,
     held: f64,
+    /// `waved`: `held` as the wave counts it, faster or slower by `wave_rate`, so that a change of that never makes it leap.
+    waved: f64,
     sway: f64,
     pub(super) last: Option<f64>,
     direct: f64,
@@ -146,6 +148,9 @@ pub(crate) struct Motion {
     pub(crate) wanted: bool,
     /// The loop its held motion comes round in, seconds; 0 for none (`loop`).
     pub(crate) loop_seconds: f64,
+    /// How fast it waves, and how far, as shares of how it does by itself (`waveRate`, `waveReach`).
+    pub(crate) wave_rate: f64,
+    pub(crate) wave_reach: f64,
     figure: bool,
 }
 
@@ -204,6 +209,7 @@ impl Motion {
             p: Spring::new(0.0, std::f64::consts::TAU * 1.25, 0.72),
             flick: Spring::new(0.0, std::f64::consts::TAU * 3.6, 0.38),
             held: 0.0,
+            waved: 0.0,
             sway: 0.0,
             last: None,
             direct: 0.0,
@@ -216,6 +222,8 @@ impl Motion {
             walk_a: vec![0.0],
             wanted: false,
             loop_seconds: 0.0,
+            wave_rate: 1.0,
+            wave_reach: 1.0,
             figure,
         };
         // Progress runs along the way the hand travels as it is seen, not evenly in pose.
@@ -328,6 +336,7 @@ impl Motion {
         self.lower_from = None;
         self.sway = 0.0;
         self.held = 0.0;
+        self.waved = 0.0;
     }
 
     /// `lower`: let go, down along an eased curve over `LOWER_SECONDS` (less from part of the way
@@ -381,9 +390,16 @@ impl Motion {
         // The held motion's clock keeps running while it eases out.
         let holding = self.wanted && self.p.x > 0.9;
         self.sway += (if holding { 1.0 } else { 0.0 } - self.sway) * (dt / if holding { 0.35 } else { 0.12 }).min(1.0);
-        self.held = if holding || self.sway > 0.01 { self.held + dt } else { 0.0 };
+        let moving = holding || self.sway > 0.01;
+        self.held = if moving { self.held + dt } else { 0.0 };
+        self.waved = if moving { self.waved + dt * (self.wave_hz(self.wave_rate) / self.wave_hz(1.0)) } else { 0.0 };
         let speed = if dt > 0.0 { (self.p.x - before) / dt } else { 0.0 };
         self.flick.step((-0.1 * speed).clamp(-0.5, 0.5), dt);
+    }
+
+    /// `waveHz`: how often it waves at `share` of its own rate (Hz), whole times round in a loop.
+    fn wave_hz(&self, share: f64) -> f64 {
+        loop_rate(if self.figure { 1.6 } else { BUST_WAVE_HZ } * share, self.loop_seconds, 1.0)
     }
 
     /// `restPose`: the gesture exactly as drawn.
@@ -515,11 +531,11 @@ impl Motion {
         // Past the gesture the forearm runs on a little; held, it waves about the elbow.
         let ramp = self.sway;
         let mut turn = (self.p.x - 1.0).max(0.0) * -0.9;
-        let (wave_amp, wave_hz) = if self.figure { (0.2, 1.6) } else { (BUST_WAVE, BUST_WAVE_HZ) };
+        let wave_amp = if self.figure { 0.2 } else { BUST_WAVE } * self.wave_reach;
         let rate = |hz: f64| loop_rate(hz, self.loop_seconds, 1.0);
-        let wave_hz = rate(wave_hz);
+        let wave_hz = self.wave_hz(1.0);
         if self.wave {
-            turn += ramp * wave_amp * (self.held * std::f64::consts::TAU * wave_hz).sin();
+            turn += ramp * wave_amp * (self.waved * std::f64::consts::TAU * wave_hz).sin();
         } else {
             let drift = if self.figure { 0.0 } else { HOLD_DRIFT };
             turn += ramp * (0.025 * (self.held * std::f64::consts::TAU * rate(0.4)).sin() + drift * (self.held * std::f64::consts::TAU * rate(0.13)).sin());
@@ -534,7 +550,7 @@ impl Motion {
         let e = add(s, mul(du, self.upper()));
         let w = add(e, mul(df, self.fore_at(self.p.x)));
         let (wave_wrist, hold_wrist) = if self.figure { (0.12, 0.0) } else { (0.08, HOLD_WRIST) };
-        let wrist = if self.wave { -ramp * wave_wrist * (self.held * std::f64::consts::TAU * wave_hz - 0.9).sin() } else { ramp * hold_wrist * (self.held * std::f64::consts::TAU * rate(0.21)).sin() };
+        let wrist = if self.wave { -ramp * wave_wrist * self.wave_reach * (self.waved * std::f64::consts::TAU * wave_hz - 0.9).sin() } else { ramp * hold_wrist * (self.held * std::f64::consts::TAU * rate(0.21)).sin() };
         let wrist_turn = turn + self.flick.x + wrist;
         Pose { s, e, w, hand: hand.iter().map(|o| add(w, spin(*o, wrist_turn))).collect() }
     }

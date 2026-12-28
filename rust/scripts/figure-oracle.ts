@@ -142,6 +142,7 @@ for (const [name, colour] of [['skirt', [180, 40, 60]], ['seat', skin]] as const
     { name: 'irides-highlight-L', role: 'irides', side: 'L', fade: 'eyeOpen', x: 112, y: 102, w: 8, h: 8 },
     { name: 'eye-close-L', role: 'eye-close', side: 'L', fade: 'eyeClose', x: 100, y: 104, w: 40, h: 14 },
     { name: 'eyebrow-R', role: 'eyebrow', side: 'R', fade: null, x: 100, y: 86, w: 40, h: 8 },
+    { name: 'eyebrow-L', role: 'eyebrow', side: 'L', fade: null, x: 104, y: 86, w: 36, h: 8 },
   ]
   const expressions = [
     {},
@@ -150,6 +151,8 @@ for (const [name, colour] of [['skirt', [180, 40, 60]], ['seat', skin]] as const
     { eyeWide: 1, gazeX: -0.7 },
     { lidL: 0.15, lidR: 0.9, eyeSmile: 0.8, eyeScaleL: 1.2, eyeCY: 0.3, eyeCAng: -0.4 },
     { eyeDizzy: 0.25, browLift: 0.6, browTiltL: 0.3, browTiltR: -0.2, browTilt: 0.5 },
+    { browLift: -0.3, browLiftL: 0.9, browLiftR: 0.5 },
+    { browLift: 0.6, browLiftR: 0.7 },
     { eyeCry: 0.5, lidL: 0.9 },
     { silly: 0.9, maniac: 0.5, eyeWide: 0.4, eyeSmile: 0.3 },
   ]
@@ -187,9 +190,9 @@ for (const [name, colour] of [['skirt', [180, 40, 60]], ['seat', skin]] as const
   let time = 0
   for (let i = 0; i < 160; i += 1) {
     time += i % 23 === 0 ? 0.3 : 1 / 60
-    const look = { browLift: i < 40 ? 0.1 : i < 70 ? 0.7 : i < 100 ? -0.3 : 0, browTilt: i >= 120 && i < 130 ? 0.4 : 0, browTiltL: i >= 100 && i < 110 ? 0.25 : 0, browTiltR: i >= 140 ? -0.6 : 0 }
+    const look = { browLift: i < 40 ? 0.1 : i < 70 ? 0.7 : i < 100 ? -0.3 : 0, browTilt: i >= 120 && i < 130 ? 0.4 : 0, browTiltL: i >= 100 && i < 110 ? 0.25 : 0, browTiltR: i >= 140 ? -0.6 : 0, browLiftL: i >= 110 && i < 116 ? 0.3 : 0, browLiftR: i >= 60 && i < 70 ? 0.5 : i >= 134 && i < 140 ? -0.35 : 0 }
     const target = browOverHair(look)
-    brows.push([time, look.browLift, look.browTilt, look.browTiltL, look.browTiltR, target, shown.call(eased, target, time)])
+    brows.push([time, look.browLift, look.browTilt, look.browTiltL, look.browTiltR, target, shown.call(eased, target, time), look.browLiftL, look.browLiftR])
   }
   out.browOverHair = brows
 }

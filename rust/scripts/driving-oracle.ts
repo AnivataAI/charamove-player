@@ -54,7 +54,7 @@ const SCRIPT: Array<[number, Step]> = [
   [7.0, { pointer: [-0.9, 0.9, true] }],
   [7.5, { pointer: [0.2, 0.1, false] }],
   [8.0, { set: { torsoTurn: 0.7, bodyLean: 0.9, headPitch: -0.95, headYaw: 1.7, armY: 0.8, armPos: -0.9, armRaiseL: 0.9 } }],
-  [9.0, { set: { eyeWide: 1, lipCurve: 0.6, lovestruck: 0.5 } }],
+  [9.0, { set: { eyeWide: 1, lipCurve: 0.6, lovestruck: 0.5, browLiftL: 0.7, browLiftR: -1.4, handWaveRateL: 2, handWaveReachR: 0.4 } }],
   [9.4, { set: { idleSway: false, autoBlink: false, lovestruck: 0, eyeWide: 0 } }],
   [9.45, { blinkNow: true }],
   [9.7, { set: { headYaw: -0.3, gazeX: -0.9 } }],

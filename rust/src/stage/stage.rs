@@ -815,6 +815,7 @@ impl Stage {
             self.figure.own_opacities(own_face.as_deref(), &covering, &mut shown);
             let asked = self.gestures.follow(d, &self.modelled.gestures());
             self.modelled.request(&asked);
+            self.modelled.wave_at([(d[Key::handWaveRateL], d[Key::handWaveReachL]), (d[Key::handWaveRateR], d[Key::handWaveReachR])]);
             // (Her modelled arm first: a gesture arm comes up in the frame that is gone.)
             self.modelled.make_way(self.gestures.calls());
             self.modelled.apply_opacity(t, frame.loop_seconds, &mut shown);
@@ -1107,7 +1108,8 @@ const BROW_OVER_HAIR_OUT: f64 = 0.7;
 
 /// How much of her brows shows through her front hair as `d` moves them (`browOverHair`).
 pub(crate) fn brow_over_hair(d: &Driver) -> f64 {
-    let each = [(d[Key::brow] as f32).abs(), (d[Key::browAngL] as f32 + d[Key::browAngSym] as f32).abs(), (d[Key::browAngR] as f32 - d[Key::browAngSym] as f32).abs()];
+    let [left, right] = crate::driver::brow_lifts(d);
+    let each = [(left as f32).abs(), (right as f32).abs(), (d[Key::browAngL] as f32 + d[Key::browAngSym] as f32).abs(), (d[Key::browAngR] as f32 - d[Key::browAngSym] as f32).abs()];
     // `Math.max`: any NaN makes it NaN, and NaN is not past the start.
     let moved = if each.iter().any(|v| v.is_nan()) { f64::NAN } else { each.iter().fold(0f32, |m, v| m.max(*v)) as f64 };
     if moved.is_nan() || moved <= BROW_OVER_HAIR_FROM {

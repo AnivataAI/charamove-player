@@ -59,6 +59,13 @@ test('a pose written as version 1 reads as the same pose written now', () => {
   assert.equal(poseToJSON(poseFromJSON(poseToJSON(pose))), poseToJSON(pose))
 })
 
+test('a pose written before the waves and each brow had numbers of their own reads with those at rest', () => {
+  const pose = poseOf(0.7)
+  const written = JSON.parse(poseToJSON(pose)) as { driver: Record<string, unknown> }
+  for (const field of ['handWaveRateL', 'handWaveRateR', 'handWaveReachL', 'handWaveReachR', 'browLiftL', 'browLiftR']) assert.ok(delete written.driver[field] && !(field in written.driver))
+  assert.deepEqual(poseFromJSON(JSON.stringify(written)).driver, pose.driver)
+})
+
 test('a pose of a version this player does not read is refused by its version', () => {
   const text = poseToJSON(poseOf(0.7))
   for (const version of [0, 3, '2', null]) {

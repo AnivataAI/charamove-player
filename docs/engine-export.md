@@ -98,19 +98,19 @@ it; a host may remove both.
   `DRIVER_LIMITS` and `IDENTITY_DRIVER` in `src/motion/driver.ts`; `src/motion/driverManifest.test.ts`
   fails when they differ, and `DRIVER_MANIFEST_UPDATE=1 pnpm test` rewrites it). The Rust and Swift players' tests
   check their key tables against it both ways: every key's rest and range is the file's, and every number in the file
-  is one of their keys, the eight `hand…` numbers of the gesture arms included. The export crate copies it in at build
+  is one of their keys, the twelve `hand…` numbers of the gesture arms included. The export crate copies it in at build
   time.
 - `version` is the list's own version: raised when a field is renamed or removed or a rest or range changes meaning.
   Adding a field keeps it.
 - `engineCore` is what the native core an engine plugin draws with (§8) does not carry yet, each part with the
-  numbers and switches that only it reads (setting them moves nothing in a plugin; today there are none) and what a
+  numbers and switches that only it reads (setting them moves nothing in a plugin; today the four `handWaveRate…` and `handWaveReach…`) and what a
   plugin shows in its place, if anything, in its `about`:
 
   ```json
   {
     "version": 1,
     "core": "myriad-figure-player (rust/), FigureCore",
-    "unsupported": [{ "name": "gesture-arms", "about": "…", "numbers": [], "switches": [] }]
+    "unsupported": [{ "name": "gesture-arms", "about": "…", "numbers": ["handWaveRateL", "…"], "switches": [] }]
   }
   ```
 

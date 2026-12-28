@@ -136,7 +136,17 @@ fn a_pose_of_version_1_reads_as_it_is_now() {
     assert_eq!(pose.switch("torsoBreath"), was["driver"]["idle"].as_bool());
     assert_eq!((pose.switch("hairWind"), pose.switch("breathing")), (was["driver"]["idle"].as_bool(), Some(true)));
     assert_eq!((pose.driver("angleX"), pose.switch("idle")), (None, None));
+    assert_eq!((pose.driver("handWaveRateL"), pose.driver("browLiftR")), (Some(1.0), Some(0.0)));
     assert_eq!(read(&pose.to_json()), pose);
+}
+
+#[test]
+fn a_pose_written_before_the_waves_and_each_brow_had_numbers_reads_with_those_at_rest() {
+    const NEWER: [(&str, f64); 6] = [("handWaveRateL", 1.0), ("handWaveRateR", 1.0), ("handWaveReachL", 1.0), ("handWaveReachR", 1.0), ("browLiftL", 0.0), ("browLiftR", 0.0)];
+    let pose = read(r#"{"version":2,"driver":{"headYaw":0.5}}"#);
+    assert_eq!(NEWER.map(|(name, _)| pose.driver(name)), NEWER.map(|(_, rest)| Some(rest)));
+    let kept = read(r#"{"version":2,"driver":{"handWaveRateL":2,"browLiftR":-0.5}}"#);
+    assert_eq!((kept.driver("handWaveRateL"), kept.driver("browLiftR"), kept.driver("headYaw")), (Some(2.0), Some(-0.5), None));
 }
 
 /// A text's length in UTF-16 and its FNV-1a over code points, as the oracle tells one too long to keep.

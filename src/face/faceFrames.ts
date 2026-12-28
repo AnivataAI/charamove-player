@@ -20,6 +20,7 @@ import {
   createAnime25DDeformationChangeState,
 } from '../stage/deformationDependencies'
 import { resolveAnime25DFaceFrame } from './faceFrame'
+import { browLiftOf } from './layerDeformation'
 import {
   applyMouthTransitionBridge,
   compileAnime25DMouthMorphSources,
@@ -234,10 +235,11 @@ const BROW_OVER_HAIR_BY = 0.5
  * through the bangs, the way drawn faces let a brow read through hair.
  */
 export function browOverHair(
-  driver: Readonly<Pick<Anime25DDriver, 'browLift' | 'browTilt' | 'browTiltL' | 'browTiltR'>>,
+  driver: Readonly<Pick<Anime25DDriver, 'browLift' | 'browLiftL' | 'browLiftR' | 'browTilt' | 'browTiltL' | 'browTiltR'>>,
 ): number {
   const moved = Math.max(
-    Math.abs(driver.browLift),
+    Math.abs(browLiftOf(driver, 'L')),
+    Math.abs(browLiftOf(driver, 'R')),
     Math.abs(driver.browTiltL + driver.browTilt),
     Math.abs(driver.browTiltR - driver.browTilt),
   )

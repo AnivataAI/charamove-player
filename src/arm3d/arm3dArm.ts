@@ -998,6 +998,14 @@ export class Arm3DSide {
     this.turned = true
   }
 
+  /** How fast and how far it waves, as shares of how it does by itself (what is no number: as it does). */
+  waveAt(rate: number, reach: number): void {
+    for (const { motion } of this.gestures) {
+      motion.waveRate = Number.isFinite(rate) ? rate : 1
+      motion.waveReach = Number.isFinite(reach) ? reach : 1
+    }
+  }
+
   /**
    * Steps the arm to `time`. Hanging, it is raised to the gesture wanted along that gesture's own way; already
    * up (or aimed), it goes straight on to the next thing wanted. Writes the layers' opacity. `loop`: the seconds

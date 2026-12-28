@@ -107,6 +107,8 @@ extension Arm3D {
         private(set) var p = Spring(0, omega: tau * 1.25, zeta: 0.72)
         private(set) var flick = Spring(0, omega: tau * 3.6, zeta: 0.38)
         private(set) var held = 0.0, sway = 0.0
+        /// `held` as the wave counts it: faster or slower by `waveRate`, so that a change of that never makes it leap.
+        private(set) var waved = 0.0
         private(set) var last: Double?
         private(set) var direct = 0.0, fall = 0.0
         /// `lowerFrom`, `lowerV`, `lowerT`: where the progress was let go from (none while wanted), how fast it was
@@ -119,6 +121,8 @@ extension Arm3D {
         var wanted = false
         /// The loop its held motion comes round in, seconds; 0 for none.
         var loop = 0.0
+        /// How fast it waves, and how far, as shares of how it does by itself.
+        var waveRate = 1.0, waveReach = 1.0
         let figure: Bool
 
         /// `out`: which way is away from her body for a standing figure's arm (1 the picture's right, −1 its left),
@@ -232,7 +236,7 @@ extension Arm3D {
             direct = raised ? 0 : 1
             fall = 0
             lowerFrom = nil
-            sway = 0; held = 0
+            sway = 0; held = 0; waved = 0
         }
 
         /// `lower`: let go, down along an eased curve over `LOWER_SECONDS` (less from part of the way up), setting out
@@ -280,7 +284,10 @@ extension Arm3D {
             // The held motion's clock keeps running while it eases out.
             let holding = wanted && p.x > 0.9
             sway += ((holding ? 1 : 0) - sway) * Swift.min(dt / (holding ? 0.35 : 0.12), 1)
-            held = holding || sway > 0.01 ? held + dt : 0
+            let moving = holding || sway > 0.01
+            held = moving ? held + dt : 0
+            let faster: Double = waveHz(waveRate) / waveHz(1)
+            waved = moving ? waved + dt * faster : 0
             let speed = dt > 0 ? (p.x - before) / dt : 0
             flick.step(clamp(-0.1 * speed, -0.5, 0.5), dt)
         }
@@ -394,6 +401,9 @@ extension Arm3D {
         /// How often a second what it does held at `hz` comes round, in its loop.
         private func rate(_ hz: Double) -> Double { RigLoopRate.rate(hz, loop: loop, turn: 1) }
 
+        /// How often it waves at `share` of its own rate (Hz), whole times round in a loop.
+        private func waveHz(_ share: Double) -> Double { rate((figure ? 1.6 : bustWaveHz) * share) }
+
         /// `pose`: the arm now, from its shoulder at `anchor`.
         func pose(_ anchor: V3) -> Pose {
             let shaped = shape(keyAt(p.x))
@@ -408,9 +418,9 @@ extension Arm3D {
             // Past the gesture the forearm runs on a little; held, it waves about the elbow.
             let ramp = sway
             var turn = Swift.max(p.x - 1, 0) * -0.9
-            let waveAmp = figure ? 0.2 : bustWave, waveHz = rate(figure ? 1.6 : bustWaveHz)
+            let waveAmp: Double = (figure ? 0.2 : bustWave) * waveReach, hz = waveHz(1)
             if wave {
-                turn += ramp * waveAmp * sin(held * tau * waveHz)
+                turn += ramp * waveAmp * sin(waved * tau * hz)
             } else {
                 let drift = figure ? 0 : holdDrift
                 let slow = 0.025 * sin(held * tau * rate(0.4)), drifted = drift * sin(held * tau * rate(0.13))
@@ -426,7 +436,7 @@ extension Arm3D {
             let e = add(s, mul(du, upper))
             let w = add(e, mul(df, foreAt(p.x)))
             let waveWrist = figure ? 0.12 : 0.08, holdWristNow = figure ? 0 : holdWrist
-            let wrist = wave ? -ramp * waveWrist * sin(held * tau * waveHz - 0.9) : ramp * holdWristNow * sin(held * tau * rate(0.21))
+            let wrist = wave ? -ramp * waveWrist * waveReach * sin(waved * tau * hz - 0.9) : ramp * holdWristNow * sin(held * tau * rate(0.21))
             let wristTurn = turn + flick.x + wrist
             return Pose(s: s, e: e, w: w, hand: hand.map { add(w, spin($0, wristTurn)) })
         }

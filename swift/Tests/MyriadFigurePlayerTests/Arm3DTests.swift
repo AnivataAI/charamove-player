@@ -49,6 +49,7 @@ private func drawnHand(_ shape: Arm3D.Shape) -> [V3] {
         ("bustHeld", "bust", false, 0, false, false, 1), ("bustWaveAway", "bust", true, 0, false, true, -1),
         ("bustCaught", "bust", false, 0, false, false, -1), ("bustHeldLoop", "bust", false, 0, false, false, 1),
         ("bustWaveLoop", "bust", true, 0, false, false, 0), ("figureWaveLoop", "figure", true, 1, true, false, 1),
+        ("bustWaveAsked", "bust", true, 0, false, false, 0), ("figureWaveAskedLoop", "figure", true, 1, true, false, 1),
     ]
     for (name, modelName, wave, side, keep, hang, away) in cases {
         let shape = Arm3D.Shape.of(try model(modelName), x: 100, y: 50)
@@ -66,6 +67,7 @@ private func drawnHand(_ shape: Arm3D.Shape) -> [V3] {
         for i in 0..<150 {
             // (Caught: let go early on its way up, raised again on its way down, let go again from near the top.)
             motion.wanted = name == "bustCaught" ? i < 4 || (20..<50).contains(i) : i < 90
+            if name.contains("Asked") { (motion.waveRate, motion.waveReach) = i < 60 ? (2.2, 1.8) : (0.6, 0.5) }
             t += 1.0 / 60
             motion.step(t, before: motion.last)
             if i % 5 != 4 { continue }

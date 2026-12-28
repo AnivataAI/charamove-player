@@ -122,12 +122,13 @@ const CASES: Case[] = [
     every: 97,
   },
   {
-    // Waving and held up to come round whole in 3.4 s, on through another package, then each at its own rate again.
+    // Waving and held up to come round whole in 3.4 s, one hand then faster and farther and the other less, on through another package, then each at its own rate again.
     name: 'arms held up in a loop',
     figure: BAKE,
     changes: [],
     stretches: [
       { driver: { handWaveL: 1, handWaveR: 1, hairWind: true }, loop: 3.4, frames: 100 },
+      { driver: { handWaveRateL: 0.5, handWaveReachL: 0.4, handWaveRateR: 2, handWaveReachR: 1.6 }, frames: 100 },
       { driver: { handWaveL: 0, handChestL: 1 }, frames: 110 },
       { driver: {}, swap: true, frames: 90 },
       { driver: {}, loop: null, frames: 1 },

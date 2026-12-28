@@ -46,8 +46,9 @@ pub const UNSUPPORTED: [&str; 7] = [
 /// The driver switches a frame here does not read (`UNSUPPORTED`): none.
 pub const UNSUPPORTED_SWITCHES: [&str; 0] = [];
 
-/// The driver numbers whose part a frame here does not carry (`UNSUPPORTED`): none.
-pub const UNSUPPORTED_NUMBERS: [&str; 0] = [];
+/// The driver numbers whose part a frame here does not carry (`UNSUPPORTED`): how fast and how far a gesture arm's model
+/// waves.
+pub const UNSUPPORTED_NUMBERS: [&str; 4] = ["handWaveRateL", "handWaveRateR", "handWaveReachL", "handWaveReachR"];
 
 /// What does not change while the package is the same: the atlas, every vertex's place in it, the triangles, and
 /// what a renderer needs to know of the layers.
