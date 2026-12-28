@@ -292,7 +292,24 @@ export async function ornaments(figure: VnextFigure, hand: VnextHand, plainHead:
     const [first, last] = [Math.min(...seen), Math.max(...seen)]
     return [last - first + 1, last - first + 1 - seen.size] as const
   }
-  for (const yaw of [0, -20]) {
+  // Straight on no more of it is out than its front, and from there on it comes out little by little as the head turns to show it.
+  const told = { by, over: [LOCK], armsUnder: [null, []] as [null, string[]] }
+  for (const front of [undefined, [0, 0.3]] as const) {
+    const its = front && [...front] as [number, number]
+    const [asDrawn, straight, away] = [await striped(0, { by, over: [LOCK] }, its), await striped(0, told, its), [await striped(20, { by, over: [LOCK] }, its), await striped(20, told, its)] as const]
+    const name = `an arm told what it goes under, its front ${front?.[1] ?? 0}`
+    tell(`${name}, straight on`, straight, straight === asDrawn)
+    tell(`${name}, turned away`, away[1], away[1] === away[0])
+    const barely = await striped(-0.1, told, its)
+    tell(`${name}, hardly turned to, against straight on`, barely - straight, Math.abs(barely - straight) < 60)
+    const turned = [straight]
+    for (let yaw = -1; yaw >= -11; yaw--) turned.push(await striped(yaw, told, its))
+    const most = turned.at(-1)!
+    const steps = turned.slice(1).map((v, i) => v - turned[i]!)
+    tell(`${name}, turned to, all of it out`, most, most > straight * 1.3 && most === await striped(-11, told, [0, 1]))
+    tell(`${name}, most more of it at a degree`, Math.max(...steps), Math.max(...steps) < (most - straight) * 0.3 && Math.min(...steps) > (straight - most) * 0.05)
+  }
+  for (const yaw of [-11, -20]) {
     const passing = (over: string[], armsUnder: [null, string[]], hidden: string[]) => stripes(yaw, { by, over, armsUnder }, undefined, undefined, hidden)
     const [free, passed, overLock] = [columns(await passing([STRAND], [null, []], [LOCK])), columns(await passing([STRAND], [null, [STRAND]], [LOCK])), columns(await passing([LOCK, STRAND], [null, [STRAND]], []))]
     tell(`an arm of glasses over all of the hair, turned ${yaw}°, across`, free[0], free[0] > 40 && free[1] === 0)

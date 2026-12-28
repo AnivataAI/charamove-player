@@ -2,6 +2,7 @@
 // is there and how near; then the lines where one thing stands in front of another are found from the tags, and all of
 // it is brought down to the canvas.
 
+import { COMING } from './glasses'
 import { LIGHT } from './mesh'
 import { TABLE_FROM, TABLE_STEP } from './trunk'
 
@@ -405,6 +406,7 @@ uniform vec2 u_fronts;       // and up to where those come before all of the hai
 uniform sampler2D u_leftUnder;   // from there on, the hair the left one goes under, and the right one
 uniform sampler2D u_rightUnder;
 uniform bvec2 u_under;       // whether there is any for either
+uniform vec2 u_ends;         // where on them those are gone into the rest of the hair as well, 0 for nowhere
 uniform vec4 u_headPlace;    // where the two are as the viewer sees them
 uniform Picture u_window;    // where the hair leaves it to be seen, a place on the head
 uniform bool u_windowed;     // whether it has such a window
@@ -459,6 +461,8 @@ void main() {
     // Its bend goes down behind the ear, under whatever hair is there.
     float over = u_covered.x ? textureLod(u_over, at, 0.0).a * clamp(abs(v_along) - 1.0, 0.0, 1.0) : 0.0;
     if (isLeft ? u_under.x : u_under.y) over = max(over, isLeft ? textureLod(u_leftUnder, at, 0.0).a : textureLod(u_rightUnder, at, 0.0).a);
+    float end = isLeft ? u_ends.x : u_ends.y;
+    if (u_covered.x && end > 0.0) over = max(over, textureLod(u_over, at, 0.0).a * smoothstep(end - ${COMING}, end, abs(v_way)));
     color *= 1.0 - over;
     if (color.a < 8.0 / 255.0) discard;
   }

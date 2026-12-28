@@ -187,7 +187,7 @@ space as it was drawn. It is taken along by the head as one stiff piece, by wher
 | `fine` | texels of its picture to a drawing pixel. The picture's `x` and `y` are drawing pixels all the same, its `w` and `h` texels |
 | `ownPicture` | optional, `true` for one whose picture is not cut from the drawing but made for its surface: `drawn` and `sides` tell places in the picture then, and only `box` tells where it is in the drawing |
 | `armFronts` | optional, of glasses: two numbers from 0 to 1, for the arm on the picture's left and the one on its right. So much of the arm, from its hinge on and by how far back it goes, lies before the hair on a painted head. 0 for none; without the field it is none of either |
-| `armsUnder` | optional, of glasses: two, for the arm on the picture's left and the one on its right, each the names of those layers of a painted head's hair that this arm goes under, before all the rest of it; an empty list for one before all of the hair, `null` for one that goes as without the field. `vnext-pack head` takes it into the head's package (§6); the player reads it there alone |
+| `armsUnder` | optional, of glasses: two, for the arm on the picture's left and the one on its right, each the names of those layers of a painted head's hair that this arm goes under, before all the rest of it, once the head is turned to show it; an empty list for one before all of the hair, `null` for one that goes as without the field. `vnext-pack head` takes it into the head's package (§6); the player reads it there alone |
 | `window` | optional, a picture cut from the drawing, as fine as `picture` or with `windowFine` texels to a drawing pixel: opaque where hair leaves it to be seen, for one half hidden in hair that is in no layer of its own. It stays on the head while the ornament swings |
 | `swing` | for one that hangs, below |
 | `sides` | with `swing`, accessor, 2 to a vertex: the drawing x its colour is taken from once it is turned, further in than the edge it was drawn with, and how far it goes over to that, 0 to 1 |
@@ -331,8 +331,11 @@ drawn as ever, and a page that does not import `src/vnext/head.ts` does not carr
   ears and the bare face are each drawn once more in every frame for that. `arms`, optional with `by`, is two booleans, for
   the arm on the picture's left and the one on its right: true for one that comes before the hair as the head turns to show it.
   `vnext-pack head` says so of an arm to an ear that at least half of can be seen past the hair, which is tucked behind it then.
-  `armsUnder`, optional with `by`, is two again, each `null` or a list of layers of hair: that arm goes under those and before all
-  the other hair, turned or not, whatever `over` and `arms` say. So it may go under one lock and come out again beyond it.
+  `armsUnder`, optional with `by`, is two again, each `null` or a list of layers of hair: with the head turned
+  to show it, that arm goes under those and before all the other hair, whatever `over` and `arms` say. So it may go under one lock
+  and come out again beyond it. Straight on, and turned the other way, no more of it comes before the hair than its front that
+  `armFronts` tells of: the drawing has it so. From there on back it comes out ever further the more the head is turned, all of it by 10.3°,
+  and where it ends till then it goes over into the hair.
   Its list counts toward the four, and its bent end still goes under all that `over` names.
   The front of an arm that `armFronts` tells of (§3.4) comes before the hair always, that in `armsUnder` too, with the hinge
   where that is of one piece with the arm, and what is behind that goes by all of this. A `window` leaves of it what it leaves of the rest.

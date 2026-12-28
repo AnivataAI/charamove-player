@@ -13,6 +13,10 @@ const BENT = 0.012
 const FADES = 0.2
 /** From a turn of the head this far to this far, in radians, the arm of glasses there comes before the hair, if it is to. */
 const ARM_SHOWS = [0.05, 0.25] as const
+/** One told what hair it goes under comes out from its front on back, all of it by the second of these: less than a head without keys for its turn turns. */
+const ARM_COMES_OUT = [0, 0.18] as const
+/** So much of it, up to where it is out, goes over into the hair. */
+export const COMING = 0.12
 /** And how far to have the front of an arm on the side turned away gone, and what is behind that: it would only show through the lens. */
 const FRONT_GOES = [0, 0.12] as const
 const ARM_GOES = [0, 0.05] as const
@@ -77,6 +81,15 @@ export function alongHead(positions: Float32Array, ornament: VnextOrnament): Flo
 export function armsShown(arms: readonly boolean[], { yaw, nod }: { yaw: number, nod: number }): [number, number, number] {
   const [left, right] = [1, -1].map((side, i) => arms[i] ? smoothstep(...ARM_SHOWS, yaw * side) : 0) as [number, number]
   return [left, right, smoothstep(...ENDS_GO, -nod)]
+}
+
+/**
+ * How much of the arms on the picture's left and right, from their fronts on, goes by the hair they are told to go under
+ * with the head turned so. Straight on that is no more than what comes before the hair anyway, as drawn; toward the
+ * side an arm is seen on it is ever more, until the stretch of COMING that goes over into the hair is past its tip.
+ */
+export function armsOut(fronts: readonly number[], told: readonly boolean[], yaw: number): [number, number] {
+  return [1, -1].map((side, i) => told[i] ? fronts[i]! + (1 + COMING - fronts[i]!) * smoothstep(...ARM_COMES_OUT, yaw * side) : fronts[i]!) as [number, number]
 }
 
 /** The most of `values` at these places; with a `sign` of −1 the least of them, less than none. */

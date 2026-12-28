@@ -8,7 +8,7 @@ import type { FigureMotion, PosedSurface } from './motion'
 import { FigureError } from '../package/errors'
 import { bindPicture, makeProgram, sampling } from './card'
 import { isLow, isOfHead, isOnArm } from './format'
-import { alongHead, armsAway, armsOf, armsShown, beforeHead, frontsOf, upTo, wayBack } from './glasses'
+import { alongHead, armsAway, armsOf, armsOut, armsShown, beforeHead, frontsOf, upTo, wayBack } from './glasses'
 import { HeadCard } from './headcard'
 import { Lens } from './lens'
 import { clamp, onLine, smoothstep } from './math'
@@ -370,7 +370,10 @@ export class VnextRenderer {
       this.bind(2, face ?? (ears && this.sheet?.picture('face')) ?? this.atlas, at.u_face!)
       this.bind(EARS_UNIT, ears ?? this.atlas, at.u_ears!)
       gl.uniform3i(at.u_covered!, Number(!!over), Number(!!face), Number(!!ears))
-      const [left, right, ends] = held ? armsShown(held.arms, head!.painter.holding().turn) : [0, 0, 0]
+      // An arm told what hair it goes under comes out by that alone.
+      const under = held && !behind ? held.under : [false, false] as const
+      const told = under.map(which => which !== false)
+      const [left, right, ends] = held ? armsShown(held.arms.map((shown, i) => shown && !told[i]), head!.painter.holding().turn) : [0, 0, 0]
       gl.uniform3f(at.u_arms!, left, right, ends)
       const away = armsAway(held?.glasses ? head!.painter.holding().turn.yaw : 0)
       gl.uniform4f(at.u_away!, ...away)
@@ -400,18 +403,20 @@ export class VnextRenderer {
       gl.bindVertexArray(drawn.vao)
       this.fill(drawn, behind ? head!.relief.flat(head!.place, posed.points) : posed.points)
       const { armFronts = [0, 0] } = ornament
-      const under = held && !behind ? held.under : [false, false] as const
-      const shares = armFronts.map((share, i) => under[i] === false ? share : 1) as [number, number]
+      const shares = armsOut(armFronts, told, held && !behind ? head!.painter.holding().turn.yaw : 0)
       const { way } = drawn
       const apart = !!way && !!held && !behind && shares.some(share => share > 0)
       gl.uniform2f(at.u_fronts!, upTo(armFronts[0]!), upTo(armFronts[1]!))
       gl.uniform3f(at.u_apart!, apart ? upTo(shares[0]) : 0, apart ? upTo(shares[1]) : 0, 0)
+      gl.uniform2f(at.u_ends!, ...shares.map((share, i) => told[i] ? 1 + share : 0) as [number, number])
       gl.uniform2f(at.u_frontBias!, 0, 0)
       under.forEach((which, i) => this.bind(UNDER_UNIT + i, (which && this.sheet?.picture(which)) || this.atlas, at[i === 0 ? 'u_leftUnder' : 'u_rightUnder']!))
       gl.drawElements(gl.TRIANGLES, posed.triangles.length, gl.UNSIGNED_SHORT, 0)
       if (!apart) continue
       // So much of its arms as comes before some of the hair once more by itself, as near as that is to be.
-      if (way.shares !== shares.join()) Object.assign(way, { shares: shares.join(), apart: frontsOf(way.of, posed.triangles, shares) })
+      // One that comes out as the head turns is brought near for all of itself from the start, or its front would come nearer at once.
+      const lifted = shares.map((share, i) => told[i] ? 1 : share) as [number, number]
+      if (way.shares !== lifted.join()) Object.assign(way, { shares: lifted.join(), apart: frontsOf(way.of, posed.triangles, lifted) })
       gl.uniform3f(at.u_apart!, upTo(shares[0]), upTo(shares[1]), 1)
       gl.uniform2i(at.u_under!, Number(!!under[0]), Number(!!under[1]))
       gl.uniform2f(at.u_armBias!, 0, 0)

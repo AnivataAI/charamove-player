@@ -58,7 +58,7 @@ export interface VnextHeadOrnament {
   by?: string[]
   /** With `by`: whether the left arm in the picture, and the right, comes before the hair as the head turns to show it. */
   arms?: [boolean, boolean]
-  /** With `by`: for the left arm in the picture, and the right, the layers of hair it goes under, before all others, in place of `over` and `arms`; null for one that goes by those. */
+  /** With `by`: for the left arm in the picture, and the right, the layers of hair it goes under, before all others, the more of it the more the head is turned to show it, in place of `over` and `arms`; null for one that goes by those. */
   armsUnder?: [string[] | null, string[] | null]
 }
 

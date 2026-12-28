@@ -128,7 +128,7 @@ export interface VnextOrnament {
   ownPicture?: boolean
   /** Of glasses: how much of the arm on the picture's left, and of the right one, from its hinge on, comes before the hair. */
   armFronts?: [number, number]
-  /** Of glasses: the layers of a painted head's hair that the left arm goes under, and the right one, before the rest of it; null for one not told of. A head is packed with them (head.ts). */
+  /** Of glasses: the layers of a painted head's hair that the left arm goes under, and the right one, before the rest of it, once the head is turned to show it; null for one not told of. A head is packed with them (head.ts). */
   armsUnder?: [string[] | null, string[] | null]
   /** For one half hidden in the hair, as fine as its picture unless `windowFine` says otherwise: opaque where the hair leaves it to be seen. It stays on the head while the ornament swings. */
   window?: VnextPicture

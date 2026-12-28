@@ -1,7 +1,7 @@
 import type { VnextOrnament } from './format'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { alongHead, armsAway, armsOf, armsShown, beforeHead, frontsOf, upTo, wayBack } from './glasses'
+import { alongHead, armsAway, armsOf, armsOut, armsShown, beforeHead, COMING, frontsOf, upTo, wayBack } from './glasses'
 
 const DEG = Math.PI / 180
 
@@ -75,6 +75,26 @@ test('how far back a vertex of an arm lies is told from its hinge on, whether th
   assert.deepEqual(fronts(0, 1), [0, its.length], 'to its very end')
   assert.deepEqual([0, 0.25, 1].map(upTo), [0, 1.25, 3])
   assert.deepEqual(fronts(0, 0.5), [0, its.filter(v => v < 1.5).length + 2], 'with the first behind it, which its end is drawn to')
+})
+
+test('an arm told what hair it goes under comes out on from its front as the head turns to show it, and not before', () => {
+  for (const fronts of [[0, 0], [0.04, 0.4], [1, 0.16]]) {
+    const at = (yaw: number, told = [true, true]) => armsOut(fronts, told, yaw * DEG)
+    assert.deepEqual(at(0), fronts)
+    for (const [i, side] of [[0, 1], [1, -1]] as const) {
+      const turned = Array.from({ length: 121 }, (_, k) => at(side * k / 4))
+      // Ever more of it, by little at a time; the other stays as it was.
+      turned.slice(1).forEach((out, k) => {
+        const more = out[i] - turned[k]![i]
+        assert.ok(more >= 0 && more < 0.05, `${more} at ${(k + 1) / 4}°`)
+        assert.equal(out[1 - i], fronts[1 - i])
+      })
+      // All of it, and what goes over into the hair past its tip, on a head too that has no keys for its turn and turns no further than this.
+      assert.ok(Math.abs(at(side * 11)[i] - COMING - 1) < 1e-9)
+    }
+    // One that is told nothing is its front alone, however the head is turned.
+    assert.deepEqual([at(-20, [false, false]), at(20, [false, false])], [fronts, fronts])
+  }
 })
 
 test('an arm goes behind the face on the side turned away', () => {
