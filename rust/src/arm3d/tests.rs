@@ -1075,12 +1075,14 @@ fn the_pictures_the_arm_wears_are_worked_as_on_the_web() {
             let (x, y) = (i % 200, i / 200);
             let t = (345.0 - y as f64) / 135.0 + (x as f64 - 100.0) * 0.0005;
             let off = (x * 7 + y * 13) % 11;
+            let drawn = !(look == "cut" && t < 0.12) && !(look == "gap" && t > -0.04 && t < 0.36);
+            let shade = if look == "shaded" && t < 0.31 { 40 } else { 0 };
             let lined = look == "lined" && t > band + 0.08 && t < band + 0.11;
             let cuff = (t > band && !lined) || (look == "striped" && x % 8 < 3) || (look == "folded" && x > 103 && x < 108);
             for c in 0..3 {
-                px[c] = off as u8 + if cuff { want["tone"][c].as_u64().unwrap() as u8 } else if off == 0 { [150, 170, 230][c] } else { [90, 100, 170][c] };
+                px[c] = off as u8 + if cuff { want["tone"][c].as_u64().unwrap() as u8 } else if off == 0 { [150, 170, 230][c] } else { [90, 100, 170][c] } - shade;
             }
-            px[3] = if x.abs_diff(100) < 32 && y > 20 { 255 } else { 0 };
+            px[3] = if x.abs_diff(100) < 32 && y > 20 && drawn { 255 } else { 0 };
         }
         let plain = plain_sleeve(&arm, 200, 400, &shape, &pose, &|x, y| [(x - 100.0) / 2.0, (y - 50.0) / 2.0]);
         assert_eq!(plain.is_finite(), want["plain"].is_number(), "{kind} {k}: {plain}");
