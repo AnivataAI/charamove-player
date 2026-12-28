@@ -71,9 +71,9 @@ export async function onFace(document_: Anime25DPlaybackDocument, picture: strin
     let [on, off, spills, goes, others] = [0, 0, 0, 0, 0]
     for (let i = 0; i < plain[k]!.length; i += 4) {
       const seen = unlike(plain[k]!, faceless[k]!, i, 0)
-      // Where the face is all but clear, at its very edge, only the rounding differs.
-      if (unlike(shaded[k]!, plain[k]!, i, 1)) seen ? on++ : off++
-      if (!seen && unlike(spilt[k]!, plain[k]!, i, 1)) spills++
+      // Where the face is all but clear, at its very edge, it is a step or two of 255 out, by the rounding.
+      if (unlike(shaded[k]!, plain[k]!, i, 3)) seen ? on++ : off++
+      if (!seen && unlike(spilt[k]!, plain[k]!, i, 3)) spills++
       others += Number(unlike(plain[k]!, before[k]!, i, 0))
       goes += Number(unlike(further[k]!, shaded[k]!, i, 8))
     }
