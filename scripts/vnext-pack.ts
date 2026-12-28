@@ -14,6 +14,7 @@ import type { Anime25DPlaybackDocument } from '../src/package/types'
 import type { VnextArm, VnextHandManifest, VnextLeg, VnextManifest, VnextMaterial, VnextPart, VnextPicture, VnextRole, VnextSide } from '../src/vnext/format'
 import type { VnextHeadManifest } from '../src/vnext/head'
 import type { Pixels } from './vnext-align'
+import type { SceneOrnament } from './vnext-ornaments'
 import { Buffer } from 'node:buffer'
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -27,13 +28,13 @@ import { GeometryWriter } from '../src/vnext/geometry'
 import { layersBehind, readVnextHeadManifest, VNEXT_HEAD_FORMAT, VNEXT_HEAD_VERSION } from '../src/vnext/head'
 import { Lens } from '../src/vnext/lens'
 import { align, painted, paintedHead } from './vnext-align'
+import { ornamentOf, ornamentPictures, takeOff } from './vnext-ornaments'
 
 const USAGE = 'usage: vnext-pack figure|hand <in dir> <out dir> [--webp QUALITY]\n       vnext-pack head <rig dir> <figure package> <out dir>'
 
 /** The pipeline's scene.json, as far as it is read here. Offsets are bytes into scene.bin. */
 interface SceneImage { x: number, y: number, w: number, h: number, a: number, b: number }
-interface ScenePart {
-  key: string
+interface ScenePart extends Omit<SceneOrnament, 'tex'> {
   nv: number
   nt: number
   v: number
@@ -97,6 +98,7 @@ interface Scene {
   arm: Record<'0' | '1', SceneArm>
   hand: { up?: [number, number, number], tone?: [number, number, number], len: number, wrist: number, broad: number }[]
   tone: [number, number, number]
+  metre?: number
   hang?: [number, number]
   lean?: [[number, number], [number, number]]
   parts: ScenePart[]
@@ -165,7 +167,7 @@ function chunk(type: string, data: Uint8Array): Buffer {
 }
 
 /** A PNG with each row filtered the way that leaves the least. */
-function writePng(path: string, { width, height, rgba }: Pixels): void {
+export function writePng(path: string, { width, height, rgba }: Pixels): void {
   const row = width * 4
   const raw = Buffer.alloc((row + 1) * height)
   const tries = Array.from({ length: 5 }, () => new Uint8Array(row))
@@ -313,6 +315,7 @@ function roleOf(p: ScenePart): VnextRole {
   if (p.low) return p.kind.startsWith('leg') ? p.bow ? 'onLeg' : 'leg' : p.kind.startsWith('foot') ? p.bow ? 'onFoot' : 'foot' : p.kind as 'pelvis' | 'skirt'
   if (p.kind === 'strip') return 'strand'
   if (p.kind === 'charm') return 'charm'
+  if (p.kind === 'orn') return 'ornament'
   if (p.kind === 'trunk') return p.key === 'skin' ? 'body' : p.key === 'head' || p.key === 'beard' ? 'head' : p.key === 'hairback' ? 'backHair' : 'trunk'
   if (p.hand) return 'hand'
   if (p.palm) return 'palm'
@@ -499,13 +502,23 @@ function packFigure(from: string, out: string, webp: number | null): void {
     const role = roleOf(p)
     const material = MATERIALS[p.cls]
     if (!material) throw new Error(`${p.key}: no material ${p.cls}`)
-    const sided = /^(?:arm|leg|foot)/.test(p.kind) ? p.kind : p.on && p.on !== 'trunk' ? p.on : null
+    const sided = /^(?:arm|leg|foot)/.test(p.kind) ? p.kind : p.on && p.on !== 'trunk' && p.on !== 'head' ? p.on : null
     const part: VnextPart = { name: p.key, role, material, bias: biasOf(p, low) }
     if (sided) part.side = Number(sided.at(-1)) as VnextSide
     if (role === 'hand') return part
-    const stride = p.kind === 'strip' ? 4 : p.kind.startsWith('arm') ? 30 : 6
+    const stride = p.stride ?? (p.kind === 'strip' ? 4 : p.kind.startsWith('arm') ? 30 : 6)
     const vertices = floats(p.v, p.nv * stride)
     const triangles = new Uint32Array(file.buffer, file.byteOffset + p.t, p.nt * 3)
+    if (role === 'ornament') {
+      const made = ornamentOf(p, scene.parts, vertices, drawing, lens, scene.metre, geometry)
+      // A head has no blood on it, and what hangs there does not say so.
+      p.tex!.b = -1
+      const picture = atlas.add(p.tex!, ...(p.stride ? [whole(p.tex!)] : []))
+      // The atlas keeps the same object, to say later where in it the picture is.
+      Object.assign(picture, made.place(picture))
+      // What else its scene says of it is for making it, some of it in words that mean another thing of a sleeve.
+      return { ...part, ...made.part, material: 'ornament', bias: 0, triangles: geometry.indices(triangles, 3), picture }
+    }
     if (role === 'strand') {
       const { nr: rows, nc: columns, line } = p
       part.strand = { rows: rows!, columns: columns!, line: line!, from: p.key.startsWith('lock') ? 'head' : p.on === 'trunk' ? 'trunk' : 'arm' }
@@ -660,19 +673,25 @@ function packHead(rig: string, figure: string, out: string): void {
   const file = JSON.parse(readFileSync(join(rig, 'manifest.json'), 'utf8')) as { anime25dPlayback?: Anime25DPlaybackDocument }
   const document = file.anime25dPlayback ?? file as Anime25DPlaybackDocument
   const playback = readAnime25DPlayback(document)
-  const { parts, atlas } = readVnextManifest(JSON.parse(readFileSync(join(figure, 'figure.json'), 'utf8')))
+  const its = readVnextManifest(JSON.parse(readFileSync(join(figure, 'figure.json'), 'utf8')))
+  const { parts, atlas } = its
   const picture = parts.find(p => p.role === 'head')?.picture
   if (!picture) throw new Error('the figure has no head to put this one in place of')
   if (!atlas.file.endsWith('.png')) throw new Error('the figure’s atlas is not a PNG: pack it without --webp to align a head to it')
   const back = layersBehind(playback)
-  const { place, error } = align(paintedHead(playback, readPng(join(rig, 'atlas.png')), new Set(back)), painted(readPng(join(figure, atlas.file)), picture, picture.x, picture.y))
+  const [own, figures] = [readPng(join(rig, 'atlas.png')), readPng(join(figure, atlas.file))]
+  const { place, error } = align(paintedHead(playback, own, new Set(back)), painted(figures, picture, picture.x, picture.y))
   console.log(`scale ${place.scale.toFixed(5)}, x ${place.x.toFixed(2)}, y ${place.y.toFixed(2)}; of ${error.places} places ${Math.round(error.unlike * 100)}% look otherwise, the others are apart by ${error.median.toFixed(2)} px in the middle, ${error.most.toFixed(2)} px at most in 19 of 20`)
   if (error.unlike > UNLIKE || error.median > FAR_APART) throw new Error('the two heads are not of the same picture')
+  const pictures = ornamentPictures(its, figures)
+  const off = pictures.length > 0 ? takeOff(playback, own, place, back, pictures) : null
+  for (const line of off?.report ?? []) console.log(line)
   mkdirSync(out, { recursive: true })
-  const manifest: VnextHeadManifest = { format: VNEXT_HEAD_FORMAT, version: VNEXT_HEAD_VERSION, playback: 'playback.json', atlas: 'atlas.png', place, back }
+  const manifest: VnextHeadManifest = { format: VNEXT_HEAD_FORMAT, version: VNEXT_HEAD_VERSION, playback: 'playback.json', atlas: 'atlas.png', place, back, ...(off && { ornaments: off.ornaments, hidden: off.hidden }) }
   writeFileSync(join(out, 'head.json'), JSON.stringify(readVnextHeadManifest(manifest)))
   writeFileSync(join(out, 'playback.json'), JSON.stringify(document))
-  copyFileSync(join(rig, 'atlas.png'), join(out, 'atlas.png'))
+  if (off && off.ornaments.length > 0) writePng(join(out, 'atlas.png'), off.atlas)
+  else copyFileSync(join(rig, 'atlas.png'), join(out, 'atlas.png'))
 }
 
 /** Where a vertex of the hand is on its two pictures, and how far it faces the viewer. Round the sides the picture is spread out as the skin goes round. */

@@ -5,12 +5,13 @@ import type { Anime25DPlaybackDocument } from '../src/package/types'
 import type { HeadPainter } from '../src/vnext/face'
 import type { VnextPart } from '../src/vnext/format'
 import type { VnextFigure, VnextHand, VnextPosePatch, VnextView } from '../src/vnext/index'
-import { BROAD, madeFigure, madeHand, madePicture, SKIRTED, SLEEVED, SLIGHT, TROUSERED } from '../src/vnext/figure.test-support'
+import { ADORNED, BROAD, madeFigure, madeHand, madePicture, SKIRTED, SLEEVED, SLIGHT, TROUSERED } from '../src/vnext/figure.test-support'
 import { layersBehind, makeVnextHead, VNEXT_HEAD_FORMAT, VNEXT_HEAD_VERSION } from '../src/vnext/head'
 import { patchPose, standingPose, VNEXT_HAND_SHAPES, VnextPlayer } from '../src/vnext/index'
 import { atlasBitmap, bloodBitmap, readHandMesh, readSurfaces } from '../src/vnext/load'
 import { FigureMotion } from '../src/vnext/motion'
 import { VnextRenderer } from '../src/vnext/renderer'
+import { ornaments } from './vnext-check-gl.ornaments'
 
 const WIDTH = 420
 const HEIGHT = 480
@@ -276,7 +277,8 @@ async function paintedHead(figures: VnextFigure[], hand: VnextHand, document_: A
       const reached = draw('a hand before it', { left: covered })
       if (!player.renderPose(stored)) failures.push('a stored frame of a painted head is refused')
       differ('a stored frame of it again', turned, read('stored'), 0, 0)
-      if (player.renderPose({ ...stored, head: { ...stored.head as object, figure: 'another' } })) failures.push('a stored frame of another head is drawn')
+      const { pose, ...rest } = stored.head as { pose: object }
+      if (player.renderPose({ ...stored, head: { ...rest, pose: { ...pose, figure: 'another' } } })) failures.push('a stored frame of another head is drawn')
       differ('after a frame that was refused', turned, read('refused'), 0, 0)
 
       // A cut lets everything come to rest: the frame is the same whatever was before it.
@@ -573,6 +575,12 @@ function neckAndCollar(slight: VnextFigure, hand: VnextHand, counts: Record<stri
   return failures
 }
 
+/** What is worn on the head, for a page of its own: it puts on more heads than a page may have contexts. */
+export async function runOrnaments(playback: Anime25DPlaybackDocument, playbackAtlas: string): Promise<Omit<VnextGlReport, 'renderer'>> {
+  const counts: Record<string, number> = {}
+  return { failures: await ornaments(await figureOf(ADORNED), await handOf(), playback, playbackAtlas, counts), counts }
+}
+
 export async function run(playback: Anime25DPlaybackDocument, playbackAtlas: string): Promise<VnextGlReport> {
   const [slight, broad, skirted, trousered, clear, hand] = await Promise.all([figureOf(SLIGHT), figureOf(BROAD), figureOf(SKIRTED), figureOf(TROUSERED), figureOf(SLIGHT, true), handOf()])
   const failures = wrongTurns(slight, broad, hand)
@@ -590,6 +598,7 @@ export async function run(playback: Anime25DPlaybackDocument, playbackAtlas: str
   failures.push(...neckAndCollar(slight, hand, counts))
   await turn()
   failures.push(...await paintedHead([slight, broad], hand, playback, playbackAtlas, counts))
+  await turn()
   let renderer = ''
   const canvas = document.createElement('canvas')
   for (const samples of [1, 2, 3, 4]) {

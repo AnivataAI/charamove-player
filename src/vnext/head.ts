@@ -5,14 +5,16 @@
 import type { Anime25DBasicFigure } from '../motion/basicDriving'
 import type { Anime25DPlayback, Anime25DPlaybackDocument, Anime25DPlaybackLayer } from '../package/types'
 import type { Anime25DPose } from '../pose/pose'
-import type { HeadPainter, HeadPicture, HeadTurn, Region, VnextFace, VnextHead } from './face'
+import type { HeadPainter, HeadPicture, HeadTurn, Held, HeldOrnament, Region, VnextFace, VnextHead } from './face'
+import type { StagedLayer } from './holding'
 import { HEAD_NOD_RADIANS, headTurnRadians } from '../head/headTurn'
-import { HEAD_TILT_RADIANS, headRollForRadians } from '../head/poseScale'
+import { HEAD_TILT_RADIANS, headRollForRadians, headRollRadians } from '../head/poseScale'
 import { Anime25DBasicDriving } from '../motion/basicDriving'
 import { sanitizeDriverPatch } from '../motion/driver'
 import { readAnime25DPlayback } from '../package/packageFormat'
 import { Anime25DStage } from '../stage/stage'
 import { VnextPackageError } from './format'
+import { Holding } from './holding'
 import { clamp } from './math'
 
 export const VNEXT_HEAD_FORMAT = 'charamove-vnext-head'
@@ -28,8 +30,28 @@ export interface VnextHeadManifest {
   place: { scale: number, x: number, y: number }
   /** The layers that hang behind the figure; the others are drawn before it. */
   back: string[]
+  /** The ornaments that are gone from the package's pictures and are the figure's own surfaces now. */
+  ornaments?: VnextHeadOrnament[]
+  /** The layers that showed nothing but those: they move as ever, and are not drawn. */
+  hidden?: string[]
 }
 
+/** An ornament a painted head holds in place of having it painted on. */
+export interface VnextHeadOrnament {
+  /** What the figure's parts call it. */
+  key: string
+  /** The layer that showed it: it goes where that goes. */
+  layer: string
+  /** Points of the package's canvas it is held by, the first where it is fixed. */
+  at: [number, number][]
+  /** It hangs behind the figure, with the hair there. */
+  behind?: boolean
+  /** The layers of hair that lie over it. */
+  over?: string[]
+}
+
+/** Pictures of hair over ornaments at most: each is the head drawn once more in every frame. */
+export const MOST_OVER = 4
 /** Without breath the other player holds the head half a breath up: 0.5 of 1.6 times its face's scale. */
 const HELD_BREATH = 0.8
 /** How far past its layers' own rectangles a head may move, in widths of its face. */
@@ -75,6 +97,17 @@ export function readVnextHeadManifest(value: unknown): VnextHeadManifest {
   const place = m.place as Record<string, unknown> | undefined
   if (![place?.scale, place?.x, place?.y].every(n => Number.isFinite(n) && Math.abs(n as number) <= 1e6) || !((place!.scale as number) >= 1e-3)) wrong('place')
   if (!Array.isArray(m.back) || !m.back.every(name => typeof name === 'string')) wrong('back')
+  if (m.hidden !== undefined && !(Array.isArray(m.hidden) && m.hidden.every(name => typeof name === 'string'))) wrong('hidden')
+  if (m.ornaments !== undefined) {
+    if (!Array.isArray(m.ornaments)) wrong('ornaments')
+    const keys = new Set<unknown>()
+    for (const [i, ornament] of (m.ornaments as Partial<VnextHeadOrnament>[]).entries()) {
+      const point = (at: unknown) => Array.isArray(at) && at.length === 2 && at.every(n => Number.isFinite(n) && Math.abs(n as number) <= 1e6)
+      if (typeof ornament?.key !== 'string' || typeof ornament.layer !== 'string' || keys.has(ornament.key) || !['undefined', 'boolean'].includes(typeof ornament.behind) || (ornament.over !== undefined && !(Array.isArray(ornament.over) && ornament.over.every(name => typeof name === 'string'))) || !Array.isArray(ornament.at) || ornament.at.length === 0 || !ornament.at.every(point)) wrong(`ornaments[${i}]`)
+      keys.add(ornament!.key)
+    }
+    if (hairOver(m.ornaments as VnextHeadOrnament[]).length > MOST_OVER) wrong('ornaments')
+  }
   return value as VnextHeadManifest
 }
 
@@ -166,11 +199,39 @@ class HeadDriving extends Anime25DBasicDriving {
   }
 }
 
+/** What state() gives: the other player's pose, and what of it only its living stage tells. */
+interface HeadState { pose: Anime25DPose, turn: HeadTurn, held: Held[] }
+
+/** What tells apart the hair over one ornament from that over another; null for one with none. */
+const overOf = ({ behind, over = [] }: VnextHeadOrnament) => behind || over.length === 0 ? null : JSON.stringify([...new Set(over)].sort())
+
+/** The hair that lies over ornaments, each set of layers once. */
+function hairOver(ornaments: readonly VnextHeadOrnament[]): string[] {
+  return [...new Set(ornaments.map(overOf).filter(over => over !== null))]
+}
+
+/** The pictures' hiding of layers, by the other player's names. */
+function hiding({ back, hidden = [], ornaments = [] }: VnextHeadManifest, playback: Anime25DPlayback): Partial<Record<HeadPicture, readonly string[]>> {
+  const layers = headLayers(playback)
+  const but = (shown: (layer: Anime25DPlaybackLayer) => boolean) => [
+    ...playback.layers.filter(layer => layer.group !== 'head').map(layer => layer.name),
+    ...layers.filter(layer => hidden.includes(layer.name) || !shown(layer)).map(layer => layer.name),
+  ]
+  return {
+    front: but(layer => !back.includes(layer.name)),
+    ...(back.length > 0 && { back: but(layer => back.includes(layer.name)), whole: but(() => true) }),
+    ...Object.fromEntries(hairOver(ornaments).map((over, i) => [`over${i}`, but(layer => (JSON.parse(over) as string[]).includes(layer.name))])),
+  }
+}
+
+/** The roles of a head's layers that are hair. */
+export const HAIR = /hair/
+
 class StagePainter implements HeadPainter {
   private readonly canvas = document.createElement('canvas')
   private readonly driving: HeadDriving
   private stage: Anime25DStage<Anime25DBasicFigure> | null = null
-  private stored: Anime25DPose | null = null
+  private stored: HeadState | null = null
   private scale = 1
   private covered: Region
   /** The stage still being made. */
@@ -181,16 +242,20 @@ class StagePainter implements HeadPainter {
   private showing: HeadPicture = 'front'
   private fresh = false
   readonly pivot: readonly [number, number]
+  readonly ornaments: readonly HeldOrnament[]
   private readonly fullTurn: number
+  private places: Holding | null = null
+  /** What holding() tells: read off the stage once a frame, since it has none of it to tell while it shows a stored one. */
+  private held: { turn: HeadTurn, ornaments: Held[] }
 
   constructor(private readonly manifest: VnextHeadManifest, private readonly playback: Anime25DPlayback, private readonly atlas: string, private readonly changed: () => void) {
     // Blinks come as if by chance, but in the same places each time a film is made.
     this.driving = new HeadDriving(numbers(playback.layers.reduce((sum, l) => Math.imul(sum, 31) + Math.round(l.x + l.y * 7 + l.w * 13), 1)))
-    const names = headLayers(playback).map(layer => layer.name)
-    const never = playback.layers.filter(layer => layer.group !== 'head').map(layer => layer.name)
-    const behind = new Set(manifest.back)
-    this.hidden = { front: [...never, ...names.filter(name => behind.has(name))] }
-    if (behind.size > 0) Object.assign(this.hidden, { back: [...never, ...names.filter(name => !behind.has(name))], whole: never })
+    this.hidden = hiding(manifest, playback)
+    const { ornaments = [], place } = manifest
+    const over = hairOver(ornaments)
+    this.ornaments = ornaments.map(ornament => ({ key: ornament.key, behind: ornament.behind ?? false, over: overOf(ornament) === null ? null : `over${over.indexOf(overOf(ornament)!)}`, at: ornament.at.map(([x, y]) => [x * place.scale + place.x, y * place.scale + place.y] as const) }))
+    this.held = { turn: { yaw: 0, nod: 0, roll: 0 }, ornaments: ornaments.map(({ key, at }) => ({ key, moved: at.map(() => [0, 0]) })) }
     const { neckPivot } = playback.anchors
     this.pivot = [neckPivot.x * manifest.place.scale + manifest.place.x, neckPivot.y * manifest.place.scale + manifest.place.y]
     this.fullTurn = headTurnRadians(Boolean(playback.turnKeyforms))
@@ -219,6 +284,8 @@ class StagePainter implements HeadPainter {
     stage.previewEdits({ hidden: this.hidden[this.showing] })
     this.resize(this.scale)
     stage.tick(NO_TIME)
+    this.places = this.ornaments.length > 0 ? new Holding(stage.poseStage()!.layers as unknown as StagedLayer[], this.manifest) : null
+    this.look()
     return true
   }
 
@@ -226,13 +293,13 @@ class StagePainter implements HeadPainter {
   private drop(): void {
     this.making?.dispose()
     this.stage?.dispose()
-    this.making = this.stage = this.stored = null
+    this.making = this.stage = this.stored = this.places = null
   }
 
   private readonly lost = (event: Event): void => {
     event.preventDefault()
     const { stage } = this
-    const stood = this.state()
+    const stood = this.state() as HeadState | null
     this.drop()
     this.stored = stood
     if (stage) this.changed()
@@ -242,7 +309,7 @@ class StagePainter implements HeadPainter {
     this.start().then((there) => {
       if (!there) return
       // As it stood; or, moved on meanwhile, at rest where it is to be now.
-      if (this.stored && this.stage!.renderPose(this.stored)) this.fresh = false
+      if (this.stored && this.show(this.stored)) this.fresh = false
       else this.settle()
       this.changed()
     }, error => console.warn('[vnext] a painted head whose context was lost could not be made again', error))
@@ -295,6 +362,21 @@ class StagePainter implements HeadPainter {
     this.stage?.blowHair(clamp(wind * GUST, -MOST_GUST, MOST_GUST))
     this.stage?.tick(Math.max(NO_TIME, seconds))
     this.fresh = true
+    this.look()
+  }
+
+  /** Reads off the stage how the head stands. */
+  private look(): void {
+    const { turn } = this.driving
+    const { place } = this.manifest
+    this.held = {
+      turn: { yaw: turn.headYaw * this.fullTurn, nod: -turn.headPitch * HEAD_NOD_RADIANS, roll: -headRollRadians(turn.headRoll) },
+      ornaments: this.places?.read(place.scale, HELD_BREATH * this.playback.anchors.faceScale) ?? this.held.ornaments,
+    }
+  }
+
+  holding(): { turn: HeadTurn, ornaments: readonly Held[] } {
+    return this.held
   }
 
   /** The jaw and the lids come round in their own time, and the hair swings till it hangs: they are given it. */
@@ -305,6 +387,7 @@ class StagePainter implements HeadPainter {
     for (let i = 0; i < SETTLING; i++) this.stage?.tick(SETTLING_STEP)
     this.driving.settling = false
     this.fresh = true
+    this.look()
   }
 
   setFace(face: Partial<VnextFace>, immediate: boolean): void {
@@ -319,7 +402,7 @@ class StagePainter implements HeadPainter {
     for (const which of all) {
       if (!this.fresh || which !== this.showing) {
         this.stage.previewEdits({ hidden: this.hidden[which] })
-        if (this.stored) this.stage.renderPose(this.stored)
+        if (this.stored) this.stage.renderPose(this.stored.pose)
       }
       this.showing = which
       this.fresh = true
@@ -328,15 +411,24 @@ class StagePainter implements HeadPainter {
     return true
   }
 
-  state(): Anime25DPose | null {
-    return this.stored ?? this.stage?.getPose() ?? null
+  state(): unknown {
+    if (this.stored) return this.stored
+    const pose = this.stage?.getPose()
+    return pose ? { pose, turn: this.held.turn, held: this.held.ornaments } satisfies HeadState : null
+  }
+
+  /** Shows a stored state; false for one of another head. */
+  private show({ pose, turn, held }: HeadState): boolean {
+    if (!this.stage!.renderPose(pose)) return false
+    this.held = { turn, ornaments: held }
+    return true
   }
 
   restore(state: unknown): boolean {
-    const pose = state as Anime25DPose
+    if (!isState(state, this.ornaments)) return false
     // Without a stage it is seen when there is one again whether it is of this head.
-    if (this.stage && !this.stage.renderPose(pose)) return false
-    this.stored = pose
+    if (this.stage && !this.show(state)) return false
+    this.stored = state
     this.fresh = false
     return true
   }
@@ -350,6 +442,13 @@ class StagePainter implements HeadPainter {
   }
 }
 
+/** Whether `state` is one state() gave of a head with these ornaments; its pose is told by the other player. */
+function isState(state: unknown, ornaments: readonly HeldOrnament[]): state is HeadState {
+  const { pose, turn, held } = (state ?? {}) as Partial<HeadState>
+  return !!pose && !!turn && [turn.yaw, turn.nod, turn.roll].every(Number.isFinite) && Array.isArray(held) && held.length === ornaments.length
+    && held.every((each, i) => each?.key === ornaments[i]!.key && each.moved?.length === ornaments[i]!.at.length && each.moved.every(by => by?.length === 2 && by.every(Number.isFinite)))
+}
+
 /** A face's values, each in its range, and nothing that is the figure's. */
 function bounded(face: Partial<VnextFace>): Partial<VnextFace> {
   return Object.fromEntries(Object.entries(sanitizeDriverPatch(face)).filter(([key]) => !(key in STILL) && !TURNED.has(key))) as Partial<VnextFace>
@@ -360,6 +459,11 @@ export function makeVnextHead(manifest: VnextHeadManifest, document: Anime25DPla
   const whole = readAnime25DPlayback(document)
   const playback = { ...whole, layers: stagedLayers(whole) }
   if (!playback.layers.some(layer => layer.role === 'face')) throw new VnextPackageError('playback', 'This head package has no face')
+  const names = new Set(headLayers(playback).map(({ name }) => name))
+  for (const [i, { layer, over = [] }] of (manifest.ornaments ?? []).entries()) {
+    if (!names.has(layer)) throw new VnextPackageError(`ornaments[${i}].layer`, 'This head package has an ornament on a layer it does not have')
+    if (!over.every(name => names.has(name))) throw new VnextPackageError(`ornaments[${i}].over`, 'This head package has an ornament under a layer it does not have')
+  }
   return {
     async open(changed) {
       const painter = new StagePainter(manifest, playback, atlas, changed)

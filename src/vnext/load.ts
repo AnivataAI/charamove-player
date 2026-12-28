@@ -32,6 +32,8 @@ export interface VnextSurface {
    * picture; a sleeve's front and back edge; from where to where an arm is covered.
    */
   readonly heights?: readonly Float32Array[]
+  /** Of an ornament that hangs, two to a vertex (format.ts). */
+  readonly sides?: Float32Array
 }
 
 /** A figure read whole: drawn by any number of players at once. */
@@ -58,6 +60,7 @@ export function readSurfaces(manifest: VnextManifest, geometry: ArrayBuffer): Vn
       drawn,
       triangles: readIndices(geometry, part.triangles!, drawn.length / 3, `parts[${i}].triangles`),
       handVertices: part.handVertices && new Uint16Array(geometry, part.handVertices.at, part.handVertices.count),
+      ...(part.ornament?.sides && { sides: readFloats(geometry, part.ornament.sides) }),
       ...(heights && { heights: Array.from({ length: heights.size }, (_, k) => readFloats(geometry, heights).filter((_, i) => i % heights.size === k)) }),
     }
   })

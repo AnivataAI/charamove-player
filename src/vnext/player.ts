@@ -1,14 +1,16 @@
 // A vNext figure on a canvas. Used as FigurePlayer is: the page loads, sizes, sets values and calls tick().
 
 import type { HeadPainter, HeadTurn, VnextFace, VnextHead } from './face'
+import type { HeadSheet } from './headcard'
 import type { VnextFigure, VnextHand } from './load'
 import type { LooseState } from './motion'
+import type { HeadHold } from './neck'
 import type { VnextPose, VnextPosePatch } from './pose'
-import type { HeadSheet, VnextView } from './renderer'
+import type { VnextView } from './renderer'
 import { FigureError } from '../package/errors'
 import { checkHandFits } from './load'
 import { FigureMotion } from './motion'
-import { headPlace, headTurnOn } from './neck'
+import { headHold, headPlace, headTurnOn } from './neck'
 import { checkPose, easeVnextPose, patchPose, standingPose } from './pose'
 import { HeadRelief } from './relief'
 import { VnextRenderer } from './renderer'
@@ -117,8 +119,11 @@ export class VnextPlayer {
     this.dropHead()
     if (painter) this.head = { painter, relief: null, size: 0 }
     if (this.drawn) {
-      this.motion.restore(this.drawn.pose, this.drawn.loose)
-      painter?.update(this.headTurn(this.drawn.pose), 0, { cut: true })
+      const { pose, loose } = this.drawn
+      this.motion.trunk.setPose(pose)
+      painter?.update(this.headTurn(pose), 0, { cut: true })
+      // Held otherwise from now on, the ornaments are let hang anew.
+      this.drawn.loose = { ...loose, ...(loose.ornaments && { ornaments: loose.ornaments.map(() => []) }) }
     }
     this.headChanged(painter)
   }
@@ -128,7 +133,8 @@ export class VnextPlayer {
     if (this.disposed || painter !== (this.head?.painter ?? null)) return
     this.motion.raiseNeck(!!painter?.ready())
     if (!this.drawn) return
-    this.motion.restore(this.drawn.pose, this.drawn.loose)
+    this.motion.restore(this.drawn.pose, this.drawn.loose, () => this.headHold())
+    this.drawn.loose = this.motion.looseState()
     this.paint()
   }
 
@@ -145,6 +151,12 @@ export class VnextPlayer {
 
   private headTurn(pose: Readonly<VnextPose>): HeadTurn {
     return headTurnOn(this.motion.trunk, pose, this.head!.painter.pivot[1])
+  }
+
+  /** How the painted head holds what the figure has modelled of its ornaments; null while the figure shows its own head. */
+  private headHold(): HeadHold | null {
+    const { head, motion: { trunk }, figure: { manifest: { drawing } } } = this
+    return head?.painter.ready() ? headHold(trunk, drawing, head.painter) : null
   }
 
   /** Whether the figure breathes by itself (as at first); off, `breath` is what set() asks. */
@@ -220,8 +232,10 @@ export class VnextPlayer {
     this.left += seconds
     const steps = Math.floor(this.left / STEP + 1e-6)
     this.left = Math.max(0, this.left - steps * STEP)
-    this.motion.update(pose, steps)
-    this.head?.painter.update(this.headTurn(pose), seconds, { ...options, wind: pose.wind })
+    this.motion.update(pose, steps, () => {
+      this.head?.painter.update(this.headTurn(pose), seconds, { ...options, wind: pose.wind })
+      return this.headHold()
+    })
     this.drawn = { version: 1, pose: structuredClone(pose), loose: this.motion.looseState() }
     this.paint()
   }
@@ -243,8 +257,10 @@ export class VnextPlayer {
     const painter = this.head?.painter
     if (painter?.ready() && frame.head !== undefined && !painter.restore(frame.head)) return false
     this.current = structuredClone(frame.pose)
-    this.motion.restore(this.current, frame.loose)
-    if (painter && (frame.head === undefined || !painter.ready())) painter.update(this.headTurn(this.current), 0, { cut: true })
+    this.motion.restore(this.current, frame.loose, () => {
+      if (painter && (frame.head === undefined || !painter.ready())) painter.update(this.headTurn(this.current), 0, { cut: true })
+      return this.headHold()
+    })
     // One that cannot be drawn now shows it when it is back.
     if (painter && frame.head !== undefined && !painter.ready()) painter.restore(frame.head)
     this.drawn = structuredClone({ version: 1, pose: frame.pose, loose: frame.loose })

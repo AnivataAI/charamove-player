@@ -2,10 +2,12 @@
 // frame; renderer.ts draws what it leaves in `surfaces`, and has the card carry what the trunk alone carries.
 
 import type { ResolvedArm } from './arm'
-import type { VnextManifest, VnextPart, VnextSide } from './format'
+import type { VnextManifest, VnextOrnament, VnextPart, VnextSide } from './format'
 import type { Hips, LegLine, LegPose } from './legs'
 import type { VnextHand, VnextSurface } from './load'
 import type { Affine } from './math'
+import type { HeadHold } from './neck'
+import type { OrnamentShown } from './ornament'
 import type { VnextArmPose, VnextPose } from './pose'
 import type { Anchor } from './strand'
 import type { ArmGirth, RestArm } from './worn'
@@ -16,6 +18,7 @@ import { HandRig } from './hand'
 import { LegsMotion, place as placed, ringHeights, RoundLeg } from './legs'
 import { DEG, inOrder, minus, mix, rotation, smoothstep, transform, turnAffine, turnAngle } from './math'
 import { facingLight, inflate, lightOn, normals } from './mesh'
+import { OrnamentMotion, stiffly } from './ornament'
 import { standingPose } from './pose'
 import { SkirtMotion } from './skirt'
 import { CharmMotion, StrandMotion } from './strand'
@@ -57,6 +60,8 @@ export interface PosedSurface {
    * drawn then, and its `light` is not filled in.
    */
   readonly restNormal?: Float32Array
+  /** Of an ornament on the head. Its `points` are as the viewer sees them, with the whole figure's turn done; one that is not shown has them as they were last. */
+  readonly ornament?: OrnamentShown
 }
 
 /** What is loose, as it was in a frame: enough to draw that frame again. */
@@ -65,6 +70,8 @@ export interface LooseState {
   charms: [number, number][]
   /** The net of a skirt, on a figure that has one. */
   skirt?: number[]
+  /** What swings on the head, on a figure that has any; empty for one that hung nowhere, since a painted head shows its own. */
+  ornaments?: number[][]
 }
 
 interface Moving extends PosedSurface {
@@ -77,6 +84,7 @@ interface Moving extends PosedSurface {
   worn?: WornOnArm
   strand?: StrandMotion
   charm?: CharmMotion
+  ornament?: OrnamentMotion
   away: number
   /** Round a leg; a skirt; a coat over one. */
   round?: RoundLeg
@@ -156,6 +164,7 @@ export class FigureMotion {
       else if (part.role === 'backHair') moving.headShare = this.headShares(positions, 'hair')
       else if (part.role === 'strand') moving.strand = new StrandMotion(manifest, part, this.trunk)
       else if (part.role === 'charm') moving.charm = new CharmMotion()
+      else if (part.role === 'ornament') moving.ornament = new OrnamentMotion(part.ornament!, surface, moving.restLight)
       else if (part.role === 'arm' || part.role === 'band' || part.role === 'sleeve' || part.role === 'cape') moving.worn = new WornOnArm(manifest, part, positions, surface.drawn, rest[part.side!], girths[part.side!])
       else if (part.role === 'leg' || part.role === 'onLeg') moving.round = new RoundLeg(this.legs!, part.side!, positions, part.ring!)
       else if (part.role === 'skirt') moving.skirt = new SkirtMotion(manifest, this.legs!, positions, part.ring!, round.map(s => s!.positions) as [Float32Array, Float32Array], round.map(s => s!.part.ring!) as [number, number], this.legsIn(drawn))
@@ -168,7 +177,7 @@ export class FigureMotion {
     // The light each surface was drawn in: how it faces it standing as drawn.
     this.place(drawn, 0)
     for (const m of this.moving) {
-      if (m.strand) continue
+      if (m.strand || m.ornament) continue
       // The legs were drawn as they stand in the package; how a skirt hangs from there is its own doing.
       const points = isLow(m.part.role) ? m.surface.positions : m.points
       normals(points, m.triangles, this.normal)
@@ -216,15 +225,18 @@ export class FigureMotion {
     }
   }
 
-  /** Every surface in `pose`, what hangs loose `steps` (strand.ts STEP) further on. */
-  update(pose: Readonly<VnextPose>, steps: number): void {
-    this.place(pose, steps)
+  /**
+   * Every surface in `pose`, what hangs loose `steps` (strand.ts STEP) further on. `head` is asked, once the trunk is
+   * in the pose, for how a painted head holds the ornaments; without, they are on the figure's own.
+   */
+  update(pose: Readonly<VnextPose>, steps: number, head?: () => HeadHold | null): void {
+    this.place(pose, steps, undefined, head)
     this.shade()
   }
 
   /** Every surface in `pose`, what hangs loose as it was in `loose`. */
-  restore(pose: Readonly<VnextPose>, loose: LooseState): void {
-    this.place(pose, 0, loose)
+  restore(pose: Readonly<VnextPose>, loose: LooseState, head?: () => HeadHold | null): void {
+    this.place(pose, 0, loose, head)
     this.shade()
   }
 
@@ -261,7 +273,13 @@ export class FigureMotion {
       m.strand?.reset()
       m.charm?.reset()
       m.skirt?.reset()
+      m.ornament?.reset()
     }
+  }
+
+  /** Those of the ornaments that swing. */
+  private get swinging(): OrnamentMotion[] {
+    return this.moving.flatMap(m => m.ornament?.swings ? [m.ornament] : [])
   }
 
   private get skirt(): SkirtMotion | undefined {
@@ -269,8 +287,9 @@ export class FigureMotion {
   }
 
   looseState(): LooseState {
-    const { skirt } = this
+    const { skirt, swinging } = this
     return {
+      ...(swinging.length > 0 && { ornaments: swinging.map(ornament => ornament.state()) }),
       ...(skirt && { skirt: Array.from(skirt.state) }),
       strands: this.moving.flatMap(m => m.strand ? [Array.from(m.strand.points)] : []),
       charms: this.moving.flatMap(m => m.charm ? [[m.charm.across, m.charm.out]] : []),
@@ -280,6 +299,8 @@ export class FigureMotion {
   /** Whether `loose` is of a figure with the same strands and charms and skirt, and all of it numbers. */
   fits(loose: LooseState): boolean {
     if ((loose.skirt?.length ?? 0) !== (this.skirt?.state.length ?? 0) || loose.skirt?.every(Number.isFinite) === false) return false
+    const { swinging } = this
+    if ((loose.ornaments?.length ?? 0) !== swinging.length || !swinging.every((ornament, i) => ornament.fits(loose.ornaments![i]!))) return false
     const strands = this.moving.flatMap(m => m.strand ? [m.strand] : [])
     return loose.strands.length === strands.length && loose.strands.every((points, i) => points.length === strands[i]!.count * 3 && points.every(Number.isFinite))
       && loose.charms.length === this.moving.filter(m => m.charm).length && loose.charms.every(charm => charm.length === 2 && charm.every(Number.isFinite))
@@ -289,7 +310,7 @@ export class FigureMotion {
     const light = lightOn(this.trunk.whole)
     for (const m of this.moving) {
       // A strand turns every way as it swings: it keeps the light it was drawn in.
-      if (m.strand || m.still || this.skipped(m)) continue
+      if (m.strand || m.ornament || m.still || this.skipped(m)) continue
       normals(m.points, m.triangles, this.normal)
       facingLight(this.normal, m.facing, m.light, light)
     }
@@ -349,9 +370,10 @@ export class FigureMotion {
     }
   }
 
-  private place(pose: Readonly<VnextPose>, steps: number, loose?: LooseState): void {
+  private place(pose: Readonly<VnextPose>, steps: number, loose?: LooseState, head?: () => HeadHold | null): void {
     const { trunk } = this
     trunk.setPose(pose)
+    this.placeOrnaments(steps, loose?.ornaments, head?.() ?? null)
     const arms = [this.armIn(pose, 0), this.armIn(pose, 1)] as const
     this.turned = Math.abs(pose.turn) + Math.abs(pose.yaw) + 0.7 * Math.abs(pose.head.yaw)
     this.near[0] = arms[0].pose.near
@@ -363,7 +385,7 @@ export class FigureMotion {
     let strands = 0
     let charms = 0
     for (const m of this.moving) {
-      if (this.skipped(m) || isLow(m.part.role)) continue
+      if (this.skipped(m) || m.ornament || isLow(m.part.role)) continue
       const { part, points } = m
       const { positions } = m.surface
       switch (part.role) {
@@ -409,6 +431,27 @@ export class FigureMotion {
           carryArm(points, this.placement[part.side!])
         }
       }
+    }
+  }
+
+  /** What is on the head, as the viewer sees it. */
+  private placeOrnaments(steps: number, stored: number[][] | undefined, hold: HeadHold | null): void {
+    const { trunk } = this
+    const byTrunk = (out: Float64Array, o: number) => {
+      trunk.carry(out, o)
+      trunk.turnWhole(out, o)
+    }
+    const onOwn = ({ seat, onBackHair }: VnextOrnament) => stiffly((out, o) => {
+      trunk.turnHead(out, o, onBackHair ? trunk.headShare(-seat.at[1], 'hair') : 1)
+      byTrunk(out, o)
+    }, seat)
+    let swinging = 0
+    for (const { ornament, points, light } of this.moving) {
+      if (!ornament) continue
+      const state = ornament.swings ? stored?.[swinging++] : undefined
+      const held = hold ? hold(ornament.ornament) : onOwn(ornament.ornament)
+      if (held) ornament.pose(held, seat => stiffly(byTrunk, seat), steps, state, points, light)
+      else ornament.hide()
     }
   }
 

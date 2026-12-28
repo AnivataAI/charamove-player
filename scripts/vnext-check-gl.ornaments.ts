@@ -1,0 +1,190 @@
+// Of scripts/vnext-check-gl.page.ts: what is modelled of the things worn on a head, on the figure's own and on a painted one.
+
+import type { Anime25DPlaybackDocument } from '../src/package/types'
+import type { VnextOrnament } from '../src/vnext/format'
+import type { VnextHeadManifest, VnextHeadOrnament } from '../src/vnext/head'
+import type { VnextFigure, VnextHand, VnextPosePatch, VnextView } from '../src/vnext/index'
+import { layersBehind, makeVnextHead, VNEXT_HEAD_FORMAT, VNEXT_HEAD_VERSION } from '../src/vnext/head'
+import { patchPose, standingPose, VnextPlayer } from '../src/vnext/index'
+import { atlasBitmap } from '../src/vnext/load'
+
+const [WIDTH, HEIGHT] = [420, 480]
+
+/** Pixels that differ, those in `only` where it is given. */
+function differing(a: Uint8Array, b: Uint8Array, by = 3): number {
+  let count = 0
+  for (let i = 0; i < a.length; i += 4) count += Number([0, 1, 2, 3].some(c => Math.abs(a[i + c]! - b[i + c]!) > by))
+  return count
+}
+
+/** The mean column and row of the pixels that differ. */
+function middleOf(a: Uint8Array, b: Uint8Array): [number, number] {
+  let [x, y, count] = [0, 0, 0]
+  for (let i = 0; i < a.length; i += 4) {
+    if (![0, 1, 2].some(c => Math.abs(a[i + c]! - b[i + c]!) > 8)) continue
+    x += i / 4 % WIDTH
+    y += HEIGHT - Math.floor(i / 4 / WIDTH)
+    count++
+  }
+  return [x / count, y / count]
+}
+
+/** `figure` with all that is worn on its head in one colour as clear as `alpha` says, and without the parts named. */
+async function worn(figure: VnextFigure, alpha: number, without: readonly string[] = []): Promise<VnextFigure> {
+  const { width, height } = figure.manifest.atlas
+  const data = new Uint8ClampedArray(width * height * 4).fill(160)
+  for (let i = 3; i < data.length; i += 4) data[i] = 255
+  // Their pictures are in the drawing's upper corner, which nothing else shows.
+  let u = 0
+  const surfaces = figure.surfaces.filter(s => !without.includes(s.part.name)).map((surface) => {
+    const { ornament } = surface.part
+    if (!ornament) return surface
+    const [x0, y0, x1, y1] = ornament.box
+    const picture = { x: x0 - 20, y: y0 - 20, w: x1 - x0 + 40, h: y1 - y0 + 40, u, v: 0 }
+    u += picture.w
+    for (let y = 0; y < picture.h; y++) {
+      for (let x = picture.u; x < u; x++) data.set([20, 230, 40, Math.round(255 * alpha)], (y * width + x) * 4)
+    }
+    return { ...surface, part: { ...surface.part, picture } }
+  })
+  return { ...figure, atlas: await atlasBitmap(new ImageData(data, width, height)), blood: null, surfaces } as VnextFigure
+}
+
+export async function ornaments(figure: VnextFigure, hand: VnextHand, document_: Anime25DPlaybackDocument, picture: string, counts: Record<string, number>): Promise<string[]> {
+  const failures: string[] = []
+  const tell = (what: string, count: number, right: boolean) => {
+    counts[what] = Math.round(count)
+    if (!right) failures.push(`${what}: ${count}`)
+  }
+  const NAMES = ['pin', 'drop', 'clasp']
+  const [full, half, clear, none, noDrop] = await Promise.all([worn(figure, 1), worn(figure, 0.5), worn(figure, 0), worn(figure, 1, NAMES), worn(figure, 1, ['drop'])])
+  const { drawing: { center: [middle, cy], distance, offsetX }, landmarks: { chin } } = figure.manifest
+  const view: VnextView = { x: middle, y: chin * 0.6, scale: 2.4 }
+  const canvas = document.createElement('canvas')
+  const player = new VnextPlayer(canvas, full!, hand, { samples: 2 })
+  const gl = canvas.getContext('webgl2')!
+  player.setBreathing(false)
+  player.resize(WIDTH, HEIGHT, 1)
+  player.setView(view)
+  const read = (): Uint8Array => {
+    const pixels = new Uint8Array(WIDTH * HEIGHT * 4)
+    gl.readPixels(0, 0, WIDTH, HEIGHT, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+    const error = gl.getError()
+    if (error !== gl.NO_ERROR) failures.push(`ornaments: the context reports ${error}`)
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (Math.max(pixels[i]!, pixels[i + 1]!, pixels[i + 2]!) <= pixels[i + 3]! + 1) continue
+      failures.push('ornaments: a pixel brighter than premultiplied colours can be')
+      break
+    }
+    return pixels
+  }
+  /** As each figure is drawn in one pose, the head it is given on it; what was asked before is not drawn again. */
+  const drawn = new Map<VnextFigure, Map<string, Uint8Array>>()
+  const draw = async (of: VnextFigure, patch: VnextPosePatch, head: Partial<VnextHeadManifest> | null = null, scale = view.scale): Promise<Uint8Array> => {
+    const known = drawn.get(of) ?? drawn.set(of, new Map()).get(of)!
+    const asked = JSON.stringify([patch, head, scale])
+    if (!known.has(asked)) known.set(asked, await drawAnew(of, patch, head, scale))
+    return known.get(asked)!
+  }
+  const drawAnew = async (of: VnextFigure, patch: VnextPosePatch, head: Partial<VnextHeadManifest> | null = null, scale = view.scale): Promise<Uint8Array> => {
+    player.replaceFigure(of)
+    player.setView({ ...view, scale })
+    // The context of the head before is only gone once the page has had a turn, and a browser keeps no more than 16 at a time.
+    if (head) await new Promise(resolve => setTimeout(resolve, 200))
+    if (head) await player.setHead(makeVnextHead({ ...manifest, ...head }, document_, picture))
+    player.drawPose(patchPose(standingPose(), patch), 0, { cut: true, face: { autoBlink: false, hairWind: false } })
+    return read()
+  }
+
+  // On the figure's own head.
+  const [bare, stand] = [await draw(none!, {}), await draw(full!, {})]
+  const all = differing(bare, stand)
+  tell('ornaments on the figure’s own head', all, all > 1500)
+  tell('clear ornaments', differing(bare, await draw(clear!, {})), differing(bare, await draw(clear!, {})) === 0)
+  // Half clear they let half of what is behind them through, and the figure stays opaque there.
+  const thin = await draw(half!, {})
+  let [mixed, see] = [0, 0]
+  for (let i = 0; i < bare.length; i += 4) {
+    if (Math.abs(stand[i]! - bare[i]!) < 60) continue
+    see++
+    const share = (thin[i]! - bare[i]!) / (stand[i]! - bare[i]!)
+    // What is behind it, its own far side too, shows through.
+    mixed += Number(thin[i + 3] === 255 && share > 0.25 && share < 0.95)
+  }
+  tell('half clear ornaments, of their pixels', mixed, see > 800 && mixed > see * 0.85)
+  // The clasp on the back of the head shows from behind alone.
+  const noClasp = await worn(figure, 1, ['clasp'])
+  tell('a clasp behind the head', differing(await draw(noClasp, {}), stand), differing(await draw(noClasp, {}), stand) === 0)
+
+  // Swinging, and a stored frame of it.
+  await drawAnew(full!, {})
+  for (let k = 1; k <= 7; k++) player.drawPose(patchPose(standingPose(), { side: 8 * Math.sin(k), head: { yaw: 20 * Math.sin(k) } }), 1 / 24)
+  const [swung, stored] = [read(), structuredClone(player.getPose()!)]
+  for (let k = 1; k <= 5; k++) player.drawPose(patchPose(standingPose(), { side: -8 * Math.sin(k) }), 1 / 24)
+  if (!player.renderPose(stored)) failures.push('a stored frame of ornaments is refused')
+  tell('a stored frame of ornaments again', differing(swung, read(), 0), differing(swung, read(), 0) === 0)
+  player.replaceFigure(noDrop!)
+  if (player.renderPose(stored)) failures.push('a stored frame of a figure with another ornament is drawn')
+
+  // On a painted head.
+  const playback = document_ as unknown as { anchors: { face: { cx: number, y1: number } }, layers: Parameters<typeof layersBehind>[0]['layers'] }
+  const scale = figure.manifest.drawing.height / 1100
+  const place = { scale, x: middle - offsetX - playback.anchors.face.cx * scale, y: chin - playback.anchors.face.y1 * scale }
+  const manifest: VnextHeadManifest = { format: VNEXT_HEAD_FORMAT, version: VNEXT_HEAD_VERSION, playback: 'playback.json', atlas: 'atlas.png', place, back: layersBehind(playback) }
+  const seatOf = ({ seat: { at: [x, y, z] } }: VnextOrnament): [number, number] => {
+    const near = distance / (distance - z)
+    return [((x - middle) * near + middle - offsetX - place.x) / scale, ((-y - cy) * near + cy - place.y) / scale]
+  }
+  const held = (name: string, layer: string, more: Partial<VnextHeadOrnament> = {}): VnextHeadOrnament => ({ key: name, layer, at: [seatOf(figure.surfaces.find(s => s.part.name === name)!.part.ornament!)], ...more })
+  const [front, back] = ['front-hair', manifest.back[0]!]
+  const before = { ornaments: [held('pin', front), held('drop', front)] }
+  const [plain, shown] = [await draw(none!, {}, before), await draw(full!, {}, before)]
+  const count = differing(plain, shown)
+  tell('ornaments on a painted head', count, count > 1500)
+  tell('ornaments it does not hold', differing(plain, await draw(full!, {}, {})), differing(plain, await draw(full!, {}, {})) === 0)
+  const [a, b] = [middleOf(bare, stand), middleOf(plain, shown)]
+  const off = Math.hypot(a[0] - b[0], a[1] - b[1])
+  tell('how far they are from where the own head has them', off, off < 6)
+  // They go with it, and stay before it.
+  for (const [what, patch] of Object.entries({ 'to the left': { head: { yaw: -20 } }, 'to the right': { head: { yaw: 20 } }, 'and leaned': { side: 6, head: { yaw: 10, nod: 8, roll: 14 } } })) {
+    const [without, turned] = [await draw(none!, patch, before), await draw(full!, patch, before)]
+    const seen = differing(without, turned)
+    const [x, y] = middleOf(without, turned)
+    tell(`ornaments on a painted head turned ${what}`, seen, seen > count * 0.5 && Math.hypot(x - b[0], y - b[1]) > 4)
+  }
+  // Under the hair less of them shows, behind the figure none.
+  const covered = (over: string[]) => ({ ornaments: [held('pin', 'face', { over }), held('drop', 'face', { over })] })
+  const underHair = await draw(full!, {}, covered([front]))
+  const uncovered = differing(plain, underHair)
+  tell('ornaments under the hair', uncovered, uncovered < count * 0.8)
+  // Of two each has its own hair over it.
+  const apart = await draw(full!, {}, { ornaments: [held('pin', 'face', { over: [front] }), held('drop', 'face', { over: ['nose'] })] })
+  const [drop, pin] = [differing(apart, underHair), differing(apart, shown)]
+  tell('one of two ornaments no longer under the hair', drop, drop > 50)
+  tell('the other still under it', pin, pin > 1000)
+  const onBack = { ornaments: [held('clasp', back, { behind: true })] }
+  tell('a clasp on the hair behind', differing(await draw(none!, {}, onBack), await draw(full!, {}, onBack)), differing(await draw(none!, {}, onBack), await draw(full!, {}, onBack)) < 20)
+  // One wide enough shows on both sides of the head, and nowhere before it.
+  const wide = (of: VnextFigure): VnextFigure => ({ ...of, surfaces: of.surfaces.map(s => s.part.name === 'clasp' ? { ...s, positions: s.positions.map((v, o) => o % 3 === 0 ? middle + (v - middle) * 11 : v) } : s) })
+  const [without, beside] = [await draw(none!, {}, onBack, 1), await draw(wide(await worn(figure, 1, ['pin', 'drop'])), {}, onBack, 1)]
+  const sides = [0, 0, 0]
+  for (let i = 0; i < beside.length; i += 4) {
+    if (Math.abs(beside[i + 1]! - without[i + 1]!) > 8) sides[Math.floor(i / 4 % WIDTH / WIDTH * 3)]!++
+  }
+  tell('a wide clasp on the hair behind, to the left', sides[0]!, sides[0]! > 100)
+  tell('a wide clasp on the hair behind, before the head', sides[1]!, sides[1]! < 20)
+  tell('a wide clasp on the hair behind, to the right', sides[2]!, sides[2]! > 100)
+
+  // A stored frame has them where the head had them.
+  await drawAnew(full!, {}, before)
+  for (let k = 1; k <= 7; k++) player.drawPose(patchPose(standingPose(), { side: 8 * Math.sin(k), head: { yaw: 20 * Math.sin(k), roll: 10 * Math.cos(k) } }), 1 / 24, { face: { autoBlink: false, hairWind: false } })
+  const [last, frame] = [read(), structuredClone(player.getPose()!)]
+  for (let k = 1; k <= 5; k++) player.drawPose(patchPose(standingPose(), { head: { yaw: -20 * Math.sin(k) } }), 1 / 24)
+  if (!player.renderPose(frame)) failures.push('a stored frame of ornaments on a painted head is refused')
+  const again = read()
+  tell('a stored frame of them again', differing(last, again, 0), differing(last, again, 0) === 0)
+
+  player.dispose()
+  gl.getExtension('WEBGL_lose_context')?.loseContext()
+  return failures
+}

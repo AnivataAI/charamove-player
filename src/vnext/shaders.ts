@@ -365,6 +365,49 @@ void main() {
 }
 `
 
+/**
+ * What is worn on the head: painted from the drawing, and once it has turned from further in at its sides. Its soft
+ * edges are laid over what is there, so that a thin wire stays one.
+ */
+const ORNAMENT_BODY = /* glsl */`
+in vec3 v_drawn;
+in vec2 v_light;
+in vec2 v_repaint;       // the drawing x its side is painted from, and how much
+in float v_depth;
+uniform Picture u_picture;
+uniform float u_fine;    // texels to a drawing pixel
+uniform float u_sided;   // how far it has turned to a side
+uniform ivec2 u_tag;
+uniform vec4 u_view;
+uniform sampler2D u_over;    // the hair that lies over it
+uniform vec4 u_overPlace;    // where that is as the viewer sees it; no width without any
+layout(location = 0) out vec4 o_color;
+layout(location = 1) out uint o_tag;
+vec4 painted(vec2 drawn) {
+  vec2 at = (drawn - u_picture.place.xy) * u_fine + 0.5 * u_fine;
+  return textureLod(u_atlas, (clamp(at, vec2(0.5), u_picture.place.zw - 0.5) + u_picture.at) / vec2(textureSize(u_atlas, 0)), 0.0);
+}
+void main() {
+  vec4 color = painted(v_drawn.xy);
+  float share = v_repaint.y * u_sided;
+  if (share > 0.004) {
+    vec4 side = painted(vec2(v_repaint.x, v_drawn.y));
+    float alpha = mix(color.a, side.a, share);
+    if (alpha > 0.0) color = vec4(mix(color.rgb * color.a, side.rgb * side.a, share) / alpha, alpha);
+  }
+  if (color.a < 8.0 / 255.0) discard;
+  float light = clamp(1.0 + 0.3 * (max(-0.3, v_light.x) - max(-0.3, v_light.y)), 0.7, 1.12);
+  color.rgb = min(vec3(1.0), color.rgb * light) * color.a;
+  if (u_overPlace.z > 0.0) {
+    // The hair is there already: what is laid on leaves it as it was.
+    vec4 over = textureLod(u_over, (gl_FragCoord.xy / u_view.zw + u_view.xy - u_overPlace.xy) / u_overPlace.zw, 0.0);
+    color.rgb = color.rgb * (1.0 - over.a) + over.rgb * color.a;
+  }
+  o_color = color;
+  o_tag = packTag(u_tag.x, u_tag.y, v_depth);
+}
+`
+
 /** A pass over every pixel, from the tags. */
 export const WHOLE_VERTEX = /* glsl */`#version 300 es
 void main() {
@@ -381,6 +424,7 @@ precision highp usampler2D;
 export const surfaceFragment = HEAD + TAG + PICTURES + SURFACE_BODY
 export const handFragment = HEAD + TAG + HAND_BODY
 export const headFragment = HEAD + TAG + HEAD_BODY
+export const ornamentFragment = HEAD + TAG + PICTURES + ORNAMENT_BODY
 
 /** Marks each sample in front of a neighbour far enough behind it: where a line is to go. */
 export const linesFragment = `${HEAD}${TAG}${TRAITS}${/* glsl */`

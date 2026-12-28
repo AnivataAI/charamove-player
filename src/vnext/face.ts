@@ -17,9 +17,25 @@ export interface HeadTurn { yaw: number, nod: number, roll: number }
 
 /**
  * The pictures of a head: what hangs behind the figure, all the rest, and both at once, which tells what the head shows
- * where the rest is opaque: a face may be painted over with the hair behind it.
+ * where the rest is opaque: a face may be painted over with the hair behind it. Each `over` is the hair alone that lies
+ * over an ornament, or over several.
  */
-export type HeadPicture = 'back' | 'front' | 'whole'
+export type HeadPicture = 'back' | 'front' | 'whole' | `over${number}`
+
+/** An ornament the head's pictures leave to a surface of the figure's own. */
+export interface HeldOrnament {
+  /** What the figure's part calls it. */
+  key: string
+  /** The points of the drawing it is held by, the first where it is fixed. */
+  at: readonly (readonly [number, number])[]
+  /** It hangs behind the figure. */
+  behind: boolean
+  /** The picture of the hair that lies over it; null for none. */
+  over: HeadPicture | null
+}
+
+/** How far each of an ornament's points has been taken, in drawing pixels, right and down. */
+export interface Held { key: string, moved: [number, number][] }
 
 /** A part of the drawing, in drawing pixels. */
 export interface Region { x: number, y: number, w: number, h: number }
@@ -45,6 +61,10 @@ export interface HeadPainter {
   pivot: readonly [number, number]
   /** The part of the drawing its pictures cover. */
   region: () => Region
+  /** The ornaments it holds. */
+  ornaments: readonly HeldOrnament[]
+  /** How far the head is turned as it now stands, which may be less than it was asked, and where it has taken its ornaments. */
+  holding: () => { turn: HeadTurn, ornaments: readonly Held[] }
   /** The head as last drawn, as data restore() draws again; null before. */
   state: () => unknown
   /** False for the state of another head. */

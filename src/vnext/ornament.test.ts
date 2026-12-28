@@ -1,0 +1,209 @@
+import type { VnextManifest, VnextOrnament } from './format'
+import type { LooseState } from './motion'
+import type { VnextPose } from './pose'
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { ADORNED, BROAD, madeFigure, madeHand } from './figure.test-support'
+import { readHandMesh, readSurfaces } from './load'
+import { FigureMotion } from './motion'
+import { headHold } from './neck'
+import { patchPose, standingPose } from './pose'
+
+const DEG = Math.PI / 180
+
+function made(build = ADORNED, change?: (manifest: VnextManifest) => void) {
+  const { manifest, geometry } = madeFigure(build)
+  change?.(manifest)
+  const hand = madeHand()
+  const motion = new FigureMotion(manifest, readSurfaces(manifest, geometry.buffer), readHandMesh(hand.manifest, hand.geometry.buffer))
+  const { center: [cx, cy], distance, offsetX } = manifest.drawing
+  const of = (name: string) => motion.surfaces.find(s => s.surface.part.name === name)!
+  const seen = (points: ArrayLike<number>, v: number): [number, number] => {
+    const size = distance / (distance - points[v * 3 + 2]!)
+    return [cx + (points[v * 3]! - cx) * size - offsetX, cy + (-points[v * 3 + 1]! - cy) * size]
+  }
+  return {
+    manifest,
+    motion,
+    of,
+    seen: (name: string, v: number) => seen(of(name).points, v),
+    /** Where each vertex shows in the drawing, less where it was drawn: the furthest. */
+    offDrawing: (name: string) => {
+      const { points, surface: { drawn } } = of(name)
+      return Math.max(...Array.from({ length: points.length / 3 }, (_, v) => {
+        const [x, y] = seen(points, v)
+        return Math.hypot(x - drawn[v * 3]!, y - drawn[v * 3 + 1]!)
+      }))
+    },
+  }
+}
+const middle = (points: ArrayLike<number>, from = 0, to = points.length / 3) => [0, 1, 2].map(z => Array.from({ length: to - from }, (_, i) => points[(from + i) * 3 + z]!).reduce((a, b) => a + b, 0) / (to - from)) as [number, number, number]
+const apart = (points: ArrayLike<number>, a: number, b: number) => Math.hypot(...[0, 1, 2].map(z => points[a * 3 + z]! - points[b * 3 + z]!))
+/** A painted head that holds the ornaments and has turned and moved them. */
+function painter({ drawing, landmarks, parts }: VnextManifest, turn = { yaw: 0, nod: 0, roll: 0 }, moved: [number, number] = [0, 0], keys = ['pin', 'drop', 'clasp']) {
+  const { center: [cx, cy], distance, offsetX } = drawing
+  const at = ({ seat: { at: [x, y, z] } }: VnextOrnament) => [(x - cx) * distance / (distance - z) + cx - offsetX, (-y - cy) * distance / (distance - z) + cy] as const
+  const held = parts.flatMap(({ ornament }) => ornament && keys.includes(ornament.key) ? [{ key: ornament.key, at: [at(ornament)], behind: false, over: null }] : [])
+  return {
+    pivot: [cx - offsetX, landmarks.chin + 30] as const,
+    ornaments: held,
+    holding: () => ({ turn, ornaments: held.map(({ key }) => ({ key, moved: [moved] })) }),
+  }
+}
+
+test('standing, what is worn on the head is where it was drawn', () => {
+  const { motion, offDrawing, of } = made()
+  motion.update(standingPose(), 0)
+  for (const name of ['pin', 'clasp']) assert.ok(offDrawing(name) < 0.05, `${name}: ${offDrawing(name)}`)
+  assert.ok(offDrawing('drop') < 1.5, `${offDrawing('drop')}`)
+  assert.ok(of('pin').ornament!.shown && of('pin').ornament!.facing > 0.8 && of('clasp').ornament!.facing < -0.99)
+  // And under a painted head that stands still as well.
+  motion.settle()
+  motion.update(standingPose(), 0, () => headHold(motion.trunk, motion.manifest.drawing, painter(motion.manifest)))
+  for (const name of ['pin', 'clasp']) assert.ok(offDrawing(name) < 0.05, `${name}, held: ${offDrawing(name)}`)
+  assert.ok(offDrawing('drop') < 1.5, `held: ${offDrawing('drop')}`)
+})
+
+test('a stiff ornament turns with the head as one piece, in thickness too', () => {
+  const { motion, of } = made()
+  motion.update(standingPose(), 0)
+  const before = of('pin').points.slice()
+  for (const patch of [{ head: { yaw: 30 } }, { head: { nod: 14, roll: 20 } }, { yaw: 25, side: 8, turn: 60, head: { yaw: -30 } }]) {
+    motion.update(patchPose(standingPose(), patch), 2)
+    const { points } = of('pin')
+    assert.ok(apart(middle(points), 0, 0) === 0 && Math.hypot(...middle(points).map((v, z) => v - middle(before)[z]!)) > 5, JSON.stringify(patch))
+    for (const [a, b] of [[0, 1], [0, 2], [0, 4], [0, 7], [3, 4]] as const) assert.ok(Math.abs(apart(points, a, b) - apart(before, a, b)) < 1e-3)
+  }
+})
+
+test('what hangs goes on hanging down when the head leans, and turns after it when it goes round', () => {
+  const { motion, of } = made()
+  const hung = (pose: VnextPose) => {
+    motion.settle()
+    motion.update(pose, 0)
+    const { points } = of('drop')
+    return { first: middle(points, 0, 8), second: middle(points, 8, 16), across: [points[3]! - points[0]!, points[5]! - points[2]!] as const }
+  }
+  const upright = hung(standingPose())
+  const leaned = hung(patchPose(standingPose(), { head: { roll: 24 } }))
+  assert.ok(Math.hypot(leaned.first[0] - upright.first[0], leaned.first[1] - upright.first[1]) > 10, 'it goes along with the head')
+  assert.ok(Math.abs(leaned.second[0] - leaned.first[0]) < 1.5 && leaned.first[1] - leaned.second[1] > 28, `${leaned.first} ${leaned.second}`)
+  const round = hung(patchPose(standingPose(), { turn: 40 }))
+  assert.ok(Math.abs(Math.atan2(round.across[1], round.across[0]) + 40 * DEG) < 0.03 || Math.abs(Math.atan2(round.across[1], round.across[0]) - 40 * DEG) < 0.03, `${Math.atan2(round.across[1], round.across[0]) / DEG}`)
+})
+
+test('it swings after a quick turn, no further than it may, and comes to rest', () => {
+  const { motion, of } = made()
+  motion.update(standingPose(), 0)
+  const rest = of('drop').points.slice()
+  let [most, last] = [0, 0]
+  for (let i = 0; i < 360; i++) {
+    const wild = i < 90 ? Math.sin(i / 60 * 2 * Math.PI * 2.5) : 0
+    motion.update(patchPose(standingPose(), { side: wild * 8, head: { yaw: wild * 30, roll: wild * 20 } }), i % 3 === 0 ? 2 : 1)
+    const { points } = of('drop')
+    assert.ok(points.every(Number.isFinite))
+    const [a, b] = [middle(points, 0, 8), middle(points, 8, 16)]
+    const off = Math.atan2(Math.hypot(a[0] - b[0], a[2] - b[2]), a[1] - b[1])
+    assert.ok(off < 0.95, `${off}`)
+    if (wild) most = Math.max(most, off)
+    last = Math.max(...points.map((v, k) => Math.abs(v - rest[k]!)))
+  }
+  assert.ok(most > 0.1, `${most}`)
+  assert.ok(last < 0.2, `${last}`)
+})
+
+test('a body it would hang in pushes it out of the way', () => {
+  const hung = (solids: boolean) => {
+    // A ball just where it hangs.
+    const { motion, manifest } = made(ADORNED, (m) => {
+      const { swing } = m.parts.find(p => p.name === 'drop')!.ornament!
+      const [x, y, z] = swing!.joints[2]!
+      swing!.solids = solids ? [{ on: 'trunk', at: [x - 12, y, z], radii: [15, 15, 15] }] : []
+    })
+    motion.update(standingPose(), 0)
+    const { swing } = manifest.parts.find(p => p.name === 'drop')!.ornament!
+    return { end: motion.looseState().ornaments![0]!.slice(6, 9), ball: swing!.solids[0]?.at }
+  }
+  const [free, pushed] = [hung(false), hung(true)]
+  assert.ok(pushed.end[0]! > free.end[0]! + 5, `${pushed.end} ${free.end}`)
+  assert.ok(Math.hypot(...pushed.end.map((v, z) => v - pushed.ball![z]!)) > 15 + 6 - 1)
+})
+
+test('stored frames are drawn again to the last bit, in any order, on another player', () => {
+  for (const held of [false, true]) {
+    const [first, again] = [made(), made()]
+    const pose = (i: number) => patchPose(standingPose(), { side: 6 * Math.sin(i / 7), turn: i, head: { yaw: 25 * Math.sin(i / 5), roll: 15 * Math.sin(i / 9) } })
+    const hold = ({ motion }: typeof first, i: number) => held ? () => headHold(motion.trunk, motion.manifest.drawing, painter(motion.manifest, { yaw: 0.4 * Math.sin(i / 5), nod: 0.1, roll: 0.2 }, [Math.sin(i / 5) * 12, 2])) : undefined
+    const frames: { loose: LooseState, points: Float32Array[], light: Float32Array[] }[] = []
+    const shown = ({ of }: typeof first) => ({ points: ['pin', 'drop', 'clasp'].map(name => of(name).points.slice()), light: ['pin', 'drop', 'clasp'].map(name => of(name).light.slice()) })
+    for (let i = 0; i < 50; i++) {
+      // Frames of no step, of one and of several.
+      first.motion.update(pose(i), [1, 0, 2, 5][i % 4]!, hold(first, i))
+      // They go through a file.
+      const stored = JSON.stringify(first.motion.looseState())
+      frames.push({ loose: JSON.parse(stored) as LooseState, ...shown(first) })
+    }
+    for (const i of [49, 3, 17, 17, 0, 32]) {
+      const { loose, points, light } = frames[i]!
+      assert.ok(again.motion.fits(loose))
+      again.motion.restore(pose(i), loose, hold(again, i))
+      assert.deepEqual(shown(again), { points, light }, `frame ${i}`)
+    }
+  }
+})
+
+test('stored frames of another figure, or broken ones, do not fit', () => {
+  const { motion } = made()
+  motion.update(standingPose(), 0)
+  const loose = motion.looseState()
+  const { ornaments, ...without } = loose
+  assert.ok(motion.fits(loose))
+  assert.equal(motion.fits(without), false)
+  assert.equal(made(BROAD).motion.fits(loose), false)
+  assert.equal(motion.fits({ ...loose, ornaments: [ornaments![0]!.slice(1)] }), false)
+  assert.equal(motion.fits({ ...loose, ornaments: [ornaments![0]!.map((v, i) => i === 4 ? Number.NaN : v)] }), false)
+})
+
+test('a painted head takes them where it has taken the place each was painted at, turned as it is', () => {
+  const { motion, of, seen, manifest } = made()
+  motion.update(standingPose(), 0)
+  const { distance } = manifest.drawing
+  const at = [seen('pin', 4), seen('drop', 4)]
+  const face = (points: ArrayLike<number>) => Math.atan2(points[5 * 3 + 2]! - points[4 * 3 + 2]!, points[5 * 3]! - points[4 * 3]!)
+  motion.settle()
+  motion.update(standingPose(), 0, () => headHold(motion.trunk, manifest.drawing, painter(manifest, undefined, [14, -9])))
+  for (const [i, name] of ['pin', 'drop'].entries()) {
+    const now = seen(name, 4)
+    assert.ok(Math.abs(now[0] - at[i]![0] - 14) < 0.6 && Math.abs(now[1] - at[i]![1] + 9) < 0.6, `${name}: ${now} from ${at[i]}`)
+  }
+  const flat = face(of('pin').points)
+  motion.update(standingPose(), 0, () => headHold(motion.trunk, manifest.drawing, painter(manifest, { yaw: 25 * DEG, nod: 0, roll: 0 }, [14, 0])))
+  assert.ok(Math.abs(Math.abs(face(of('pin').points) - flat) - 25 * DEG) < 1e-4)
+  // Its seat is seen just there, however it is turned.
+  const { seat } = manifest.parts.find(p => p.name === 'pin')!.ornament!
+  const hold = headHold(motion.trunk, manifest.drawing, painter(manifest, { yaw: 0.4, nod: -0.2, roll: 0.3 }, [14, 5]))(manifest.parts.find(p => p.name === 'pin')!.ornament!)!
+  const [x, y, z] = [0, 1, 2].map(r => hold[r * 4]! * seat.at[0] + hold[r * 4 + 1]! * seat.at[1] + hold[r * 4 + 2]! * seat.at[2] + hold[r * 4 + 3]!) as [number, number, number]
+  const [cx, cy] = manifest.drawing.center
+  const size = distance / (distance - z)
+  const own = distance / (distance - seat.at[2])
+  assert.ok(Math.abs((x - cx) * size - (seat.at[0] - cx) * own - 14) < 1e-6)
+  assert.ok(Math.abs((-y - cy) * size - (-seat.at[1] - cy) * own - 5) < 1e-6)
+})
+
+test('one that a painted head does not hold is not shown', () => {
+  const { motion, of, offDrawing } = made()
+  motion.update(standingPose(), 0, () => headHold(motion.trunk, motion.manifest.drawing, painter(motion.manifest, undefined, undefined, ['clasp'])))
+  assert.deepEqual(['pin', 'drop', 'clasp'].map(name => of(name).ornament!.shown), [false, false, true])
+  const loose = motion.looseState()
+  assert.deepEqual(loose.ornaments, [[]])
+  // The head shows painted whichever of a pin and its drop it does not hold; the other is there all the same, in its place.
+  for (const [keys, shown] of [[['pin'], [true, false]], [['drop'], [false, true]]] as const) {
+    motion.settle()
+    motion.update(standingPose(), 0, () => headHold(motion.trunk, motion.manifest.drawing, painter(motion.manifest, undefined, undefined, [...keys])))
+    assert.deepEqual(['pin', 'drop'].map(name => of(name).ornament!.shown), shown)
+    assert.ok(offDrawing(keys[0]) < 1.5)
+  }
+  assert.ok(motion.fits(loose))
+  motion.update(standingPose(), 0)
+  assert.ok(of('pin').ornament!.shown && of('drop').ornament!.shown)
+})

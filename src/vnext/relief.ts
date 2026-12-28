@@ -6,6 +6,7 @@ import type { Region } from './face'
 import type { VnextManifest } from './format'
 import type { VnextSurface } from './load'
 import type { TrunkMotion } from './trunk'
+import { clamp, mix } from './math'
 
 export const RELIEF_COLUMNS = 40
 export const RELIEF_ROWS = 48
@@ -16,6 +17,8 @@ const REACH = 0.25
 const CLEAR = 5
 /** How far what hangs behind the figure stands off its back. */
 const BACK_CLEAR = 30
+/** How far what is worn on the head stands before it at least. */
+const BEFORE = 1.5
 /** How deep a head without any surface of its own is taken to be. */
 const UNKNOWN = 40
 
@@ -133,6 +136,36 @@ export class HeadRelief {
         depths[i + 1] = back
       }
     }
+  }
+
+  /**
+   * How much nearer than it lies something on the head is to be taken to be, so that it stands before the front where it
+   * is seen: `points` are as the viewer sees them, of which the vertices at `of` count. None where it does already.
+   */
+  lift(place: Readonly<Region>, points: Float32Array, of: Uint32Array): number {
+    const { depths, manifest: { drawing: { center: [cx, cy], distance } } } = this
+    let most = 0
+    for (const o of of) {
+      const z = points[o + 2]!
+      const near = distance / (distance - z)
+      const column = clamp(((points[o]! - cx) * near + cx - place.x) / place.w * RELIEF_COLUMNS - 0.5, 0, RELIEF_COLUMNS - 1.001)
+      const row = clamp(((-points[o + 1]! - cy) * near + cy - place.y) / place.h * RELIEF_ROWS - 0.5, 0, RELIEF_ROWS - 1.001)
+      const [c, r] = [Math.floor(column), Math.floor(row)]
+      const at = (r * RELIEF_COLUMNS + c) * 2
+      const below = at + RELIEF_COLUMNS * 2
+      const front = mix(mix(depths[at]!, depths[at + 2]!, column - c), mix(depths[below]!, depths[below + 2]!, column - c), row - r)
+      most = Math.max(most, front + BEFORE - z)
+    }
+    return most
+  }
+
+  /** How deep the back is where the viewer sees a point. */
+  behind(place: Readonly<Region>, [x, y, z]: readonly [number, number, number]): number {
+    const { center: [cx, cy], distance } = this.manifest.drawing
+    const near = distance / (distance - z)
+    const column = clamp(Math.floor(((x - cx) * near + cx - place.x) / place.w * RELIEF_COLUMNS), 0, RELIEF_COLUMNS - 1)
+    const row = clamp(Math.floor(((-y - cy) * near + cy - place.y) / place.h * RELIEF_ROWS), 0, RELIEF_ROWS - 1)
+    return this.depths[(row * RELIEF_COLUMNS + column) * 2 + 1]!
   }
 
   private about(surface: VnextSurface): Uint32Array {

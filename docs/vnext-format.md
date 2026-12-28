@@ -96,12 +96,12 @@ The second arm's drawing coordinates are mirrored onto the first's side.
 | `role` | all | what it goes with, below |
 | `material` | all | `skin`, `cloth`, `band`, `garment`, `ornament`, `head`, `hand` or `lock`: which edges get a line, which cast a little shade on what is behind, how strongly light tells |
 | `side` | on an arm, a leg or a foot, and a strand held by an arm | 0 the picture's left, 1 its right; refused on any other part |
-| `bias` | all | how far in front of where it lies it is drawn, so that layers that touch keep their order |
+| `bias` | all | how far in front of where it lies it is drawn, so that layers that touch keep their order; an `ornament` is held before the head by itself, and its bias is not read |
 | `positions` | all but `hand`, `palm` | accessor, 3 to a vertex: figure space on the trunk and head, the shared arm's space on an arm, between y −2048 and 1024; on a strand, across from its middle, 0, and depth |
 | `handVertices` | `palm` | accessor, 1 to a vertex: which of the shared hand's vertices it is |
-| `drawn` | all but `hand` | accessor, 3 to a vertex: drawing x and y, and 0 on the front to 1 on the back |
+| `drawn` | all but `hand` | accessor, 3 to a vertex: drawing x and y, and 0 on the front to 1 on the back; on an `ornament` §3.4 |
 | `triangles` | all but `hand` | accessor, 3 to a triangle |
-| `picture` | all but `hand` | what is painted on it: `x`, `y`, `w`, `h`, where it lies in the drawing, and `u`, `v`, where its corner is in the atlas; one texel is one drawing pixel |
+| `picture` | all but `hand` | what is painted on it: `x`, `y`, `w`, `h`, where it lies in the drawing, and `u`, `v`, where its corner is in the atlas; one texel is one drawing pixel, but on an `ornament` that says otherwise (`fine`) |
 | `plain` | optional | the same without the lines that belong to a hanging arm; shown as the arm lifts |
 | `back` | optional | what is seen from behind |
 | `ring` | `arm`, `sleeve`; optional on others | vertices to a ring, at least 3, for a surface built of rings round an arm, at most 1024 of them, one after another from the shoulder down. A ring's vertices all have one y and are evenly spaced round the arm, the first at its +x side, a quarter on the one nearest the viewer (−z), then −x, then the far side. As the arm lifts, a worn ring's far side is painted from its near side; the arm's own skin has its `back` for that. Everything of the legs has it, §3.3 |
@@ -112,6 +112,7 @@ The second arm's drawing coordinates are mirrored onto the first's side.
 | `split` | optional | drawing x that parts the picture between the arms: each half shows `plain` as its own arm lifts |
 | `neck` | optional, on the `body` | at least two rows `[y, left, right]` in the drawing, every y below the one before: where the neck's own colour is. What the drawing has beside it is outline and hair, so as the body or the head turns its sides are painted from within, down to the last row |
 | `pin` | `charm` | the point it swings from, figure space |
+| `ornament` | `ornament` | what is worn on the head, §3.4 |
 | `strand` | `strand` | `rows`, `columns`: how its vertices lie, row after row; `line`: its middle as drawn, `[x, y, depth]` a row, at least 4; `from`: what holds it, `trunk`, `head` or `arm` |
 
 A hanging sleeve hides its own back and inside. For a raised arm `raised` has:
@@ -127,7 +128,7 @@ Blood shows on the raised cloth where the hanging sleeve is stained. Without `ra
 Roles: `body` (skin of trunk and neck), `trunk` (worn on it), `head`, `backHair`, `arm` (its skin; every figure has
 one a side), `band` (close round an arm), `sleeve`, `cape` (over the shoulder, following the arm later), `hand` (the
 shared one), `palm` (wound round the hand), `strand` (a loose end or a lock of hair, simulated), `charm` (a stiff
-ornament that swings); and of the legs `leg`, `foot`, `onLeg`, `onFoot`, `pelvis`, `skirt` (§3.3).
+ornament that swings), `ornament` (worn on the head, §3.4); and of the legs `leg`, `foot`, `onLeg`, `onFoot`, `pelvis`, `skirt` (§3.3).
 
 **A package shows the figure dressed.** The format has no switch that takes a garment or a band off, and the player
 offers none: what lies under a garment is only as finished as the layer over it needs. A maker keeps the pictures of
@@ -169,6 +170,36 @@ than the drawing shows, and are not to be cut down to it. On a `skirt`, which mu
 | `hemEven` | how far the hem's heights may differ and still be one line that the folds run down to; absent where it hangs in points |
 | `open` | it is open: its far side shows only where `plain` has cloth |
 | `gaps` | the drawing shows gaps between its folds, which close as it turns |
+
+### 3.4 What is worn on the head
+
+A pin, glasses, a ring round the hair, a drop from an ear: a part with the role `ornament`, a closed surface in figure
+space as it was drawn. It is taken along by the head as one stiff piece, by where its seat goes. `ornament` has:
+
+| Field | Meaning |
+|---|---|
+| `key` | what a painted head calls it (§6). Parts with one key are one ornament, on one seat |
+| `seat` | `at`: the point of the head's surface it is fixed at; `out` and `up`: the way out of the head there and the way up along it, unit vectors square to each other. All in figure space |
+| `from` | optional: the key of the ornament it hangs from. It has the same seat, and goes where that one is taken if the head holds that one too |
+| `onBackHair` | optional: it goes with the hair behind the head |
+| `box` | where it is in the drawing: left, top, right, bottom |
+| `fine` | texels of its picture to a drawing pixel. The picture's `x` and `y` are drawing pixels all the same, its `w` and `h` texels |
+| `swing` | for one that hangs, below |
+| `sides` | with `swing`, accessor, 2 to a vertex: the drawing x its colour is taken from once it is turned, further in than the edge it was drawn with, and how far it goes over to that, 0 to 1 |
+
+One that hangs is a chain of stiff pieces. The third number of `drawn` is a vertex's piece, counted from the top, and
+between two pieces how far it is on the way to the next. `swing` has:
+
+| Field | Meaning |
+|---|---|
+| `joints` | the pin, and the end of each piece: figure space, 2 to 32 |
+| `masses`, `radii` | of each piece: only how the masses are to one another tells; how far a piece keeps off what it must not go into |
+| `metre` | units to a metre, which is how fast it swings |
+| `solids` | at most 16 bodies it stays out of, and over a figure's ornaments joints times one more than solids no more than 1024 in all: `on` the `head` or the `trunk`, `at` their middle, `radii` half widths |
+| `lies` | optional: it lies on hair, and goes no further into it than it was drawn |
+
+It hangs down whatever the head does, is turned with the head round its own length, and swings no further than 43° from
+plumb. Its picture's edges are soft; no line is drawn round it.
 
 ## 4. `hand.json`
 
@@ -218,7 +249,7 @@ There is no package entry for this player yet: it is reached by its source path.
 ## 6. A painted head
 
 A package of [format.md](format.md) made from the same picture has a head with a face that moves. It can stand in for the
-figure's own: a folder with `head.json`, and beside it that package's playback document and its atlas as they are.
+figure's own: a folder with `head.json`, and beside it that package's playback document and its atlas, as they are but for its ornaments.
 
 | Field | Meaning |
 |---|---|
@@ -227,6 +258,8 @@ figure's own: a folder with `head.json`, and beside it that package's playback d
 | `playback`, `atlas` | the two files' names, as in §1 |
 | `place` | where it lies in the drawing: a point of the package's canvas is `scale` times itself, and `x` and `y` on |
 | `back` | the names of the layers that hang behind the figure; the head's others are drawn before what they cover |
+| `ornaments` | optional: the figure's ornaments (§3.4) this head holds, below |
+| `hidden` | optional: the names of layers that are not shown, since all they had is among the `ornaments` |
 
 ```ts
 import { loadVnextHead } from './src/vnext/head'
@@ -259,7 +292,13 @@ drawn as ever, and a page that does not import `src/vnext/head.ts` does not carr
 - **The wind.** The pose's `wind` blows its hair to the same side as what hangs on the figure, while `physics` is on, and
   on top of the breeze. It blows it less far than the loose ends, and no further past 1.2, since the hair would come off
   what is painted under it: a head with nothing behind the ear shows a slit there in the breeze already, and a wider one
-  in the wind. Ornaments and earrings on the head do not feel it. After a `cut` all of it starts from hanging still.
+  in the wind. What is worn on the head does not feel it, painted or modelled. After a `cut` all of it starts from hanging still.
+- **Ornaments.** Where the figure has something worn on the head modelled, the package's atlas has it taken out and `head.json`
+  says where it was: `key`, the `layer` that showed it, `at`, one or more points of the canvas it was painted at, `behind`
+  if that layer is one of `back`, and `over`, the names of the layers of hair painted later that lie over it, of which a head
+  may have four different lists, each the head drawn once more in every frame. The figure's surface is then drawn where
+  the layer has taken those points (or, if it hangs from another the head holds, where that one's were), turned as far as the head is painted turned, before the head and under that hair. One the
+  head does not hold is not drawn: the head shows it painted. `over` says nothing of one that is `behind`.
 - `blood` does not show on a painted head.
 - `getPose()` keeps the head as it stood, so `renderPose()` draws the frame again, but for a glint on jewellery, which is
   only drawn live. The frame after it takes the face and the hair on from where they were before, not from the stored one.
@@ -268,7 +307,10 @@ drawn as ever, and a page that does not import `src/vnext/head.ts` does not carr
 
 `vnext-pack head` finds `place` by itself, from the two heads as painted, looking at places all over them, and prints how
 many of those look otherwise in the two and by how much the others are apart, in drawing pixels. It refuses two that are
-not of one picture: more than half of the places look otherwise, or they are more than 2 apart.
+not of one picture: more than half of the places look otherwise, or they are more than 2 apart. If the figure has
+ornaments it looks for each of them among the head's layers, by colour, and takes it out: hair painted beneath comes to
+light, and where there is none the hair about it is drawn on; the face behind glasses
+or an ear-ring is left to show. With more than four different lists of hair over them the least of it is left out. It prints which layers had each, and which it did not find.
 
 ## 7. Tools
 
@@ -281,7 +323,7 @@ tsx scripts/vnext-preview.ts <packages dir> [--port N]
 tsx scripts/vnext-check-gl.ts [--software] [--engine chromium|firefox|webkit]
 ```
 
-`vnext-pack` converts what the offline pipeline makes, legs included if the scene has them; `vnext-compare` draws that pipeline's own test frames and tells
+`vnext-pack` converts what the offline pipeline makes, legs and what is worn on the head included if the scene has them; `vnext-compare` draws that pipeline's own test frames and tells
 how far apart the pictures are. The player follows that pipeline as frozen on 2026-12-28 (1228r). `vnext-preview` is a page with sliders; `vnext-check-gl` draws a made-up figure on a
 real WebGL2.
 

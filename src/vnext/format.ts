@@ -48,6 +48,7 @@ export type VnextRole =
   | 'onFoot'
   | 'pelvis' // what is seen between the legs and under the skirt
   | 'skirt' // hangs from the waist and lies on the legs, simulated
+  | 'ornament' // worn on the head: stiff, or hanging from it and simulated
 
 export interface VnextStrand {
   rows: number
@@ -66,6 +67,42 @@ export interface VnextRaised {
   lining?: [number, number, number]
   /** Two to a column of the drawing, from x 0 on: the drawing y of the front's lower edge and of the back's. */
   edges: VnextAccessor
+}
+
+/** What an ornament that hangs keeps out of: a body with half widths `radii`, that goes with the head or the trunk. */
+export interface VnextSolid { on: 'head' | 'trunk', at: [number, number, number], radii: [number, number, number] }
+
+/** An ornament that hangs: a chain of stiff pieces. For each vertex `drawn` tells its piece third, and between two pieces how far on the way. */
+export interface VnextSwing {
+  /** Figure space: the pin, and then the lower end of each piece. */
+  joints: [number, number, number][]
+  /** Of each piece: how heavy it is against the others, and how thick. */
+  masses: number[]
+  radii: number[]
+  /** Figure units to a metre: how soon it swings. */
+  metre: number
+  solids: VnextSolid[]
+  /** It lies on hair, and goes no further into it than it was drawn. */
+  lies?: boolean
+}
+
+/** A thing worn on the head: a surface of its own, closed all round. */
+export interface VnextOrnament {
+  /** What a painted head calls it (head.json). One made of several parts has them all under its key, on the same seat. */
+  key: string
+  /** The point on the head it is fixed at, in figure space, the way out of the head there and the way up along it, a unit long each. */
+  seat: { at: [number, number, number], out: [number, number, number], up: [number, number, number] }
+  /** The key of the ornament it hangs from: it goes where that is taken, and has the same seat. */
+  from?: string
+  /** It is fixed to the hair behind the neck, and not to the head. */
+  onBackHair?: boolean
+  /** Where it was drawn: left, top, right, bottom. */
+  box: [number, number, number, number]
+  /** Texels of its picture to a drawing pixel. */
+  fine: number
+  swing?: VnextSwing
+  /** Two to a vertex, for one that hangs: the drawing x its side is painted from once it has turned, and how much. */
+  sides?: VnextAccessor
 }
 
 export interface VnextPart {
@@ -113,6 +150,7 @@ export interface VnextPart {
   neck?: [number, number, number][]
   pin?: [number, number, number]
   strand?: VnextStrand
+  ornament?: VnextOrnament
   /** For a skirt that is open: its far side shows only where `plain` has cloth, and is painted from there. */
   open?: boolean
   /** For cloth with gaps the drawing shows between its folds: they close as it turns. */
@@ -210,7 +248,7 @@ export interface VnextHandManifest {
 }
 
 const MATERIALS: ReadonlySet<string> = new Set<VnextMaterial>(['skin', 'cloth', 'band', 'garment', 'ornament', 'head', 'hand', 'lock'])
-const ROLES: ReadonlySet<string> = new Set<VnextRole>(['body', 'trunk', 'head', 'backHair', 'arm', 'band', 'sleeve', 'cape', 'hand', 'palm', 'strand', 'charm', 'leg', 'foot', 'onLeg', 'onFoot', 'pelvis', 'skirt'])
+const ROLES: ReadonlySet<string> = new Set<VnextRole>(['body', 'trunk', 'head', 'backHair', 'arm', 'band', 'sleeve', 'cape', 'hand', 'palm', 'strand', 'charm', 'leg', 'foot', 'onLeg', 'onFoot', 'pelvis', 'skirt', 'ornament'])
 const ON_ARM: ReadonlySet<string> = new Set<VnextRole>(['arm', 'band', 'sleeve', 'cape', 'hand', 'palm'])
 const ON_LEG: ReadonlySet<string> = new Set<VnextRole>(['leg', 'foot', 'onLeg', 'onFoot'])
 
@@ -263,6 +301,12 @@ const MOST_RINGS = 1024
 /** The shared arm's heights that something on an arm may lie between. */
 const ARM_LOW = -2048
 const ARM_HIGH = 1024
+
+/** Joints of what hangs on the head at most, and bodies it keeps out of: both are gone through many times a frame. */
+const MOST_JOINTS = 32
+const MOST_SOLIDS = 16
+/** Joints times solids, one more for none, over all of a figure's ornaments: what a step of them takes to work out. */
+const MOST_SWINGING = 1024
 
 type Json = Record<string, unknown>
 function object(value: unknown, field: string): Json {
@@ -348,6 +392,53 @@ function readLegs(value: unknown): Json {
   const [left, right] = legs.bones as VnextLeg[]
   above(right!.hip[0], left!.hip[0], 'legs.bones[1].hip')
   return legs
+}
+
+/** What the player relies on of an ornament. */
+function readOrnament(value: unknown, drawn: VnextAccessor, bytes: number, field: string): Json {
+  const { count } = drawn
+  const o = object(value, field)
+  if (typeof o.key !== 'string' || o.key === '') throw new VnextPackageError(`${field}.key`, 'This figure package has an ornament without a key')
+  if (o.from !== undefined && typeof o.from !== 'string') throw new VnextPackageError(`${field}.from`, 'This figure package is malformed')
+  const seat = object(o.seat, `${field}.seat`)
+  for (const way of ['at', 'out', 'up']) numbers(seat[way], 3, `${field}.seat.${way}`)
+  const [out, up] = [seat.out, seat.up] as number[][]
+  const along = out!.reduce((sum, v, z) => sum + v * up![z]!, 0)
+  // Taken along they are told anew from both; on one line, or of no length, they would tell of no turn.
+  if ([out!, up!].some(way => Math.abs(Math.hypot(...way) - 1) > 0.01) || Math.abs(along) > 0.5) throw new VnextPackageError(`${field}.seat`, 'This figure package has an ornament whose seat has no way out or up')
+  numbers(o.box, 4, `${field}.box`)
+  const [left, top, right, bottom] = o.box as number[]
+  above(right, left!, `${field}.box`)
+  above(bottom, top!, `${field}.box`)
+  numbers([o.fine], 1, `${field}.fine`)
+  above(o.fine, 0, `${field}.fine`)
+  if (o.swing === undefined) {
+    if (o.sides !== undefined) throw new VnextPackageError(`${field}.sides`, 'This figure package has sides on an ornament that does not hang')
+    return o
+  }
+  const at = `${field}.swing`
+  const swing = object(o.swing, at)
+  rows(swing.joints, 3, 2, `${at}.joints`)
+  const joints = swing.joints as number[][]
+  if (joints.length > MOST_JOINTS) throw new VnextPackageError(`${at}.joints`, `This figure package has an ornament of more than ${MOST_JOINTS} joints`)
+  joints.forEach((joint, i) => i > 0 && above(Math.hypot(...joint.map((v, z) => v - joints[i - 1]![z]!)), 1e-3, `${at}.joints[${i}]`))
+  if (drawn.min![2]! < 0 || drawn.max![2]! > joints.length - 2) throw new VnextPackageError(`${field.replace(/\.ornament$/, '')}.drawn`, 'This figure package has an ornament with a vertex on a piece it does not have')
+  for (const each of ['masses', 'radii']) {
+    numbers(swing[each], joints.length - 1, `${at}.${each}`)
+    ;(swing[each] as number[]).forEach((v, i) => above(v, 0, `${at}.${each}[${i}]`))
+  }
+  numbers([swing.metre], 1, `${at}.metre`)
+  above(swing.metre, 0, `${at}.metre`)
+  if (!Array.isArray(swing.solids) || swing.solids.length > MOST_SOLIDS) throw new VnextPackageError(`${at}.solids`, `This figure package needs a list of at most ${MOST_SOLIDS}`)
+  swing.solids.forEach((value, i) => {
+    const solid = object(value, `${at}.solids[${i}]`)
+    if (solid.on !== 'head' && solid.on !== 'trunk') throw new VnextPackageError(`${at}.solids[${i}].on`, 'This figure package is malformed')
+    numbers(solid.at, 3, `${at}.solids[${i}].at`)
+    numbers(solid.radii, 3, `${at}.solids[${i}].radii`)
+    ;(solid.radii as number[]).forEach(v => above(v, 0, `${at}.solids[${i}].radii`))
+  })
+  if (accessor(o.sides, 'u16', 2, bytes, `${field}.sides`) !== count) throw new VnextPackageError(`${field}.sides`, 'This figure package has a vertex without its side')
+  return o
 }
 
 /** What the player relies on of a surface of the legs. */
@@ -457,6 +548,8 @@ export function readVnextManifest(value: unknown): VnextManifest {
       rows(p.neck, 3, 2, `${field}.neck`)
       rising(p.neck as [number, ...number[]][], `${field}.neck`)
     }
+    if ((role === 'ornament') !== (p.ornament !== undefined)) throw new VnextPackageError(`${field}.ornament`, 'This figure package has an ornament that is not one')
+    if (role === 'ornament') readOrnament(p.ornament, p.drawn as VnextAccessor, bytes, `${field}.ornament`)
     if (role === 'charm') numbers(p.pin, 3, `${field}.pin`)
     if (strand) {
       if (!['trunk', 'head', 'arm'].includes(strand.from as string) || ![strand.rows, strand.columns].every(n => Number.isInteger(n) && (n as number) > 0) || (strand.rows as number) * (strand.columns as number) !== count) throw new VnextPackageError(`${field}.strand`, 'This figure package has a broken strand')
@@ -468,6 +561,13 @@ export function readVnextManifest(value: unknown): VnextManifest {
     if (!(m.parts as VnextPart[]).some(p => p.role === 'arm' && p.side === side)) throw new VnextPackageError('parts', 'This figure package is missing an arm')
     if (legs && (m.parts as VnextPart[]).filter(p => p.role === 'leg' && p.side === side).length !== 1) throw new VnextPackageError('parts', 'This figure package needs one surface to a leg')
   }
+  const ornaments = (m.parts as VnextPart[]).flatMap(p => p.ornament ?? [])
+  const keys = new Set(ornaments.map(o => o.key))
+  for (const { key, from } of ornaments) {
+    if (from !== undefined && (from === key || !keys.has(from))) throw new VnextPackageError('parts', 'This figure package has an ornament that hangs from one it does not have')
+  }
+  const swinging = ornaments.reduce((sum, { swing }) => sum + (swing ? swing.joints.length * (swing.solids.length + 1) : 0), 0)
+  if (swinging > MOST_SWINGING) throw new VnextPackageError('parts', 'This figure package has too much that swings on its head')
   const skirts = (m.parts as VnextPart[]).filter(p => p.role === 'skirt')
   if (skirts.length > 1) throw new VnextPackageError('parts', 'This figure package has more than one skirt')
   const garments = (m.parts as VnextPart[]).filter(p => p.role === 'trunk' && p.material === 'garment')

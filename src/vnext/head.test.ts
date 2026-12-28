@@ -1,17 +1,29 @@
 import type { Anime25DPlayback } from '../package/types'
 import type { VnextHeadManifest } from './head'
+import type { StagedLayer } from './holding'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { BROAD, madeFigure, madeHand, SKIRTED, SLIGHT } from './figure.test-support'
 import { isOfHead } from './format'
 import { headLayers, headRegion, layersBehind, readVnextHeadManifest, stagedLayers, VNEXT_HEAD_FORMAT, VNEXT_HEAD_VERSION } from './head'
+import { Holding } from './holding'
 import { readHandMesh, readSurfaces } from './load'
 import { FigureMotion } from './motion'
 import { headPlace, headTurnOn } from './neck'
 import { patchPose, standingPose } from './pose'
 import { HeadRelief, RELIEF_COLUMNS, RELIEF_ROWS } from './relief'
 import { TrunkMotion } from './trunk'
+
+/** Two squares of the other player's stage, 100 wide, side by side: the second has gone 5 to the right and is turned a quarter round. */
+function staged(): StagedLayer[] {
+  const square = (x: number) => [x, 0, x + 100, 0, x, 100, x + 100, 100]
+  const indices = [0, 1, 2, 1, 3, 2]
+  return [
+    { source: { name: 'a' }, rest: square(0), deformed: [0, 0, 100, 20, 0, 100, 100, 120], indices, layerTransform: [1, 0, 0, 0, 1, 0, 0, 0, 1] },
+    { packageName: 'b', source: { name: 'renamed' }, rest: square(100), deformed: square(105), indices, layerTransform: [0, 1, 0, -1, 0, 0, 0, 0, 1] },
+  ]
+}
 
 const DEG = Math.PI / 180
 const MANIFEST: VnextHeadManifest = { format: VNEXT_HEAD_FORMAT, version: VNEXT_HEAD_VERSION, playback: 'playback.json', atlas: 'atlas.png', place: { scale: 1, x: 0, y: 0 }, back: ['back-hair'] }
@@ -37,6 +49,14 @@ test('a head package is read whole or refused by the place that is wrong', () =>
     ['back', { back: [1] }],
     ['back', { back: undefined }],
   ]
+  const pin = { key: 'pin', layer: 'front-hair', at: [[1, 2]] }
+  const held = { ...MANIFEST, hidden: ['headwear'], ornaments: [pin, { ...pin, key: 'other', behind: false, over: ['front-hair'] }] }
+  assert.deepEqual(readVnextHeadManifest(structuredClone(held)), held)
+  wrong.push(['hidden', { hidden: [1] }], ['ornaments', { ornaments: {} }], ['ornaments[1]', { ornaments: [pin, pin] }])
+  for (const patch of [{ key: 1 }, { layer: undefined }, { at: [] }, { at: [[1]] }, { at: [[1, Number.NaN]] }, { behind: 1 }, { over: true }, { over: [1] }]) wrong.push(['ornaments[0]', { ornaments: [{ ...pin, ...patch }] }])
+  // Each set of hair over an ornament is one more picture to draw in every frame.
+  wrong.push(['ornaments', { ornaments: Array.from({ length: 5 }, (_, i) => ({ ...pin, key: `${i}`, over: [`hair ${i}`] })) }])
+  assert.doesNotThrow(() => readVnextHeadManifest({ ...MANIFEST, ornaments: Array.from({ length: 9 }, (_, i) => ({ ...pin, key: `${i}`, over: ['a', 'b'] })) }))
   for (const [field, patch] of wrong) assert.throws(() => readVnextHeadManifest({ ...MANIFEST, ...patch }), { field }, JSON.stringify(patch))
   for (const value of [null, 'x', 3]) assert.throws(() => readVnextHeadManifest(value), { field: 'manifest' })
 })
@@ -250,4 +270,20 @@ test('the neck goes on up behind the jaw only under a painted head', () => {
   motion.raiseNeck(false)
   assert.deepEqual(at(), before)
   assert.ok(above > 0, 'the made-up neck reaches above the chin')
+})
+
+test('an ornament goes with the place in the layer it was painted on, or the nearest there is', () => {
+  const ornaments = [
+    { key: 'inside', layer: 'a', at: [[50, 50], [100, 100], [130, 100]] as [number, number][] },
+    { key: 'turned', layer: 'b', at: [[150, 50]] as [number, number][] },
+  ]
+  const [inside, turned] = new Holding(staged(), { ...MANIFEST, ornaments }).read(2, 0)
+  const near = (a: readonly (readonly number[])[], b: number[][]) => a.forEach((point, i) => point.forEach((v, c) => assert.ok(Math.abs(v - b[i]![c]!) < 1e-9, JSON.stringify(a))))
+  assert.equal(inside!.key, 'inside')
+  near(inside!.moved, [[0, 20], [0, 40], [0, 40]])
+  // (155, 50) turned a quarter round is (-50, 155).
+  near(turned!.moved, [[-400, 210]])
+  // Of a breath the head is held in none.
+  near(new Holding(staged(), { ...MANIFEST, ornaments }).read(1, 3)[0]!.moved, [[0, 13], [0, 23], [0, 23]])
+  assert.deepEqual(new Holding(staged(), MANIFEST).read(1, 0), [])
 })

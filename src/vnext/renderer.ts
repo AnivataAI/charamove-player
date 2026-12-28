@@ -1,16 +1,17 @@
 // The graphics card's half of a vNext frame: draws a FigureMotion's surfaces (shaders.ts tells how).
 
-import type { HeadPainter, HeadPicture, Region } from './face'
-import type { VnextManifest, VnextPart, VnextPicture } from './format'
+import type { Program } from './card'
+import type { VnextManifest, VnextOrnament, VnextPart, VnextPicture } from './format'
+import type { HeadSheet } from './headcard'
 import type { VnextFigure, VnextHand } from './load'
 import type { FigureMotion, PosedSurface } from './motion'
-import type { HeadRelief } from './relief'
 import { FigureError } from '../package/errors'
+import { bindPicture, makeProgram, sampling } from './card'
 import { isLow, isOfHead, isOnArm } from './format'
+import { HeadCard } from './headcard'
 import { Lens } from './lens'
 import { clamp, onLine, smoothstep } from './math'
-import { RELIEF_COLUMNS, RELIEF_ROWS } from './relief'
-import { finishFragment, handFragment, HEAD_VERTEX, headFragment, KIND, linesFragment, SURFACE_VERTEX, surfaceFragment, TRAIT, WHOLE_VERTEX } from './shaders'
+import { DEPTH_RANGE, finishFragment, handFragment, KIND, linesFragment, ornamentFragment, SURFACE_VERTEX, surfaceFragment, TRAIT, WHOLE_VERTEX } from './shaders'
 
 /** Where the canvas looks: the drawing's point at its middle (figure x, drawing y), and canvas pixels to a drawing unit. */
 export interface VnextView { x: number, y: number, scale: number }
@@ -26,7 +27,6 @@ const TRUNK_UNIT = 3
 /** And the heights told by the drawing's columns here (load.ts). */
 const HEIGHTS_UNIT = 4
 
-interface Program { program: WebGLProgram, at: Record<string, WebGLUniformLocation | null> }
 interface Drawn {
   posed: PosedSurface
   part: VnextPart
@@ -38,22 +38,18 @@ interface Drawn {
   tag: [number, number]
   /** Its first row in the table of heights, and how many columns that has. */
   heights: [number, number]
+  /** Of an ornament, where in its points the vertices are that are seen to lie before the head. */
+  before?: Uint32Array
 }
-interface Sheet { program: Program, vao: WebGLVertexArrayObject, depths: WebGLBuffer, buffers: WebGLBuffer[], count: number, textures: Record<HeadPicture, WebGLTexture> }
 interface Target { width: number, height: number, color: WebGLTexture, tags: WebGLTexture, lines: WebGLTexture, depth: WebGLRenderbuffer, frame: WebGLFramebuffer, lineFrame: WebGLFramebuffer }
-
-/** A painted head as it is to be drawn: where its pictures lie as the viewer sees them, and how deep. */
-export interface HeadSheet {
-  painter: HeadPainter
-  relief: HeadRelief
-  place: Readonly<Region>
-}
 
 export class VnextRenderer {
   private readonly surface: Program
   private readonly hand: Program
+  /** What is worn on the head is drawn with, on a figure that has any. */
+  private readonly ornament: Program | null = null
   /** What a painted head is drawn with, once there is one. */
-  private sheet: Sheet | null = null
+  private sheet: HeadCard | null = null
   private readonly lines: Program
   private readonly finish: Program
   private readonly textures: WebGLTexture[] = []
@@ -78,10 +74,11 @@ export class VnextRenderer {
     this.lens = new Lens(figure.manifest)
     this.most = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE) as number, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number)
     try {
-      this.surface = this.program(SURFACE_VERTEX, surfaceFragment)
-      this.hand = this.program(SURFACE_VERTEX, handFragment)
-      this.lines = this.program(WHOLE_VERTEX, linesFragment)
-      this.finish = this.program(WHOLE_VERTEX, finishFragment)
+      this.surface = makeProgram(gl, SURFACE_VERTEX, surfaceFragment)
+      this.hand = makeProgram(gl, SURFACE_VERTEX, handFragment)
+      if (motion.surfaces.some(s => s.ornament)) this.ornament = makeProgram(gl, SURFACE_VERTEX, ornamentFragment)
+      this.lines = makeProgram(gl, WHOLE_VERTEX, linesFragment)
+      this.finish = makeProgram(gl, WHOLE_VERTEX, finishFragment)
       this.whole = gl.createVertexArray()!
       this.atlas = this.texture(figure.atlas)
       this.blood = figure.blood && this.texture(figure.blood)
@@ -107,31 +104,6 @@ export class VnextRenderer {
     }
   }
 
-  private program(vertex: string, fragment: string): Program {
-    const { gl } = this
-    const program = gl.createProgram()
-    for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
-      const shader = gl.createShader(type)!
-      gl.shaderSource(shader, source)
-      gl.compileShader(shader)
-      gl.attachShader(program, shader)
-      gl.deleteShader(shader)
-    }
-    gl.linkProgram(program)
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) {
-      const why = [...gl.getAttachedShaders(program) ?? []].map(s => gl.getShaderInfoLog(s)).join('\n') || gl.getProgramInfoLog(program)
-      gl.deleteProgram(program)
-      throw new FigureError('anime25dPlaybackFailed', { reason: why ?? '' })
-    }
-    const at: Program['at'] = {}
-    const count = gl.isContextLost() ? 0 : gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS) as number
-    for (let i = 0; i < count; i++) {
-      const { name } = gl.getActiveUniform(program, i)!
-      at[name] = gl.getUniformLocation(program, name)
-    }
-    return { program, at }
-  }
-
   private texture(source: ImageBitmap): WebGLTexture {
     const { gl } = this
     if (source.width > this.most || source.height > this.most) throw new FigureError('anime25dPlaybackFailed')
@@ -143,7 +115,7 @@ export class VnextRenderer {
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, source)
-    this.sampling(gl.LINEAR)
+    sampling(gl, gl.LINEAR)
     return texture
   }
 
@@ -155,16 +127,8 @@ export class VnextRenderer {
     this.textures.push(texture)
     gl.bindTexture(gl.TEXTURE_2D, texture)
     gl.texStorage2D(gl.TEXTURE_2D, 1, format, columns, rows)
-    this.sampling(gl.NEAREST)
+    sampling(gl, gl.NEAREST)
     return texture
-  }
-
-  private sampling(filter: number): void {
-    const { gl } = this
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
   }
 
   /** A surface's buffers. Where its vertices are and their light change each frame, unless the card carries it; the rest never. */
@@ -191,17 +155,16 @@ export class VnextRenderer {
     if (restNormal) attribute(5, 3, restNormal)
     attribute(2, 3, isHand ? this.sharedHand.painted : drawn)
     attribute(3, 1, posed.restLight)
-    if (isHand) { attribute(4, 2, Float32Array.from({ length: posed.light.length * 2 }, (_, k) => k % 2 === 0 ? this.sharedHand.positions[k / 2 * 3 + 1]! : 0))
-}
-    else if (hasSides(part)) {
+    if (hasSides(part)) {
       const { around, side } = sidesOf(drawn, part.ring!, part.role === 'foot')
       attribute(4, 2, around)
       attribute(6, 1, side)
     }
-    else if (part.ring && isWorn(part) && !handVertices) { attribute(4, 2, repainted(drawn, part.ring))
-}
-    else if (part.neck) { attribute(4, 2, neckWithin(drawn, part.neck))
-}
+    else {
+      const more = isHand ? Float32Array.from({ length: posed.light.length * 2 }, (_, k) => k % 2 === 0 ? this.sharedHand.positions[k / 2 * 3 + 1]! : 0)
+        : posed.surface.sides ?? (part.ring && isWorn(part) && !handVertices ? repainted(drawn, part.ring) : part.neck && neckWithin(drawn, part.neck))
+      if (more) attribute(4, 2, more)
+    }
     const indices = gl.createBuffer()
     buffers.push(indices)
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices)
@@ -209,7 +172,8 @@ export class VnextRenderer {
     gl.bindVertexArray(null)
     const above = this.figure.surfaces.slice(0, i).reduce((sum, s) => sum + (s.heights?.length ?? 0), 0)
     const kind = part.role === 'strand' && part.material !== 'lock' ? KIND.looseBand : KIND[part.material]
-    return { posed, part, vao, points, light, buffers, tag: [i + 1, kind], heights: [above, posed.surface.heights?.[0]?.length ?? 0] }
+    const before = part.ornament && beforeHead(posed.surface.positions, part.ornament)
+    return { ...(before && { before }), posed, part, vao, points, light, buffers, tag: [i + 1, kind], heights: [above, posed.surface.heights?.[0]?.length ?? 0] }
   }
 
   private sized(width: number, height: number): Target {
@@ -220,7 +184,7 @@ export class VnextRenderer {
       const made = gl.createTexture()
       gl.bindTexture(gl.TEXTURE_2D, made)
       gl.texStorage2D(gl.TEXTURE_2D, 1, format, width, height)
-      this.sampling(gl.NEAREST)
+      sampling(gl, gl.NEAREST)
       return made
     }
     const color = texture(gl.RGBA8)
@@ -285,7 +249,7 @@ export class VnextRenderer {
     this.useAtlas(this.blood ? blood : 0)
     let current: Program | null = null
     for (const drawn of this.drawn) {
-      if (head && isOfHead(drawn.part)) continue
+      if (drawn.posed.ornament || (head && isOfHead(drawn.part))) continue
       const program = drawn.part.role === 'hand' ? this.hand : this.surface
       if (program !== current) gl.useProgram(program.program)
       if (program !== current && program === this.hand) this.useHand()
@@ -293,16 +257,19 @@ export class VnextRenderer {
       current = program
       this.setPart(program, drawn, motion)
       gl.bindVertexArray(drawn.vao)
-      if (drawn.light) {
-        gl.bindBuffer(gl.ARRAY_BUFFER, drawn.points)
-        gl.bufferSubData(gl.ARRAY_BUFFER, 0, drawn.posed.points)
-        gl.bindBuffer(gl.ARRAY_BUFFER, drawn.light)
-        gl.bufferSubData(gl.ARRAY_BUFFER, 0, drawn.posed.light)
-      }
+      this.fill(drawn)
       gl.drawElements(gl.TRIANGLES, drawn.posed.triangles.length, gl.UNSIGNED_SHORT, 0)
     }
 
-    if (head) this.drawHead(head, [view.x - width / 2 / view.scale, view.y - height / 2 / view.scale, scale, scale], target)
+    const looking = [view.x - width / 2 / view.scale, view.y - height / 2 / view.scale, scale, scale] as const
+    if (head) {
+      const card = this.sheet ??= new HeadCard(gl)
+      card.take(head.painter)
+      card.lay('back', head, looking, target)
+      this.drawOrnaments(looking, target, head, true)
+      card.lay('front', head, looking, target)
+    }
+    this.drawOrnaments(looking, target, head, false)
 
     gl.disable(gl.DEPTH_TEST)
     gl.bindVertexArray(this.whole)
@@ -328,102 +295,71 @@ export class VnextRenderer {
     gl.bindVertexArray(null)
   }
 
-  /** The sheet a painted head is drawn on: a grid with a vertex in the middle of each cell of its relief, stretched to its edges. */
-  private makeSheet(): Sheet {
+  /** Hands the card where a surface's vertices are and their light, unless it carries it itself. */
+  private fill({ light, points, posed }: Drawn): void {
     const { gl } = this
-    const program = this.program(HEAD_VERTEX, headFragment)
-    const vao = gl.createVertexArray()
-    gl.bindVertexArray(vao)
-    const buffer = (kind: number, data: BufferSource | number, usage: number) => {
-      const made = gl.createBuffer()
-      gl.bindBuffer(kind, made)
-      gl.bufferData(kind, data as BufferSource, usage)
-      return made
-    }
-    const across = (i: number, count: number) => i === 0 ? 0 : i === count - 1 ? 1 : (i + 0.5) / count
-    const cells = RELIEF_COLUMNS * RELIEF_ROWS
-    const places = buffer(gl.ARRAY_BUFFER, Float32Array.from({ length: cells * 2 }, (_, i) => i % 2 === 0 ? across((i / 2) % RELIEF_COLUMNS, RELIEF_COLUMNS) : across(Math.floor(i / 2 / RELIEF_COLUMNS), RELIEF_ROWS)), gl.STATIC_DRAW)
-    gl.enableVertexAttribArray(0)
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
-    const depths = buffer(gl.ARRAY_BUFFER, cells * 8, gl.STREAM_DRAW)
-    gl.enableVertexAttribArray(1)
-    gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 0, 0)
-    const triangles: number[] = []
-    for (let row = 0; row < RELIEF_ROWS - 1; row++) {
-      for (let column = 0; column < RELIEF_COLUMNS - 1; column++) {
-        const a = row * RELIEF_COLUMNS + column
-        triangles.push(a, a + 1, a + RELIEF_COLUMNS, a + 1, a + RELIEF_COLUMNS + 1, a + RELIEF_COLUMNS)
-      }
-    }
-    const indices = buffer(gl.ELEMENT_ARRAY_BUFFER, Uint16Array.from(triangles), gl.STATIC_DRAW)
-    gl.bindVertexArray(null)
-    const texture = () => {
-      const made = gl.createTexture()
-      gl.bindTexture(gl.TEXTURE_2D, made)
-      this.sampling(gl.LINEAR)
-      return made
-    }
-    return { program, vao, depths, buffers: [places, depths, indices], count: triangles.length, textures: { back: texture(), front: texture(), whole: texture() } }
+    if (!light) return
+    gl.bindBuffer(gl.ARRAY_BUFFER, points)
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, posed.points)
+    gl.bindBuffer(gl.ARRAY_BUFFER, light)
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, posed.light)
   }
 
-  /** Lays the head's pictures over the figure where they are nearer: first what hangs behind it, then the rest. */
-  private drawHead({ painter, relief, place }: HeadSheet, view: [number, number, number, number], target: Target): void {
-    const { gl } = this
-    const sheet = this.sheet ??= this.makeSheet()
-    const has = { back: false, front: false, whole: false }
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
-    painter.pictures((which, canvas) => {
-      gl.activeTexture(gl.TEXTURE0)
-      gl.bindTexture(gl.TEXTURE_2D, sheet.textures[which])
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, canvas)
-      has[which] = true
-    })
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
-    const { program, at } = sheet.program
-    gl.useProgram(program)
-    gl.uniform4f(at.u_place!, place.x, place.y, place.w, place.h)
-    gl.uniform4f(at.u_view!, ...view)
-    gl.uniform2f(at.u_size!, target.width, target.height)
-    gl.bindVertexArray(sheet.vao)
-    gl.bindBuffer(gl.ARRAY_BUFFER, sheet.depths)
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, relief.depths)
+  /**
+   * Draws what is worn on the head, over all that is there already. A painted head is as deep as a figure's roughly is:
+   * what it holds is brought before it, but for what has turned away from the viewer; and what hangs behind the figure
+   * (`behind`) is laid flat on the hair there.
+   */
+  private drawOrnaments(looking: readonly [number, number, number, number], { width, height }: Target, head: HeadSheet | null, behind: boolean): void {
+    const { gl, ornament: program } = this
+    if (!program) return
+    const { at } = program
+    const { center: [cx, cy], distance } = this.figure.manifest.drawing
+    gl.useProgram(program.program)
+    gl.uniform3f(at.u_eye!, cx, cy, distance)
+    gl.uniform4f(at.u_view!, ...looking)
+    gl.uniform2f(at.u_size!, width, height)
+    // They are as the viewer sees them already.
+    gl.uniform2f(at.u_whole!, 1, 0)
+    gl.uniform1f(at.u_middle!, 0)
+    gl.uniform2f(at.u_lens!, this.lens.from, this.lens.to)
+    gl.uniform1i(at.u_carried!, 0)
+    this.bind(TRUNK_UNIT, this.trunk, at.u_trunk!)
+    this.bind(0, this.atlas, at.u_atlas!)
+    gl.enable(gl.BLEND)
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
-    for (const half of ['back', 'front'] as const) {
-      if (!has[half]) continue
-      this.bind(0, sheet.textures[half], at.u_head!)
-      this.bind(1, sheet.textures[half === 'front' && has.whole ? 'whole' : half], at.u_whole!)
-      gl.uniform1f(at.u_back!, half === 'back' ? 1 : 0)
-      gl.uniform1i(at.u_tagging!, 0)
-      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.NONE])
-      gl.enable(gl.BLEND)
-      gl.depthMask(false)
-      gl.drawElements(gl.TRIANGLES, sheet.count, gl.UNSIGNED_SHORT, 0)
-      gl.uniform1i(at.u_tagging!, 1)
-      gl.drawBuffers([gl.NONE, gl.COLOR_ATTACHMENT1])
-      gl.disable(gl.BLEND)
-      gl.depthMask(true)
-      gl.drawElements(gl.TRIANGLES, sheet.count, gl.UNSIGNED_SHORT, 0)
+    for (const drawn of this.drawn) {
+      const { part: { ornament, picture }, posed } = drawn
+      if (!ornament || !posed.ornament!.shown) continue
+      const held = head?.painter.ornaments.find(({ key }) => key === ornament.key)
+      if ((held?.behind ?? false) !== behind) continue
+      const { place } = head ?? {}
+      const over = held?.over ? this.sheet?.picture(held.over) : null
+      this.bind(1, over ?? this.atlas, at.u_over!)
+      gl.uniform4f(at.u_overPlace!, ...(over && place ? [place.x, place.y, place.w, place.h] as const : [0, 0, 0, 0] as const))
+      gl.uniform4f(at['u_picture.place']!, picture!.x, picture!.y, picture!.w, picture!.h)
+      gl.uniform2f(at['u_picture.at']!, picture!.u, picture!.v)
+      gl.uniform1f(at.u_fine!, ornament.fine)
+      gl.uniform1f(at.u_sided!, posed.ornament!.sided)
+      gl.uniform2i(at.u_tag!, ...drawn.tag)
+      gl.uniform1f(at.u_bias!, head && !behind ? head.relief.lift(head.place, posed.points, drawn.before!) * smoothstep(...AWAY, posed.ornament!.facing) : 0)
+      if (behind) flatten(gl, posed.points, point => head!.relief.behind(head!.place, point))
+      gl.bindVertexArray(drawn.vao)
+      this.fill(drawn)
+      gl.drawElements(gl.TRIANGLES, posed.triangles.length, gl.UNSIGNED_SHORT, 0)
+      gl.depthRange(0, 1)
     }
-    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1])
+    gl.disable(gl.BLEND)
   }
 
   /** Lets go of what a painted head was drawn with. */
   dropHead(): void {
-    const { gl, sheet } = this
-    if (!sheet) return
-    gl.deleteProgram(sheet.program.program)
-    gl.deleteVertexArray(sheet.vao)
-    for (const buffer of sheet.buffers) gl.deleteBuffer(buffer)
-    for (const texture of Object.values(sheet.textures)) gl.deleteTexture(texture)
+    this.sheet?.dispose()
     this.sheet = null
   }
 
   private bind(unit: number, texture: WebGLTexture, at: WebGLUniformLocation): void {
-    const { gl } = this
-    gl.activeTexture(gl.TEXTURE0 + unit)
-    gl.bindTexture(gl.TEXTURE_2D, texture)
-    gl.uniform1i(at, unit)
+    bindPicture(this.gl, unit, texture, at)
   }
 
   private useAtlas(blood: number): void {
@@ -503,11 +439,38 @@ export class VnextRenderer {
     this.drawn.length = 0
     for (const texture of this.textures) gl.deleteTexture(texture)
     this.textures.length = 0
-    for (const made of [this.surface, this.hand, this.lines, this.finish]) {
+    for (const made of [this.surface, this.hand, this.ornament, this.lines, this.finish]) {
       if (made) gl.deleteProgram(made.program)
     }
     if (this.whole) gl.deleteVertexArray(this.whole)
   }
+}
+
+/** From facing the viewer this much to this much, what is worn on the head is behind it once it has turned away. */
+const AWAY = [-0.3, -0.1] as const
+/** How far behind its seat, of its size, a vertex of an ornament lies at most to count as before the head: the arms of glasses go on back along it. */
+const BACK = 0.15
+/** Vertices of an ornament at most that are asked how the head lies about them. */
+const ASKED = 400
+
+/** Where in an ornament's points those of its vertices are that lie before the head, or on it: enough of them. */
+function beforeHead(positions: Float32Array, { seat: { at, out }, box: [left, top, right, bottom] }: VnextOrnament): Uint32Array {
+  const least = -BACK * Math.max(right - left, bottom - top)
+  const all = Uint32Array.from({ length: positions.length / 3 }, (_, v) => v * 3)
+    .filter(o => (positions[o]! - at[0]) * out[0] + (positions[o + 1]! - at[1]) * out[1] + (positions[o + 2]! - at[2]) * out[2] >= least)
+  const each = Math.ceil(all.length / ASKED)
+  return all.filter((_, i) => i % each === 0)
+}
+
+/** How thick what hangs behind the figure is left, and how far before the hair there its middle lies. */
+const FLAT = { share: 0.05, off: 2.5 }
+
+/** Has depths told so that a surface comes out all but flat, right before how deep `behind` tells it is there. */
+function flatten(gl: WebGL2RenderingContext, points: Float32Array, behind: (point: [number, number, number]) => number): void {
+  const middle: [number, number, number] = [0, 0, 0]
+  points.forEach((v, i) => middle[i % 3]! += v / (points.length / 3))
+  const from = 0.5 - (behind(middle) + FLAT.off - FLAT.share * middle[2]) / DEPTH_RANGE / 2
+  gl.depthRange(from - FLAT.share / 2, from + FLAT.share / 2)
 }
 
 /** Whether a part of the legs is painted anew round its sides. */

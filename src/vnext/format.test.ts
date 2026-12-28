@@ -1,7 +1,7 @@
 import type { VnextManifest, VnextPart } from './format'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { BROAD, madeFigure, madeHand, SKIRTED, SLEEVED, SLIGHT, TROUSERED } from './figure.test-support'
+import { ADORNED, BROAD, madeFigure, madeHand, SKIRTED, SLEEVED, SLIGHT, TROUSERED } from './figure.test-support'
 import { readVnextHandManifest, readVnextManifest, VnextPackageError } from './format'
 import { checkHandFits, readHandMesh, readSurfaces } from './load'
 
@@ -26,7 +26,7 @@ function at(name: string, build = SLIGHT): string {
 }
 
 test('a figure and a hand are read as they were written', () => {
-  for (const build of [SLIGHT, BROAD, { ...BROAD, height: 3000 }, SLEEVED, SKIRTED, TROUSERED]) {
+  for (const build of [SLIGHT, BROAD, { ...BROAD, height: 3000 }, SLEEVED, SKIRTED, TROUSERED, ADORNED]) {
     const { manifest, geometry } = madeFigure(build)
     const read = readVnextManifest(structuredClone(manifest))
     assert.deepEqual(read, manifest)
@@ -176,4 +176,39 @@ test('a figure whose palm is of a larger hand is refused', () => {
   const palm = { ...surfaces[0]!, handVertices: Uint16Array.of(0, 99) }
   checkHandFits([...surfaces, palm], { count: 100 })
   assert.throws(() => checkHandFits([...surfaces, palm], { count: 99 }), { name: 'VnextPackageError' })
+})
+
+test('an ornament that could not be held or swung is refused', () => {
+  const refused = (name: string, change: (ornament: Record<string, any>, m: VnextManifest) => void) => refusedFor(m => change(part(m, name).ornament!, m), ADORNED)
+  const [pin, drop] = [`${at('pin', ADORNED)}.ornament`, `${at('drop', ADORNED)}.ornament`]
+  assert.equal(refused('pin', () => {}), 'nothing')
+  assert.equal(refused('drop', o => delete o.sides), `${drop}.sides`)
+  assert.equal(refusedFor(m => delete part(m, 'pin').ornament, ADORNED), pin)
+  assert.equal(refusedFor(m => part(m, 'coat').ornament = part(m, 'pin').ornament, ADORNED), `${at('coat', ADORNED)}.ornament`)
+  assert.equal(refused('pin', o => o.key = ''), `${pin}.key`)
+  assert.equal(refused('pin', o => o.seat.at[1] = null), `${pin}.seat.at`)
+  assert.equal(refused('pin', o => o.seat.out = [0, 0, 2]), `${pin}.seat`)
+  assert.equal(refused('pin', o => o.seat.up = [...o.seat.out]), `${pin}.seat`)
+  assert.equal(refused('pin', o => o.box[2] = o.box[0]), `${pin}.box`)
+  assert.equal(refused('pin', o => o.fine = 0), `${pin}.fine`)
+  assert.equal(refused('pin', (o, m) => o.sides = part(m, 'drop').ornament!.sides), `${pin}.sides`)
+  assert.equal(refused('drop', o => o.from = 'another'), 'parts')
+  assert.equal(refused('drop', o => o.from = 'drop'), 'parts')
+  assert.equal(refused('drop', o => o.sides.count--), `${drop}.sides`)
+  assert.equal(refused('drop', o => o.swing.joints.length = 1), `${drop}.swing.joints`)
+  assert.equal(refused('drop', o => o.swing.joints = Array.from({ length: 33 }, (_, i) => [0, -i, 0])), `${drop}.swing.joints`)
+  assert.equal(refused('drop', o => o.swing.joints[2] = [...o.swing.joints[1]]), `${drop}.swing.joints[2]`)
+  assert.equal(refused('drop', o => o.swing.masses[1] = 0), `${drop}.swing.masses[1]`)
+  assert.equal(refused('drop', o => o.swing.radii.pop()), `${drop}.swing.radii`)
+  assert.equal(refused('drop', o => o.swing.metre = -1), `${drop}.swing.metre`)
+  assert.equal(refused('drop', o => o.swing.solids[0].on = 'arm'), `${drop}.swing.solids[0].on`)
+  // A vertex on a piece there is none of, and more than a frame has time for.
+  assert.equal(refusedFor(m => part(m, 'drop').drawn!.min![2] = -1, ADORNED), `${at('drop', ADORNED)}.drawn`)
+  assert.equal(refusedFor(m => part(m, 'drop').drawn!.max![2] = 1.5, ADORNED), `${at('drop', ADORNED)}.drawn`)
+  assert.equal(refused('drop', (o, m) => {
+    o.swing.solids = Array.from({ length: 16 }).fill(o.swing.solids[0])
+    m.parts.push(...Array.from({ length: 20 }, () => structuredClone(part(m, 'drop'))))
+  }), 'parts')
+  // Several parts may make one ornament.
+  assert.equal(refused('clasp', o => o.key = 'pin'), 'nothing')
 })

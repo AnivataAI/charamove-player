@@ -13,13 +13,15 @@ export interface MadeFigure { manifest: VnextManifest, geometry: Uint8Array<Arra
 export interface MadeHand { manifest: VnextHandManifest, geometry: Uint8Array<ArrayBuffer> }
 
 /** Everything about the figure that may differ from one to the next. */
-export interface Build { height: number, armScale: number, sleeveWidth: number, offsetX: number, legs?: 'skirt' | 'trousers', raised?: boolean }
+export interface Build { height: number, armScale: number, sleeveWidth: number, offsetX: number, legs?: 'skirt' | 'trousers', raised?: boolean, adorned?: boolean }
 export const SLIGHT: Build = { height: 1200, armScale: 0.55, sleeveWidth: 1.15, offsetX: 40 }
 export const BROAD: Build = { height: 1500, armScale: 0.75, sleeveWidth: 2.4, offsetX: 0 }
 export const SKIRTED: Build = { ...SLIGHT, legs: 'skirt' }
 /** Its sleeves are cloth all the way round, green inside. */
 export const SLEEVED: Build = { ...SLIGHT, sleeveWidth: 1.5, raised: true }
 export const TROUSERED: Build = { ...BROAD, legs: 'trousers' }
+/** It wears a pin on the side of its head, from which a drop of two pieces hangs, and a clasp on the hair behind. */
+export const ADORNED: Build = { ...SLIGHT, adorned: true }
 
 interface Mesh { points: number[], drawn: number[], triangles: number[] }
 
@@ -144,6 +146,34 @@ export function madeFigure(build: Build = SLIGHT): MadeFigure {
     plate.drawn.push(...draw(pin[0] + x, pin[1] + y, pin[2]), 0)
   }
   add({ name: 'charm', role: 'charm', material: 'ornament', bias: 10, pin }, plate)
+
+  if (build.adorned) {
+    /** A closed box round (x, y, z), `piece` told of each of its rows of corners from the top. */
+    const box = ([x, y, z]: readonly number[], [wide, high, deep]: readonly number[], piece: readonly [number, number]): Mesh => {
+      const mesh: Mesh = { points: [], drawn: [], triangles: [] }
+      for (let i = 0; i < 8; i++) {
+        const point = [x! + (i & 1 ? wide! : -wide!), y! + (i & 2 ? high! : -high!), z! + (i & 4 ? deep! : -deep!)] as const
+        mesh.points.push(...point)
+        mesh.drawn.push(...draw(...point), piece[i & 2 ? 0 : 1])
+      }
+      for (const [a, b, c, d] of [[4, 5, 7, 6], [1, 0, 2, 3], [5, 1, 3, 7], [0, 4, 6, 2], [6, 7, 3, 2], [0, 1, 5, 4]] as const) mesh.triangles.push(a, b, c, a, c, d)
+      return mesh
+    }
+    const turn = 0.6
+    const [out, up] = [[Math.sin(turn), 0, Math.cos(turn)], [0, 1, 0]] as [[number, number, number], [number, number, number]]
+    const seat = { at: [middle + half * 0.5 * Math.sin(turn), -0.12 * height, depth * Math.cos(turn)] as [number, number, number], out, up }
+    const [x, y, z] = seat.at
+    const seen = ([left, top]: readonly number[], [right, bottom]: readonly number[]): [number, number, number, number] => [...draw(left!, top!, z), ...draw(right!, bottom!, z)].map(Math.round) as [number, number, number, number]
+    add({ name: 'pin', role: 'ornament', material: 'ornament', bias: 0, ornament: { key: 'pin', seat, box: seen([x - 20, y + 20], [x + 20, y - 20]), fine: 1 } }, box([x, y, z + 6], [20, 20, 6], [0, 0]))
+    const joints = [0, 30, 60].map((down): [number, number, number] => [x, y - 15 - down, z + 10])
+    const pieces = joints.slice(1).map(([a, b, c], i) => box([a, b + 14, c], [8, 13, 4], [i, i]))
+    const drop: Mesh = { points: pieces.flatMap(piece => piece.points), drawn: pieces.flatMap(piece => piece.drawn), triangles: pieces.flatMap((piece, i) => piece.triangles.map(v => v + i * 8)) }
+    const sides = geometry.floats(drop.drawn.flatMap((v, i) => i % 3 === 0 ? [v, 1] : []), 2)
+    const swing = { joints, masses: [1, 2], radii: [6, 6], metre: 1100, solids: [{ on: 'head' as const, at: [middle, -0.13 * height, 0] as [number, number, number], radii: [half * 0.4, 0.1 * height, depth * 0.8] as [number, number, number] }] }
+    add({ name: 'drop', role: 'ornament', material: 'ornament', bias: 0, ornament: { key: 'drop', seat, from: 'pin', box: seen([x - 8, y - 16], [x + 8, y - 75]), fine: 1, swing, sides } }, drop)
+    const behind = { at: [middle, -0.1 * height, -depth] as [number, number, number], out: [0, 0, -1] as [number, number, number], up }
+    add({ name: 'clasp', role: 'ornament', material: 'ornament', bias: 0, ornament: { key: 'clasp', seat: behind, onBackHair: true, box: seen([middle - 15, -0.1 * height + 15], [middle + 15, -0.1 * height - 15]), fine: 1 } }, box([middle, -0.1 * height, -depth - 4], [15, 15, 4], [0, 0]))
+  }
 
   let legs: VnextLegs | undefined
   if (build.legs) {

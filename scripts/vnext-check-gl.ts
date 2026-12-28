@@ -30,17 +30,22 @@ async function main(): Promise<void> {
     ...(engine === 'firefox' ? { firefoxUserPrefs: { 'webgl.force-enabled': true } } : {}),
   })
   try {
-    const page = await browser.newPage()
     const errors: string[] = []
-    page.on('pageerror', error => errors.push(error.message))
-    page.on('console', message => message.type() === 'error' && errors.push(message.text()))
-    await page.addScriptTag({ content: bundled.outputFiles[0]!.text })
     const { anime25dPlayback } = JSON.parse(readFileSync(new URL('manifest.json', PAINTED), 'utf8')) as { anime25dPlayback: unknown }
     const atlas = `data:image/png;base64,${readFileSync(new URL('atlas.png', PAINTED)).toString('base64')}`
-    const report = await page.evaluate(([playback, atlas]) => (globalThis as any).VnextGl.run(playback, atlas), [anime25dPlayback, atlas]) as VnextGlReport
-    console.log(report.renderer)
-    for (const [name, count] of Object.entries(report.counts)) console.log(`${name.padEnd(42)} ${String(count).padStart(7)} pixels`)
-    const failures = [...report.failures, ...errors]
+    const failures: string[] = []
+    for (const part of ['run', 'runOrnaments']) {
+      const page = await browser.newPage()
+      page.on('pageerror', error => errors.push(error.message))
+      page.on('console', message => message.type() === 'error' && errors.push(message.text()))
+      await page.addScriptTag({ content: bundled.outputFiles[0]!.text })
+      const report = await page.evaluate(([part, playback, atlas]) => (globalThis as any).VnextGl[part as string](playback, atlas), [part, anime25dPlayback, atlas]) as Omit<VnextGlReport, 'renderer'> & Partial<VnextGlReport>
+      if (report.renderer) console.log(report.renderer)
+      for (const [name, count] of Object.entries(report.counts)) console.log(`${name.padEnd(42)} ${String(count).padStart(7)} pixels`)
+      failures.push(...report.failures)
+      await page.close()
+    }
+    failures.push(...errors)
     for (const failure of failures) console.error(`FAILED ${failure}`)
     if (failures.length > 0) process.exitCode = 1
   }

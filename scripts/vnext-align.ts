@@ -22,7 +22,7 @@ export interface Alignment {
 }
 
 /** What a head shows at rest: open eyes and a closed mouth. */
-const SHOWN = new Set([null, undefined, 'eyeOpen', 'mouthClose'])
+export const SHOWN = new Set([null, undefined, 'eyeOpen', 'mouthClose'])
 /** What a texel may cost at most, so that what one of the two alone has does not pull. */
 const MOST_COST = 0.3
 /** Places are alike that differ less than this. */
