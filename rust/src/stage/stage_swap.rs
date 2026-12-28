@@ -33,6 +33,9 @@ impl Stage {
         }
         self.jaw = last.jaw;
         self.brows = last.brows;
+        if self.brows_painted {
+            self.brows.0 = 0.0;
+        }
         self.rebound = last.rebound.clone();
         // What else of her is made anew does not start at rest, or as drawn, to be flung toward where the pose she is
         // taken in holds it: her skirt, knees and parts' sway settle there for her next two steps, her hair and what

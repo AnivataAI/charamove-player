@@ -179,7 +179,9 @@ public struct RigSceneMotion: Sendable {
         // taken in holds it (bodyFrames.ts `bind`, `moved`): her skirt and knees, her parts' sway, her hair and what hangs
         // from her start held there, still. Her first package (`init`) starts as ever.
         next.standing?.settleNext(); next.secondary.figure?.takeUnposed(); next.hangsStill = true
-        next.physics = physical; next.changes = changes; next.brows = brows; self = next
+        next.physics = physical; next.changes = changes; next.brows = brows
+        if next.document.browsPainted { next.brows.hide() }
+        self = next
     }
     /// The gestures each side ([L, R]) was drawn with (`armVariantGestures`).
     public var armGestures: [[String]] { zip(gestures.raisable,modelled.gestures).map { ($1 ?? []) + $0 } }
@@ -305,7 +307,7 @@ public struct RigSceneMotion: Sendable {
         var dirty = Set<Int>(), evaluated = Set<Int>()
         for i in bindings.layers.indices { try presentLayer(i,sample: sample,change: change,required: required,driver: input.driver,time: input.time,loop: input.loopSeconds,dirty: &dirty,evaluated: &evaluated) }
         var frame = try settle(input,sample: sample,change: change,opacities: opacities,visible: visibleIDs,worked: worked,dirty: dirty,evaluated: evaluated,lifts: gestures.lifts(time: visible.time))
-        frame.browsOverHair = brows.step(RigBrowsOverHair.target(visible.driver),time: visible.time)
+        frame.browsOverHair = brows.step(document.browsPainted ? 0 : RigBrowsOverHair.target(visible.driver),time: visible.time)
         // (Shown before she is ever stepped: where her head has them.)
         if !shown, switches.shares.isEmpty { moveLayers(input.driver,elapsed: .infinity) }
         frame.switched = switches.shares; shown = true
