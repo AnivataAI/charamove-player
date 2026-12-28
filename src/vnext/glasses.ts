@@ -13,6 +13,9 @@ const BENT = 0.012
 const FADES = 0.2
 /** From a turn of the head this far to this far, in radians, the arm of glasses there comes before the hair, if it is to. */
 const ARM_SHOWS = [0.05, 0.25] as const
+/** And how far to have the front of an arm on the side turned away gone, and what is behind that: it would only show through the lens. */
+const FRONT_GOES = [0, 0.12] as const
+const ARM_GOES = [0, 0.05] as const
 /** And from its being raised this far to this far their ends go into the hair. */
 const ENDS_GO = [0.08, 0.13] as const
 /** From side to side an arm and its hinge are no more than this, of its ornament's size. */
@@ -126,12 +129,9 @@ export function wayBack(positions: Float32Array, triangles: ArrayLike<number>, a
   return way
 }
 
-/**
- * How much of the lift that brings the front of an arm before the hair is given it on the picture's left and right with
- * the head turned so: all, but for the side turned away, where the face comes before it.
- */
-export function frontsLifted(yaw: number): [number, number] {
-  return [-1, 1].map(side => 1 - smoothstep(...ARM_SHOWS, yaw * side)) as [number, number]
+/** How far the fronts of the arms on the picture's left and right have gone behind the face with the head turned so, and how far the rest of them. */
+export function armsAway(yaw: number): [number, number, number, number] {
+  return [FRONT_GOES, ARM_GOES].flatMap(([from, to]) => [-1, 1].map(side => smoothstep(from, to, yaw * side))) as [number, number, number, number]
 }
 
 /** Where in an ornament's points the vertices are that `is` holds for: enough of them. */

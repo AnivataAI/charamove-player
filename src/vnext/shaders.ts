@@ -399,7 +399,12 @@ uniform sampler2D u_face;    // the bare face
 uniform sampler2D u_ears;    // the ears, some of which that is painted over
 uniform bvec3 u_covered;     // whether there is such hair, whether it has gone past the face, and whether its arms go behind the ears
 uniform vec3 u_arms;         // how far what goes back on the left, and on the right, has come before that hair, and how far their ends are gone
-uniform vec3 u_fronts;       // up to where of that the left and the right come before the hair, and whether those are drawn now or the rest is
+uniform vec4 u_away;         // how far the front of the arm on the left, and on the right, has gone behind the face, and how far the rest of either
+uniform vec3 u_apart;        // up to where of that the left and the right are drawn apart from the rest, and whether those are drawn now
+uniform vec2 u_fronts;       // and up to where those come before all of the hair
+uniform sampler2D u_leftUnder;   // from there on, the hair the left one goes under, and the right one
+uniform sampler2D u_rightUnder;
+uniform bvec2 u_under;       // whether there is any for either
 uniform vec4 u_headPlace;    // where the two are as the viewer sees them
 uniform Picture u_window;    // where the hair leaves it to be seen, a place on the head
 uniform bool u_windowed;     // whether it has such a window
@@ -412,8 +417,8 @@ vec4 painted(vec2 drawn) {
 }
 void main() {
   // What is all at 1 may come out a little under it.
-  bool front = v_way < -0.999 ? -v_way < u_fronts.x : v_way > 0.999 && v_way < u_fronts.y;
-  if (front != (u_fronts.z > 0.5)) discard;
+  bool apart = v_way < -0.999 ? -v_way < u_apart.x : v_way > 0.999 && v_way < u_apart.y;
+  if (apart != (u_apart.z > 0.5)) discard;
   vec4 color = painted(v_drawn.xy);
   float share = v_repaint.y * u_sided;
   if (share > 0.004) {
@@ -436,12 +441,28 @@ void main() {
     color *= 1.0 - textureLod(u_face, at, 0.0).a;
     if (color.a < 8.0 / 255.0) discard;
   }
+  // The face is painted as deep as it is unturned, so its depth does not tell that an arm has gone behind it. Past its
+  // lug, which is as far forward as the rims, that would show through the lens alone.
+  bool isLeft = v_way < 0.0;
+  float front = isLeft ? u_fronts.x : u_fronts.y;
+  vec2 gone = isLeft ? u_away.xz : u_away.yw;
+  if (abs(v_way) > 0.999 && gone.y > 0.0) {
+    color *= 1.0 - mix(gone.x, gone.y, smoothstep(front - 0.15, front, abs(v_way))) * smoothstep(1.05, 1.15, abs(v_way));
+    if (color.a < 8.0 / 255.0) discard;
+  }
   if (u_covered.z && abs(v_along) > 0.5) {
     color *= 1.0 - u_arms.z * clamp(abs(v_along) - 1.0, 0.0, 1.0);
     color *= 1.0 - textureLod(u_ears, at, 0.0).a * (1.0 - textureLod(u_face, at, 0.0).a);
     if (color.a < 8.0 / 255.0) discard;
   }
-  if (u_covered.x && !front) {
+  if (apart && abs(v_way) >= front) {
+    // Its bend goes down behind the ear, under whatever hair is there.
+    float over = u_covered.x ? textureLod(u_over, at, 0.0).a * clamp(abs(v_along) - 1.0, 0.0, 1.0) : 0.0;
+    if (isLeft ? u_under.x : u_under.y) over = max(over, isLeft ? textureLod(u_leftUnder, at, 0.0).a : textureLod(u_rightUnder, at, 0.0).a);
+    color *= 1.0 - over;
+    if (color.a < 8.0 / 255.0) discard;
+  }
+  if (u_covered.x && !apart) {
     // The hair is there already: what is laid on leaves it as it was.
     vec4 over = textureLod(u_over, at, 0.0) * (1.0 - (v_along < -0.5 ? u_arms.x : v_along > 0.5 ? u_arms.y : 0.0));
     color.rgb = color.rgb * (1.0 - over.a) + over.rgb * color.a;

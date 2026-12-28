@@ -1,4 +1,5 @@
 import type { Anime25DPlayback } from '../src/package/types'
+import type { VnextOrnament } from '../src/vnext/format'
 import type { OrnamentPicture } from './vnext-ornaments'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -37,7 +38,7 @@ const PLACE = { scale: 1, x: 0, y: 0 }
 
 test('an arm of glasses comes before the hair where the ear it goes to is to be seen', () => {
   // An ear at either side, under the face as far as that goes, and hair over as much of each as is told.
-  const armsWith = (left: number, right: number, earsLast = false) => {
+  const heldWith = (left: number, right: number, earsLast = false, armsUnder?: OrnamentPicture['armsUnder']) => {
     const ears = { name: 'ears', role: 'ears', at: (x: number, y: number): Color => y >= 40 && y < 60 && (x < 15 || x >= 85) ? SKIN : CLEAR }
     const { playback, atlas } = head([
       ...(earsLast ? [] : [{ ...ears, name: 'one ear' }, { ...ears, name: 'other ear' }]),
@@ -55,14 +56,19 @@ test('an arm of glasses comes before the hair where the ear it goes to is to be 
       // A layer that is narrower than the canvas shows that part of it.
       return layer.role === 'ears' ? { ...to, atlas: { ...layer.atlas, x: layer.atlas.x + to.x / 100 * layer.atlas.w, w: layer.atlas.w * 0.15 } } : to
     })
-    return takeOff({ layers } as typeof playback, atlas, PLACE, [], [gold()]).ornaments[0]!.arms
+    return takeOff({ layers } as typeof playback, atlas, PLACE, [], [{ ...gold(), ...(armsUnder && { armsUnder }) }]).ornaments[0]!
   }
+  const armsWith = (...told: Parameters<typeof heldWith>) => heldWith(...told).arms
   assert.deepEqual(armsWith(0, 0), [true, true])
   assert.deepEqual(armsWith(0.8, 0.2), [false, true])
   assert.deepEqual(armsWith(0.2, 0.8), [true, false])
   assert.equal(armsWith(1, 1), undefined)
   // Ears painted over the face are no such ears.
   assert.equal(armsWith(0, 0, true), undefined)
+  // The hair an arm goes under is told to the head, if that has it.
+  assert.equal('armsUnder' in heldWith(0, 0), false)
+  assert.deepEqual(heldWith(0, 0, false, [['hair'], null]).armsUnder, [['hair'], null])
+  for (const name of ['lock', 'face']) assert.throws(() => heldWith(0, 0, false, [null, [name]]), new RegExp(name))
 })
 
 test('an ornament with a layer of its own has it hidden, and the hair behind is left as it was painted', () => {
@@ -236,6 +242,42 @@ test('a head is given no more different layers of hair over its ornaments than i
   assert.ok(off.report.some(line => line.startsWith('too many')))
 })
 
+test('the hair that arms go under counts among those, and stays as it was told', () => {
+  const spots = [0, 1, 2, 3]
+  const spot = (i: number, color: Color, to = 20) => (x: number, y: number) => x >= i * 25 && x < i * 25 + 10 && y >= 4 && y < to ? color : CLEAR
+  const { playback, atlas } = head([
+    { name: 'rear', role: 'back-hair', at: (_, y) => y >= 90 ? BROWN : CLEAR },
+    { name: 'face', role: 'face', at: (_, y) => y >= 30 && y < 80 ? SKIN : CLEAR },
+    { name: 'one', role: 'eyewhite', at: () => CLEAR },
+    { name: 'other', role: 'eyewhite', at: () => CLEAR },
+    ...spots.flatMap(i => [
+      { name: `wear ${i}`, role: 'headwear', at: spot(i, GOLD) },
+      { name: `lock ${i}`, role: 'front-hair', at: spot(i, BROWN, 14 - i) },
+    ]),
+    { name: 'wear', role: 'eyewear', at: (x, y) => inside(x, y) ? GOLD : CLEAR },
+  ])
+  const eyes: Record<string, object> = { one: { side: 'L', x: 42, y: 46, w: 4, h: 6 }, other: { side: 'R', x: 54, y: 46, w: 4, h: 6 } }
+  const layers = playback.layers.map(layer => ({ ...layer, ...eyes[layer.name] }))
+  const pins = spots.map((i): OrnamentPicture => ({ key: `pin ${i}`, box: [i * 25, 4, i * 25 + 10, 20], pixels: { width: 10, height: 16, rgba: Uint8Array.from({ length: 640 }, (_, k) => GOLD[k % 4]!) }, at: [[i * 25 + 5, 12]] }))
+  const off = (armsUnder: OrnamentPicture['armsUnder']) => takeOff({ layers } as typeof playback, atlas, PLACE, ['rear'], [{ ...gold(), key: 'glasses', armsUnder }, ...pins])
+  const lists = (of: Pick<ReturnType<typeof off>, 'ornaments'>) => of.ornaments.filter(({ key }) => key !== 'glasses').map(({ over = [] }) => over)
+  // One that lies over an ornament as well is drawn once.
+  const shared = off([['lock 3'], null])
+  assert.deepEqual(lists(shared), spots.map(i => spots.slice(i).map(k => `lock ${k}`)))
+  assert.ok(!shared.report.some(line => line.startsWith('too many')))
+  for (const [armsUnder, left] of [[[['lock 0', 'lock 1'], null], 3], [[['lock 0', 'lock 1'], ['lock 0', 'lock 2']], 2]] as [OrnamentPicture['armsUnder'], number][]) {
+    const { ornaments, report } = off(armsUnder)
+    assert.deepEqual(ornaments.find(({ key }) => key === 'glasses')!.armsUnder, armsUnder)
+    assert.equal(new Set(lists({ ornaments }).map(String)).size, left)
+    assert.doesNotThrow(() => readVnextHeadManifest({ format: VNEXT_HEAD_FORMAT, version: VNEXT_HEAD_VERSION, playback: 'a', atlas: 'b', place: PLACE, back: [], ornaments }))
+    assert.ok(report.some(line => line.startsWith('too many')))
+  }
+  // One that is drawn for an arm as well is not made less for nothing.
+  assert.deepEqual(lists(off([['lock 0', 'lock 1', 'lock 2', 'lock 3'], ['lock 1']]))[0], spots.map(i => `lock ${i}`))
+  // The hair behind the face lies over no arm.
+  assert.throws(() => off([['rear'], null]), /rear/)
+})
+
 test('the hair over each ornament is told of that one alone, without the hair it was painted into', () => {
   const at = (from: number, to: number, color: Color) => (x: number, y: number) => x >= from && x < to && y >= 40 && y < 60 ? color : CLEAR
   const { playback, atlas } = head([
@@ -298,6 +340,23 @@ test('the ornaments of a figure are cut from its atlas, each with all of its par
   assert.equal(pixels.width, box[2] - box[0])
   // A stiff one is held by its seat and its ends, what hangs by its seat alone.
   assert.deepEqual(pictures.map(({ at }) => at.length), [5, 1])
+})
+
+test('what the parts of glasses say of the hair their arms go under is put together', () => {
+  const { manifest } = madeFigure(ADORNED)
+  const { width, height } = manifest.atlas
+  const atlas = { width, height, rgba: new Uint8Array(width * height * 4).fill(255) }
+  const [pin, clasp] = ['pin', 'clasp'].map(name => manifest.parts.find(p => p.name === name)!.ornament!) as [VnextOrnament, VnextOrnament]
+  clasp.key = 'pin'
+  const told = () => ornamentPictures(manifest, atlas, () => [])[0]!.armsUnder
+  assert.equal(told(), undefined)
+  pin.armsUnder = [['one'], null]
+  clasp.armsUnder = [null, ['other']]
+  assert.deepEqual(told(), [['one'], ['other']])
+  clasp.armsUnder = [['one', 'one'], []]
+  assert.deepEqual(told(), [['one'], []])
+  clasp.armsUnder = [['other'], null]
+  assert.throws(told, /pin/)
 })
 
 test('one with a picture of its own is looked for as its surface looks in the drawing', () => {

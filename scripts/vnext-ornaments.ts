@@ -44,8 +44,11 @@ export interface SceneOrnament {
    * fine. At 0, 0 and with an `f` of 1 it is a picture of its own, not cut from the drawing: the vertices tell places in it.
    */
   tex: { x: number, y: number, w: number, h: number, f?: number } | null
-  /** Of glasses: where in the drawing each is hinged, and how much of it from there on comes before the hair. */
-  arms?: { x: number, front?: number }[]
+  /**
+   * Of glasses: where in the drawing each is hinged; how much of it from there on comes before all of the hair; and the
+   * layers of the rig's hair it goes under, before the others.
+   */
+  arms?: { x: number, front?: number, under?: string[] }[]
   /** Where the hair leaves one that is half hidden in it to be seen: told as `tex` is, but always by the drawing. */
   window?: { x: number, y: number, w: number, h: number, f?: number }
 }
@@ -100,11 +103,15 @@ export function ornamentOf(p: SceneOrnament, all: readonly SceneOrnament[], vert
   const place = tex!.f === undefined ? { x: tex!.x / fine, y: tex!.y / fine } : tex!
   const box = p.box ?? (own ? boxAbout(seenAt(positions, drawing)) : [place.x, place.y, place.x + tex!.w / fine, place.y + tex!.h / fine] as [number, number, number, number])
   const fronts: [number, number] = [0, 0]
-  for (const { x, front } of p.arms ?? []) {
-    if (front === undefined) continue
-    const side = Math.sign(x - (box[0] + box[2]) / 2)
-    if (!(front >= 0 && front <= 1) || !side || fronts[(side + 1) / 2]) throw new Error(`${p.key}: the front of an arm at ${x}, ${front} of it, is of neither arm or not from 0 to 1`)
-    fronts[(side + 1) / 2] = front
+  const unders: [string[] | null, string[] | null] = [null, null]
+  const told = [false, false]
+  for (const { x, front = 0, under } of p.arms ?? []) {
+    if (front === 0 && !under) continue
+    const side = (Math.sign(x - (box[0] + box[2]) / 2) + 1) / 2
+    if (!(front >= 0 && front <= 1) || told[side] !== false) throw new Error(`${p.key}: the front of an arm at ${x}, ${front} of it, is of neither arm or not from 0 to 1`)
+    told[side] = true
+    fronts[side] = front
+    unders[side] = under ?? null
   }
   const ornament: VnextOrnament = {
     key: p.key,
@@ -115,6 +122,7 @@ export function ornamentOf(p: SceneOrnament, all: readonly SceneOrnament[], vert
     fine,
     ...(own && { ownPicture: true }),
     ...(fronts.some(share => share > 0) && { armFronts: fronts }),
+    ...(unders.some(Boolean) && { armsUnder: unders }),
     ...(p.window?.f !== undefined && p.window.f !== fine && { windowFine: p.window.f }),
     ...(joints && {
       swing: {
@@ -176,10 +184,15 @@ export function ornamentPictures({ parts, drawing }: VnextManifest, atlas: Pixel
       })
     }
     const { seat: { at: [x, y, z] }, swing } = its[0]!
+    const armsUnder = [0, 1].map((side) => {
+      const lists = its.flatMap(each => each.armsUnder?.[side] ? [each.armsUnder[side]] : [])
+      if (new Set(lists.map(asList)).size > 1) throw new Error(`${key}: its parts say different things of the hair one arm goes under`)
+      return lists[0] ?? null
+    }) as [string[] | null, string[] | null]
     const near = distance / (distance - z)
     const seat: [number, number] = [(x - cx) * near + cx - offsetX, (-y - cy) * near + cy]
     // A stiff one is held by its ends too: what it was painted on may not go quite as one.
-    return { key, box: [x0, y0, x1, y1], pixels: { width, height, rgba }, at: [seat, ...(swing ? [] : ends.filter(end => end.least < Infinity).map(end => end.at))] }
+    return { key, box: [x0, y0, x1, y1], pixels: { width, height, rgba }, at: [seat, ...(swing ? [] : ends.filter(end => end.least < Infinity).map(end => end.at))], ...(armsUnder.some(Boolean) && { armsUnder }) }
   })
 }
 
@@ -192,6 +205,8 @@ export interface OrnamentPicture {
   pixels: Pixels
   /** Points of the drawing it is held by, the first where it is fixed. */
   at: [number, number][]
+  /** The layers of hair its arms go under (format.ts). */
+  armsUnder?: [string[] | null, string[] | null]
 }
 
 export interface TakenOff {
@@ -308,23 +323,30 @@ const enclosed = (solid: Solid, x: number, y: number, round = ROUND) => met(soli
 
 const nearest = (solid: Solid, x: number, y: number) => Math.min(...met(solid, x, y))
 
+/** What tells one list of layers from another. */
+const asList = (names: Iterable<string>) => JSON.stringify([...new Set(names)].sort())
+
 /**
- * Leaves the ornaments no more than `most` different lists of hair over them: the two that differ in the least hair that
+ * Leaves the ornaments no more than `most` different lists of hair over them, with those in `stay`: the two that differ in the least hair that
  * is seen over them are made one, of what both have, until there are.
  */
-function fewer(lists: Map<string, number>[], most: number): number {
+function fewer(lists: Map<string, number>[], most: number, stay: ReadonlySet<string>): number {
   let lost = 0
   for (;;) {
-    const kinds = [...new Map(lists.filter(({ size }) => size > 0).map(list => [JSON.stringify([...list.keys()]), list.keys().toArray()])).values()]
-    if (kinds.length <= most) return lost
-    const pairs = kinds.flatMap((a, i) => kinds.slice(i + 1).map((b) => {
+    const kinds = [...new Map(lists.filter(({ size }) => size > 0).map(list => [asList(list.keys()), list.keys().toArray()])).values()]
+    const drawn = (of: Iterable<string>[]) => new Set([...of.map(asList), ...stay]).size
+    const now = drawn(kinds)
+    if (now <= most) return lost
+    const pairs = kinds.flatMap((a, i) => (kinds.length > 1 ? kinds.slice(i + 1) : [[]]).map((b: string[]) => {
       const kept = new Set(a.filter(name => b.includes(name)))
       const of = lists.filter(list => [a, b].some(kind => kind.length === list.size && kind.every(name => list.has(name))))
       const cost = of.reduce((sum, list) => sum + [...list].reduce((all, [name, seen]) => all + (kept.has(name) ? 0 : seen), 0), 0)
-      return { kept, of, cost }
+      // One of those that stay is drawn all the same, so that making less of it may spare nothing.
+      const spares = drawn([...kinds.filter(kind => kind !== a && kind !== b), ...(kept.size > 0 ? [kept] : [])]) < now
+      return { kept, of, cost: spares ? cost : Infinity, loses: cost }
     }))
-    const { kept, of, cost } = pairs.reduce((best, pair) => pair.cost < best.cost ? pair : best)
-    lost += cost
+    const { kept, of, loses } = pairs.reduce((best, pair) => pair.cost < best.cost ? pair : best)
+    lost += loses
     for (const list of of) {
       for (const name of [...list.keys()]) {
         if (!kept.has(name)) list.delete(name)
@@ -576,6 +598,10 @@ export function takeOff(playback: Pick<Anime25DPlayback, 'layers'>, source: Pixe
       }
       return { all, free }
     })
+    const { armsUnder } = ornament
+    const missing = armsUnder?.flatMap(under => under ?? []).filter(name => !front.some(({ layer }) => layer.name === name && !back.includes(name)))
+    if (missing?.length) throw new Error(`${key}: the head has no layers of hair before the face called ${missing.join(', ')} for an arm to go under`)
+    if (armsUnder && !eyes) report.push(`${key}: it is not worn before both eyes, so its arms go under all of the hair or none`)
     const points = eyes?.map(({ at }) => at) ?? ornament.at.map(([x, y]) => canvas(x, y))
     held.push({
       key,
@@ -583,13 +609,17 @@ export function takeOff(playback: Pick<Anime25DPlayback, 'layers'>, source: Pixe
       at: points.map(at => at.map(v => Math.round(v * 100) / 100) as [number, number]),
       ...(eyes && { by: eyes.map(({ name }) => name) }),
       ...(arms?.some(Boolean) && { arms }),
+      ...(eyes && armsUnder && { armsUnder }),
       ...(behind && { behind }),
     })
     report.push(`${key}: ${drawing.map(({ layer, share }) => `${layer.name} ${Math.round(share * 100)}%`).join(', ')}${behind ? ', behind the figure' : ''}${eyes ? ', held by both eyes' : ''}${arms?.some(Boolean) ? `, ${arms.every(Boolean) ? 'both arms' : `its ${arms[0] ? 'left' : 'right'} arm`} before the hair once turned` : ''}${under ? ', under hair' : ''}${filled > 0 ? `, ${filled} texels filled` : ''}`)
   }
   // Only now: what is beside one may be the next.
   for (const [cut, gone] of taken) scraps(atlas, cut, gone).forEach(at => rgba[at + 3] = 0)
-  const lost = fewer(overs, MOST_OVER)
+  // Those an arm goes under are drawn as well.
+  const unders = new Set(held.flatMap(({ armsUnder = [] }) => armsUnder.flatMap(under => under?.length ? asList(under) : [])))
+  if (unders.size > MOST_OVER) throw new Error(`arms go under ${unders.size} different lists of layers of hair, and a head may have ${MOST_OVER}`)
+  const lost = fewer(overs, MOST_OVER, unders)
   if (lost > 0) report.push(`too many different layers of hair lie over the ornaments: ${lost} drawing pixels of it are drawn under them`)
   held.forEach((each, i) => {
     if (overs[i]!.size > 0) each.over = [...overs[i]!.keys()]

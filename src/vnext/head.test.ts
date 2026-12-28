@@ -66,8 +66,12 @@ test('a head package is read whole or refused by the place that is wrong', () =>
   for (const patch of [{ key: 1 }, { layer: undefined }, { at: [] }, { at: [[1]] }, { at: [[1, Number.NaN]] }, { behind: 1 }, { over: true }, { over: [1] }]) wrong.push(['ornaments[0]', { ornaments: [{ ...pin, ...patch }] }])
   // Two points go by two layers.
   for (const patch of [{ by: 'one' }, { by: ['one'] }, { by: ['one', 2] }, { by: undefined }, { arms: [true] }, { arms: [1, 0] }, { at: [[1, 2]] }]) wrong.push(['ornaments[0]', { ornaments: [{ ...worn, ...patch }] }])
+  assert.doesNotThrow(() => readVnextHeadManifest({ ...MANIFEST, ornaments: [{ ...worn, armsUnder: [['a lock'], null] }] }))
+  for (const armsUnder of ['a lock', [['a lock']], [['a lock'], 1], [[1], null]]) wrong.push(['ornaments[0]', { ornaments: [{ ...worn, armsUnder }] }])
+  wrong.push(['ornaments[0]', { ornaments: [{ ...pin, armsUnder: [null, null] }] }])
   // Each set of hair over an ornament is one more picture to draw in every frame.
   wrong.push(['ornaments', { ornaments: Array.from({ length: 5 }, (_, i) => ({ ...pin, key: `${i}`, over: [`hair ${i}`] })) }])
+  wrong.push(['ornaments', { ornaments: [...Array.from({ length: 3 }, (_, i) => ({ ...pin, key: `${i}`, over: [`hair ${i}`] })), { ...worn, armsUnder: [['a lock'], ['another']] }] }])
   assert.doesNotThrow(() => readVnextHeadManifest({ ...MANIFEST, ornaments: Array.from({ length: 9 }, (_, i) => ({ ...pin, key: `${i}`, over: ['a', 'b'] })) }))
   for (const [field, patch] of wrong) assert.throws(() => readVnextHeadManifest({ ...MANIFEST, ...patch }), { field }, JSON.stringify(patch))
   for (const value of [null, 'x', 3]) assert.throws(() => readVnextHeadManifest(value), { field: 'manifest' })

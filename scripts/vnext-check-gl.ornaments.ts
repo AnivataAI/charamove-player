@@ -14,6 +14,8 @@ const EAR = 'ear-ring'
 /** And its ear, and the lock beside it. */
 const LOBE = 'ear'
 const LOCK = 'lock'
+/** And a strand within that. */
+const STRAND = 'a strand'
 
 /** Pixels that differ, those in `only` where it is given. */
 function differing(a: Uint8Array, b: Uint8Array, by = 3): number {
@@ -70,7 +72,7 @@ function ringed(head: Anime25DPlaybackDocument, eared = false): Anime25DPlayback
   const beside = { ...hair, x: face.x1, y: face.y0, w: 120, h: 120, atlas: { ...hair.atlas, x: hair.atlas.x + hair.atlas.w / 2, y: hair.atlas.y + hair.atlas.h / 4, w: 1 / 256, h: 1 / 256 } }
   layers.push({ ...hair, name: EAR, role: 'earwear', x: face.x1 + 4, y: face.cy, w: 10, h: 50 })
   if (!eared) return made
-  layers.push({ ...beside, name: LOCK })
+  layers.push({ ...beside, name: LOCK }, { ...beside, name: STRAND, x: face.x1 + 25, w: 20 })
   layers.splice(layers.findIndex(({ role }) => role === 'face'), 0, { ...beside, name: LOBE, role: 'ears' })
   return made
 }
@@ -223,7 +225,7 @@ export async function ornaments(figure: VnextFigure, hand: VnextHand, plainHead:
   }) })
   const seatAt = seatOf(figure.surfaces.find(s => s.part.name === 'pin')!.part.ornament!)
   const arms = async (hidden: string[], yaw: number, more: Partial<VnextHeadOrnament>, back?: number) => {
-    const on = { hidden: [EAR, ...hidden], ornaments: [held('pin', front, { at: [seatAt, seatAt], ...more })] }
+    const on = { hidden: [EAR, STRAND, ...hidden], ornaments: [held('pin', front, { at: [seatAt, seatAt], ...more })] }
     return differing(await draw(none!, { head: { yaw } }, on, 1.2), await draw(armed(back), { head: { yaw } }, on, 1.2))
   }
   const by = ['eyewhite-L', 'eyewhite-R']
@@ -242,23 +244,27 @@ export async function ornaments(figure: VnextFigure, hand: VnextHand, plainHead:
   }
   // Its front comes before the lock without a turn, and what is behind that stays under it: one that slopes back in steps.
   const COLUMNS = 30
-  const strip = (armFronts?: [number, number], deep = 0): VnextFigure => ({ ...alone, surfaces: alone.surfaces.map((s) => {
+  const strip = (armFronts?: [number, number], deep = 0, across = false): VnextFigure => ({ ...alone, surfaces: alone.surfaces.map((s) => {
     if (s.part.name !== 'pin') return s
     const { ornament } = s.part
-    const { at } = ornament!.seat
+    const [x, y, z] = ornament!.seat.at
+    // Across the face, to the left and lower, and well before that.
+    const at: [number, number, number] = across ? [x, y - 70, z + 90] : [x, y, z]
+    const to = across ? -1 : 1
     const [positions, drawn, triangles]: [number[], number[], number[]] = [[], [], []]
     for (let i = 0; i <= COLUMNS; i++) {
-      for (const up of [20, -20]) positions.push(at[0] - 20 + i * 150 / COLUMNS, at[1] + up, at[2] - (i * 150 / COLUMNS > 20 ? 8 + i + deep : 0))
+      for (const up of [20, -20]) positions.push(at[0] + to * (i * 150 / COLUMNS - 20), at[1] + up, at[2] - (i * 150 / COLUMNS > 20 ? 8 + i + deep : 0))
       drawn.push(...s.drawn.subarray(0, 3), ...s.drawn.subarray(0, 3))
-      if (i > 0) triangles.push(...[-2, -1, 0, 0, -1, 1].map(v => i * 2 + v))
+      if (i > 0) triangles.push(...(across ? [-1, -2, 0, -1, 0, 1] : [-2, -1, 0, 0, -1, 1]).map(v => i * 2 + v))
     }
-    const its = { ...ornament!, seat: { ...ornament!.seat, out: [0, 0, 1] as [number, number, number] }, ...(armFronts && { armFronts }) }
+    const its = { ...ornament!, seat: { ...ornament!.seat, at, out: [0, 0, 1] as [number, number, number] }, ...(armFronts && { armFronts }) }
     return { ...s, positions: Float32Array.from(positions), drawn: Float32Array.from(drawn), triangles: Uint16Array.from(triangles), part: { ...s.part, ornament: its } }
   }) })
-  const striped = async (yaw: number, more: Partial<VnextHeadOrnament>, armFronts?: [number, number], deep?: number) => {
-    const on = { hidden: [EAR, LOBE], ornaments: [held('pin', front, { at: [seatAt, seatAt], ...more })] }
-    return differing(await draw(none!, { head: { yaw } }, on, 1.2), await draw(strip(armFronts, deep), { head: { yaw } }, on, 1.2))
+  const stripes = async (yaw: number, more: Partial<VnextHeadOrnament>, armFronts?: [number, number], deep?: number, hidden = [STRAND], across?: boolean) => {
+    const on = { hidden: [EAR, LOBE, ...hidden], ornaments: [held('pin', front, { at: [seatAt, seatAt], ...more })] }
+    return [await draw(none!, { head: { yaw } }, on, 1.2), await draw(strip(armFronts, deep, across), { head: { yaw } }, on, 1.2)] as const
   }
+  const striped = async (...told: Parameters<typeof stripes>) => differing(...await stripes(...told))
   const [open, hid] = [await striped(0, { by }), await striped(0, under)]
   const [noFront, halfFront, allFront, otherFront] = [await striped(0, under, [0, 0]), await striped(0, under, [0, 0.5]), await striped(0, under, [0, 1]), await striped(0, under, [1, 0])]
   tell('an arm of glasses open to be seen, to go by', open, open > hid * 1.5)
@@ -266,13 +272,33 @@ export async function ornaments(figure: VnextFigure, hand: VnextHand, plainHead:
   tell('with its front half before the lock', halfFront, halfFront > hid + (open - hid) * 0.2 && halfFront < hid + (open - hid) * 0.8)
   tell('with all of it before the lock', allFront, allFront > open * 0.9)
   tell('with the other arm’s front before it', otherFront, otherFront === hid)
-  // Where it goes into the head it is brought before it, but for the side turned away; and the two stretches leave nothing out between them.
+  // Where it goes into the head it is brought before it, but for its hinge alone on the side turned away; and the two stretches leave nothing out between them.
   for (const [what, yaw] of [['on the side turned to the viewer', -25], ['on the side turned away', 25]] as const) {
     const [into, brought] = [await striped(yaw, { by }, undefined, -DEEP), await striped(yaw, { by }, [0, 1], -DEEP)]
-    tell(`the front of an arm that goes into the head, ${what}`, brought - into, yaw < 0 ? brought > into * 1.3 : brought === into)
+    tell(`the front of an arm that goes into the head, ${what}`, brought - into, yaw < 0 ? brought > into * 1.3 : brought - into < 1200)
   }
   const [whole, joined] = [await striped(-10, { by }, [0, 0]), await striped(-10, { by }, [0, 0.5])]
   tell('an arm drawn in two stretches, against one drawn whole', joined - whole, joined === whole)
+  // Under a strand alone it goes in under that at one side and comes out at the other, over the lock as well.
+  const columns = ([without, shown]: readonly [Uint8Array, Uint8Array]) => {
+    const seen = new Set<number>()
+    for (let i = 0; i < shown.length; i += 4) {
+      if ([0, 1, 2].some(c => Math.abs(shown[i + c]! - without[i + c]!) > 8)) seen.add(i / 4 % WIDTH)
+    }
+    const [first, last] = [Math.min(...seen), Math.max(...seen)]
+    return [last - first + 1, last - first + 1 - seen.size] as const
+  }
+  for (const yaw of [0, -20]) {
+    const passing = (over: string[], armsUnder: [null, string[]], hidden: string[]) => stripes(yaw, { by, over, armsUnder }, undefined, undefined, hidden)
+    const [free, passed, overLock] = [columns(await passing([STRAND], [null, []], [LOCK])), columns(await passing([STRAND], [null, [STRAND]], [LOCK])), columns(await passing([LOCK, STRAND], [null, [STRAND]], []))]
+    tell(`an arm of glasses over all of the hair, turned ${yaw}°, across`, free[0], free[0] > 40 && free[1] === 0)
+    tell(`of one that goes under a strand, turned ${yaw}°, hidden across`, passed[1], passed[0] === free[0] && passed[1] > 5 && passed[1] < free[0] / 2)
+    tell(`and over a lock at the same time, turned ${yaw}°`, overLock[1], overLock[0] === passed[0] && overLock[1] === passed[1])
+  }
+  // One that lies across the face, well before it, goes but for its hinge on the side turned away, though a head without keys for its turn turns but a little.
+  const [nearSide, farSide] = [differing(...await stripes(25, { by }, undefined, 0, undefined, true), 48), differing(...await stripes(-25, { by }, undefined, 0, undefined, true), 48)]
+  tell('an arm of glasses across the face, on the side turned to the viewer', nearSide, nearSide > 3000)
+  tell('and on the side turned away', farSide, farSide < nearSide * 0.6)
   const onBack = { ornaments: [held('clasp', back, { behind: true })] }
   tell('a clasp on the hair behind', differing(await draw(none!, {}, onBack), await draw(full!, {}, onBack)), differing(await draw(none!, {}, onBack), await draw(full!, {}, onBack)) < 20)
   // One wide enough shows on both sides of the head, and nowhere before it.

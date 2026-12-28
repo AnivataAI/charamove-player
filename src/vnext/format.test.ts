@@ -203,6 +203,8 @@ test('an ornament that could not be held or swung is refused', () => {
   // Of glasses, how much of either arm comes before the hair.
   assert.equal(refused('pin', o => o.armFronts = [0, 1]), 'nothing')
   for (const wrong of [[0.5], [0.5, 1.1], [-0.1, 0.5], 0.5]) assert.equal(refused('pin', o => o.armFronts = wrong), `${pin}.armFronts`)
+  assert.equal(refused('pin', o => o.armsUnder = [['a lock', 'another'], null]), 'nothing')
+  for (const wrong of [[null], [['a lock'], 1], [[1], null], [[''], null], 'a lock']) assert.equal(refused('pin', o => o.armsUnder = wrong), `${pin}.armsUnder`)
   assert.equal(refused('drop', o => o.from = 'another'), 'parts')
   assert.equal(refused('drop', o => o.from = 'drop'), 'parts')
   assert.equal(refused('drop', o => o.sides.count--), `${drop}.sides`)

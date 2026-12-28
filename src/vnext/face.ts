@@ -37,6 +37,10 @@ export interface HeldOrnament {
   ears: boolean
   /** Whether of that the left side in the picture, and the right, comes before the hair once the head has turned to show it. */
   arms: readonly [boolean, boolean]
+  /** Whether it is glasses: worn before two eyes, with arms that go behind the face on the side turned away. */
+  glasses: boolean
+  /** Of either arm that goes under some of the hair and over the rest, the picture of that some, null for none; `false` for one that goes by `over` and `arms`. */
+  under: readonly [HeadPicture | null | false, HeadPicture | null | false]
 }
 
 /**

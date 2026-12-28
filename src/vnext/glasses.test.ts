@@ -1,7 +1,7 @@
 import type { VnextOrnament } from './format'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { alongHead, armsOf, armsShown, beforeHead, frontsLifted, frontsOf, upTo, wayBack } from './glasses'
+import { alongHead, armsAway, armsOf, armsShown, beforeHead, frontsOf, upTo, wayBack } from './glasses'
 
 const DEG = Math.PI / 180
 
@@ -77,6 +77,10 @@ test('how far back a vertex of an arm lies is told from its hinge on, whether th
   assert.deepEqual(fronts(0, 0.5), [0, its.filter(v => v < 1.5).length + 2], 'with the first behind it, which its end is drawn to')
 })
 
-test('the front of an arm is lifted before the head but on the side turned away', () => {
-  assert.deepEqual([0, 20, -20].map(yaw => frontsLifted(yaw * DEG)), [[1, 1], [1, 0], [0, 1]])
+test('an arm goes behind the face on the side turned away', () => {
+  assert.deepEqual([0, 20, -20].map(yaw => armsAway(yaw * DEG)), [[0, 0, 0, 0], [0, 1, 0, 1], [1, 0, 1, 0]])
+  // A head without keys for its turn turns no further than this.
+  assert.deepEqual(armsAway(11 * DEG), [0, 1, 0, 1])
+  const [, front, , rest] = armsAway(2 * DEG)
+  assert.ok(front > 0 && front < rest && rest < 1)
 })

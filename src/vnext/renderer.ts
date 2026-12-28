@@ -8,7 +8,7 @@ import type { FigureMotion, PosedSurface } from './motion'
 import { FigureError } from '../package/errors'
 import { bindPicture, makeProgram, sampling } from './card'
 import { isLow, isOfHead, isOnArm } from './format'
-import { alongHead, armsOf, armsShown, beforeHead, frontsLifted, frontsOf, upTo, wayBack } from './glasses'
+import { alongHead, armsAway, armsOf, armsShown, beforeHead, frontsOf, upTo, wayBack } from './glasses'
 import { HeadCard } from './headcard'
 import { Lens } from './lens'
 import { clamp, onLine, smoothstep } from './math'
@@ -30,6 +30,8 @@ const TRUNK_UNIT = 3
 const HEIGHTS_UNIT = 4
 /** And, while what is worn on a painted head is drawn, that head's ears. */
 const EARS_UNIT = 5
+/** The hair the left arm of glasses goes under, and after it the right one's. */
+const UNDER_UNIT = 6
 
 interface Drawn {
   posed: PosedSurface
@@ -46,8 +48,8 @@ interface Drawn {
   before?: Uint32Array
   /** And those of what goes on back along it, on the left and on the right. */
   arms?: [Uint32Array, Uint32Array]
-  /** And those of the fronts of arms that come before the hair. */
-  fronts?: [Uint32Array, Uint32Array]
+  /** How far back its vertices are along its arms, and those of so much of both as is drawn apart. */
+  way?: { of: Float32Array, shares: string, apart: [Uint32Array, Uint32Array] }
   /** Of one half hidden in hair, which places of the drawing its vertices are over, and the card's buffer of them. */
   over?: { buffer: WebGLBuffer, places: Float32Array }
 }
@@ -177,7 +179,7 @@ export class VnextRenderer {
     }
     const along = part.ornament && alongHead(posed.surface.positions, part.ornament)
     if (along) attribute(8, 1, along)
-    const way = along && part.ornament!.armFronts && wayBack(posed.surface.positions, posed.triangles, along, part.ornament!)
+    const way = along?.some(Boolean) && wayBack(posed.surface.positions, posed.triangles, along, part.ornament!)
     if (way) attribute(9, 1, way)
     const over = part.ornament?.window && { buffer: attribute(7, 2, posed.points.length / 3 * 8), places: new Float32Array(posed.points.length / 3 * 2) }
     const indices = gl.createBuffer()
@@ -187,7 +189,7 @@ export class VnextRenderer {
     gl.bindVertexArray(null)
     const above = this.figure.surfaces.slice(0, i).reduce((sum, s) => sum + (s.heights?.length ?? 0), 0)
     const kind = part.role === 'strand' && part.material !== 'lock' ? KIND.looseBand : KIND[part.material]
-    return { ...(along && { before: beforeHead(posed.surface.positions, part.ornament!), arms: armsOf(along) }), ...(way && { fronts: frontsOf(way, posed.triangles, part.ornament!.armFronts!) }), ...(over && { over }), posed, part, vao, points, light, buffers, tag: [i + 1, kind], heights: [above, posed.surface.heights?.[0]?.length ?? 0] }
+    return { ...(along && { before: beforeHead(posed.surface.positions, part.ornament!), arms: armsOf(along) }), ...(way && { way: { of: way, shares: '', apart: frontsOf(way, posed.triangles, [0, 0]) } }), ...(over && { over }), posed, part, vao, points, light, buffers, tag: [i + 1, kind], heights: [above, posed.surface.heights?.[0]?.length ?? 0] }
   }
 
   private sized(width: number, height: number): Target {
@@ -370,6 +372,8 @@ export class VnextRenderer {
       gl.uniform3i(at.u_covered!, Number(!!over), Number(!!face), Number(!!ears))
       const [left, right, ends] = held ? armsShown(held.arms, head!.painter.holding().turn) : [0, 0, 0]
       gl.uniform3f(at.u_arms!, left, right, ends)
+      const away = armsAway(held?.glasses ? head!.painter.holding().turn.yaw : 0)
+      gl.uniform4f(at.u_away!, ...away)
       gl.uniform4f(at.u_headPlace!, x, y, w, h)
       gl.uniform4f(at['u_picture.place']!, picture!.x, picture!.y, picture!.w, picture!.h)
       gl.uniform2f(at['u_picture.at']!, picture!.u, picture!.v)
@@ -395,17 +399,23 @@ export class VnextRenderer {
       gl.uniform2f(at.u_armBias!, onLeft, onRight)
       gl.bindVertexArray(drawn.vao)
       this.fill(drawn, behind ? head!.relief.flat(head!.place, posed.points) : posed.points)
-      const fronts = head && held && !behind ? drawn.fronts : undefined
-      const [a, b] = fronts ? ornament.armFronts!.map(upTo) as [number, number] : [0, 0]
-      gl.uniform3f(at.u_fronts!, a, b, 0)
+      const { armFronts = [0, 0] } = ornament
+      const under = held && !behind ? held.under : [false, false] as const
+      const shares = armFronts.map((share, i) => under[i] === false ? share : 1) as [number, number]
+      const { way } = drawn
+      const apart = !!way && !!held && !behind && shares.some(share => share > 0)
+      gl.uniform2f(at.u_fronts!, upTo(armFronts[0]!), upTo(armFronts[1]!))
+      gl.uniform3f(at.u_apart!, apart ? upTo(shares[0]) : 0, apart ? upTo(shares[1]) : 0, 0)
       gl.uniform2f(at.u_frontBias!, 0, 0)
+      under.forEach((which, i) => this.bind(UNDER_UNIT + i, (which && this.sheet?.picture(which)) || this.atlas, at[i === 0 ? 'u_leftUnder' : 'u_rightUnder']!))
       gl.drawElements(gl.TRIANGLES, posed.triangles.length, gl.UNSIGNED_SHORT, 0)
-      if (!fronts) continue
-      // The fronts of its arms once more by themselves, as near as they are to be to come before the hair.
-      const lifted = frontsLifted(head!.painter.holding().turn.yaw)
-      gl.uniform3f(at.u_fronts!, a, b, 1)
+      if (!apart) continue
+      // So much of its arms as comes before some of the hair once more by itself, as near as that is to be.
+      if (way.shares !== shares.join()) Object.assign(way, { shares: shares.join(), apart: frontsOf(way.of, posed.triangles, shares) })
+      gl.uniform3f(at.u_apart!, upTo(shares[0]), upTo(shares[1]), 1)
+      gl.uniform2i(at.u_under!, Number(!!under[0]), Number(!!under[1]))
       gl.uniform2f(at.u_armBias!, 0, 0)
-      gl.uniform2f(at.u_frontBias!, ...fronts.map((of, i) => Math.max(0, nearer(of) - bias) * lifted[i]!) as [number, number])
+      gl.uniform2f(at.u_frontBias!, ...way.apart.map(of => Math.max(0, nearer(of) - bias)) as [number, number])
       gl.drawElements(gl.TRIANGLES, posed.triangles.length, gl.UNSIGNED_SHORT, 0)
     }
     gl.disable(gl.BLEND)
