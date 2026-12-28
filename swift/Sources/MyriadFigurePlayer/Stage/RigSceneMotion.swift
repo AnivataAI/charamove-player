@@ -171,7 +171,7 @@ public struct RigSceneMotion: Sendable {
     /// Compile the replacement first. If binding fails, the current outfit remains usable. What the web's stage keeps
     /// across a package taken in place of its own (stage.ts `commitSwap`) goes on as it was: her jaw, chest spring,
     /// breath and arms' swing and her head's volume (`RigPhysicalMotion.bind`), and her brows' show through her hair
-    /// (faceFrames.ts `browShown`); the rest is the next package's, from rest.
+    /// (faceFrames.ts `browShown`) but where the next has painted that; the rest is the next package's, from rest.
     public mutating func bind(_ bindings: RigSceneBindings, outfit: RigMotionEnvelope.Outfit? = nil) throws {
         var next = try Self(bindings: bindings,outfit: outfit), physical = physics
         try physical.bind(configuration: next.document.physicalConfiguration,frame: &next.secondary,layers: Self.softLayers(bindings))

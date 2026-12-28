@@ -2855,7 +2855,8 @@ fn her_brows_painted_over_her_hair_are_not_shown_through_it_once_more() {
     let of = |roles: &[&str]| {
         let own = ["mouth-close", "mouth-open"].map(|role| layer(role, role, None, None, [140.0, 170.0, 20.0, 10.0]));
         let more = roles.iter().enumerate().map(|(i, role)| layer(&format!("{role}-{i}"), role, None, None, [100.0, 80.0, 100.0, 20.0]));
-        let playback = Playback::read(&manifest(own.into_iter().chain(more).collect())).unwrap();
+        let mut playback = Playback::read(&manifest(own.into_iter().chain(more).collect())).unwrap();
+        crate::brow_order::brows_over_face(&mut playback);
         let mesh = Mesh::build(&playback).unwrap();
         (playback, mesh)
     };
