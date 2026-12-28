@@ -2,6 +2,8 @@ import type { Anime25DTurnKey, Anime25DTurnKeyforms, Anime25DTurnLattice } from 
 
 /** How far the face's key is evened, as a share of its box: the standard deviation of the average it is taken by. */
 const FACE_EVENING = 0.08
+/** And how far where the jaw is to be as drawn: no more than takes the fit's own bumps out. */
+const JAW_EVENING = 0.04
 /** Where down its box the face's key begins to be evened, and from where it is wholly so: her jaw, not her temples. */
 const EVENED_FROM = 0.5
 const EVENED_BY = 0.8
@@ -11,6 +13,26 @@ const EVENED_BY = 0.8
  */
 const CHEEK_ACROSS = [0.25, 0.5] as const
 const CHEEK_DOWN = [0.7, 0.9] as const
+
+/** Asked for on a face's key (jawAsDrawn). A symbol, so that no package can. */
+const JAW_AS_DRAWN = Symbol('jaw as drawn')
+/** On a key, the one raising the part where it is turned too, if that is another. */
+export const UP_TURNED = Symbol('up, turned')
+
+interface Marked { [JAW_AS_DRAWN]?: true, [UP_TURNED]?: Anime25DTurnLattice }
+
+/**
+ * Keys whose face, raised straight, has the jaw as wide and flat as it was drawn, and is not evened to a rounder one;
+ * raised and turned it is evened as ever. The keys given are left as they are.
+ */
+export function jawAsDrawn(keyforms: Readonly<Anime25DTurnKeyforms>): Anime25DTurnKeyforms {
+  const marked: Marked = { [JAW_AS_DRAWN]: true }
+  return keyforms.face ? { ...keyforms, face: { ...keyforms.face, ...marked } } : keyforms
+}
+
+export function upTurned(key: Readonly<Anime25DTurnKey>): Anime25DTurnLattice | undefined {
+  return (key as Marked)[UP_TURNED]
+}
 
 const evenedFaces = new WeakMap<Anime25DTurnKey, Anime25DTurnKey>()
 
@@ -30,7 +52,10 @@ export function evenedFace(keyforms: Readonly<Anime25DTurnKeyforms>): Anime25DTu
   let evened = evenedFaces.get(face)
   if (!evened) {
     evened = { ...face, plus: cheekKept(face.plus, 1), minus: cheekKept(face.minus, -1) }
-    if (face.up) evened.up = evenedLattice(face.up)
+    if (face.up) {
+      evened.up = evenedLattice(face.up)
+      if ((face as Marked)[JAW_AS_DRAWN]) Object.assign(evened, { up: evenedLattice(face.up, JAW_EVENING), [UP_TURNED]: evened.up })
+    }
     if (face.down) evened.down = evenedLattice(face.down)
     evenedFaces.set(face, evened)
   }
@@ -67,10 +92,10 @@ export function cheekKept(lattice: Readonly<Anime25DTurnLattice>, side: 1 | -1):
  * the offsets go on as they came to it (each the edge's twice less the one as
  * far inside), so a key that only moves or stretches the part is left as it is.
  */
-export function evenedLattice(lattice: Readonly<Anime25DTurnLattice>): Anime25DTurnLattice {
+export function evenedLattice(lattice: Readonly<Anime25DTurnLattice>, evening = FACE_EVENING): Anime25DTurnLattice {
   const { grid, back } = lattice
   const last = grid - 1
-  const deviation = FACE_EVENING * last
+  const deviation = evening * last
   const reach = Math.ceil(3 * deviation)
   const weights = Array.from({ length: 2 * reach + 1 }, (_, n) => Math.exp((-0.5 * (n - reach) * (n - reach)) / (deviation * deviation)))
   const total = weights.reduce((sum, w) => sum + w, 0)

@@ -118,12 +118,30 @@ export class TrunkMotion {
       this.table[o + 12] = pose.breath * this.shares[at + 2]!
       this.table[o + 13] = this.shares[at + 3]!
     }
+    this.setHeadTurn(pose.head)
+  }
+
+  /** What `asked` of the head, in degrees, its own neck goes along with. */
+  private setHeadTurn({ yaw, nod, roll }: Readonly<VnextPose['head']>): void {
     const pivot: Vec3 = [this.middle, -(this.chin + 30), 10]
     this.headTurn = inOrder(
-      rotation(pivot, [0, 0, 1], pose.head.roll * DEG),
-      rotation(pivot, [1, 0, 0], pose.head.nod * DEG),
-      rotation(pivot, [0, 1, 0], pose.head.yaw * DEG),
+      rotation(pivot, [0, 0, 1], roll * DEG),
+      rotation(pivot, [1, 0, 0], nod * DEG),
+      rotation(pivot, [0, 1, 0], yaw * DEG),
     )
+  }
+
+  /**
+   * After setPose(), for a head that does not go all the way it was `asked` to, in degrees, but only `gone`: the neck is
+   * bent by its own turn no further than the head is.
+   */
+  holdBack(asked: Readonly<VnextPose['head']>, gone: Readonly<VnextPose['head']>): void {
+    const { head } = this.pose
+    const less = (of: 'yaw' | 'nod' | 'roll') => {
+      const over = asked[of] - gone[of]
+      return head[of] * over > 0 ? Math.sign(over) * Math.max(0, Math.abs(head[of]) - Math.abs(over)) : head[of]
+    }
+    this.setHeadTurn({ yaw: less('yaw'), nod: less('nod'), roll: less('roll') })
   }
 
   private read(drawingY: number): void {

@@ -265,6 +265,10 @@ async function paintedHead(figures: VnextFigure[], hand: VnextHand, document_: A
       const turned = draw('turned', { yaw: 12, side: 6, forward: 8, head: { yaw: 8 } }, { jaw: 0.5 })
       const stored = structuredClone(player.getPose()!)
       differ('it turned', stand, turned, 3000, Infinity)
+      // Past what it has been drawn for the head goes no further up, and the neck stays with it.
+      const raised = draw('raised', { head: { nod: -26 } })
+      differ('it raised', stand, raised, 3000, Infinity)
+      differ('raised no further', raised, draw('raised more', { head: { nod: -30 } }), 0, 0)
       const covered = { ...HAND_UP, elbow: [0.9, -0.5, -0.3] as [number, number, number], forearm: [20, 0, -75] as [number, number, number] }
       const reached = draw('a hand before it', { left: covered })
       if (!player.renderPose(stored)) failures.push('a stored frame of a painted head is refused')

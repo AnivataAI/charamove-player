@@ -7,7 +7,7 @@ import { ownPieceKey } from '../clothes/piecePlay'
 import { turnOf } from '../mesh/attachmentMesh'
 import { everyItem } from '../package/manifest/lists'
 import { indexBoxes } from './boxIndex'
-import { evenedFace } from './evenedKey'
+import { evenedFace, UP_TURNED, upTurned } from './evenedKey'
 
 /**
  * A head turn drawn, not computed: as a 2D rigger keys a lattice at the full
@@ -81,7 +81,8 @@ function turnKeyFor(keyforms: Readonly<Anime25DTurnKeyforms> | undefined, layer:
   const face = evenedFace(keyforms)
   if (!key) return face
   if ((key.up && key.down) || !face?.up || !face.down) return key
-  return { ...key, up: { ...face.up, multiply: undefined }, down: { ...face.down, multiply: undefined } }
+  const nods: Anime25DTurnKey = { ...key, up: { ...face.up, multiply: undefined }, down: { ...face.down, multiply: undefined } }
+  return upTurned(face) ? Object.assign(nods, { [UP_TURNED]: upTurned(face) }) : nods
 }
 
 /** The key measured on the layer or its family, before what a feature borrows from the face. */
@@ -245,6 +246,8 @@ export function bindTurnKey(key: Readonly<Anime25DTurnKey>, rest: Float32Array, 
   const minus = invertLattice(key.minus, rest)
   const up = nod ? invertLattice(key.up!, rest) : null
   const down = nod ? invertLattice(key.down!, rest) : null
+  const turned = nod ? upTurned(key) : undefined
+  const raised = turned ? invertLattice(turned, rest) : up
   const added = (turn: Float32Array, nodded: Float32Array) => turn.map((v, i) => v + nodded[i])
   return {
     plus,
@@ -255,7 +258,7 @@ export function bindTurnKey(key: Readonly<Anime25DTurnKey>, rest: Float32Array, 
       ? null
       : composed
         ? turnedNod(key, rest, plus, minus)
-        : { plusUp: added(plus, up), plusDown: added(plus, down), minusUp: added(minus, up), minusDown: added(minus, down) },
+        : { plusUp: added(plus, raised!), plusDown: added(plus, down), minusUp: added(minus, raised!), minusDown: added(minus, down) },
     multiply: key.plus.multiply || key.minus.multiply || (nod && (key.up!.multiply || key.down!.multiply))
       ? {
           plus: multiplyOf(key.plus),

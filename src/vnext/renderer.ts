@@ -293,10 +293,23 @@ export class VnextRenderer {
     gl.uniform4uiv(this.finish.at['u_traits[0]']!, this.traits)
     gl.uniform1i(this.finish.at.u_samples!, samples)
     gl.uniform1i(this.finish.at.u_pen!, Math.min(WIDEST_PEN, Math.max(1, Math.round(0.62 * scale))))
+    this.inkNeck(head, looking)
     const reach = Math.round(3.2 * scale)
     gl.uniform4i(this.finish.at.u_shade!, Math.round(-0.5 * reach), Math.round(-reach), Math.round(-reach), Math.round(-1.6 * reach))
     gl.drawArrays(gl.TRIANGLES, 0, 3)
     gl.bindVertexArray(null)
+  }
+
+  /** The line round the neck under a painted head goes on from the one round its face, in the same colour; further down it is as everywhere. */
+  private inkNeck(head: HeadSheet | null, [left, top, scale]: readonly [number, number, number, number]): void {
+    const { gl, finish: { at } } = this
+    const ink = head?.painter.ink
+    gl.uniform4f(at.u_neckInk!, ...(ink ? [ink[0] / 255, ink[1] / 255, ink[2] / 255] as const : [0, 0, 0] as const), Number(!!ink))
+    if (!head || !ink) return
+    const { chin, shoulder } = this.figure.manifest.landmarks
+    const region = head.painter.region()
+    const [x, y] = [0, 1].map(i => head.place[i === 0 ? 'x' : 'y'] + (head.painter.pivot[i]! - region[i === 0 ? 'x' : 'y']) / region.w * head.place.w) as [number, number]
+    gl.uniform3f(at.u_neck!, (x - left) * scale, (y - top) * scale, (shoulder - chin) * head.place.w / region.w * scale)
   }
 
   /** Hands the card where a surface's vertices are and their light, unless it carries it itself. */
@@ -394,7 +407,7 @@ export class VnextRenderer {
     gl.uniform3f(this.hand.at.u_handTone!, r / 255, g / 255, b / 255)
   }
 
-  private setPart(program: Program, { part, tag, light, heights, posed: { away, facing } }: Drawn, { near, turned }: FigureMotion): void {
+  private setPart(program: Program, { part, tag, light, heights, posed: { away, facing } }: Drawn, { near, turned, nodded }: FigureMotion): void {
     const { gl } = this
     const { at } = program
     gl.uniform2i(at.u_tag!, ...tag)
@@ -427,7 +440,9 @@ export class VnextRenderer {
     const least = (part.gaps ? 120 - 113 * Math.min(1, 1.5 * away) : 120) / 255
     gl.uniform3f(at.u_cut!, skin ? 100 / 255 : least, skin || part.plain ? 0 : 205 / 255, skin ? 0.15 : 0.42)
     gl.uniform1i(at.u_frontOnly!, Number(!!part.frontOnly))
-    gl.uniform2f(at.u_neck!, part.neck ? smoothstep(3, 16, turned) : 0, part.neck?.at(-1)![0] ?? 0)
+    // Nodding shows no more of its sides than are above the chin.
+    if (part.neck) gl.uniform4f(at.u_neck!, smoothstep(3, 16, turned), part.neck.at(-1)![0], smoothstep(2, 9, nodded), part.neck[0]![0] + 14)
+    else gl.uniform4f(at.u_neck!, 0, 0, 0, 0)
     gl.uniform3i(at.u_low!, Number(hasSides(part)), Number(part.role === 'skirt'), Number(!!part.open))
     gl.uniform4f(at.u_sides!, away, least, this.lens.from, part.hemEven ?? 0)
     gl.uniform2f(at.u_join!, ...joinOf(part, this.figure.manifest))

@@ -1,12 +1,13 @@
 // A head painted in layers for a vNext figure: a package of the player of src/index.ts, of which only the head is
 // drawn, by that player's own stage and driving. The figure's pose turns it; its face, blinks and hair are that
-// player's. Nothing of that player is changed for it.
+// player's. Nothing that player itself draws is changed for it.
 
 import type { Anime25DBasicFigure } from '../motion/basicDriving'
 import type { Anime25DPlayback, Anime25DPlaybackDocument, Anime25DPlaybackLayer } from '../package/types'
 import type { Anime25DPose } from '../pose/pose'
 import type { HeadPainter, HeadPicture, HeadTurn, Held, HeldOrnament, Region, VnextFace, VnextHead } from './face'
 import type { StagedLayer } from './holding'
+import { jawAsDrawn } from '../head/evenedKey'
 import { HEAD_NOD_RADIANS, headTurnRadians } from '../head/headTurn'
 import { HEAD_TILT_RADIANS, headRollForRadians, headRollRadians } from '../head/poseScale'
 import { Anime25DBasicDriving } from '../motion/basicDriving'
@@ -31,6 +32,10 @@ export interface VnextHeadManifest {
   place: { scale: number, x: number, y: number }
   /** The layers that hang behind the figure; the others are drawn before it. */
   back: string[]
+  /** The colour the face is outlined with, 0…255: the line the player draws round the neck has it too. */
+  ink?: [number, number, number]
+  /** The package's key for a raised face is a clean fit: raised straight, the jaw is drawn as wide and flat as it is there. Without it that is evened as in the other player. */
+  jawAsDrawn?: boolean
   /** The ornaments that are gone from the package's pictures and are the figure's own surfaces now. */
   ornaments?: VnextHeadOrnament[]
   /** The layers that showed nothing but those: they move as ever, and are not drawn. */
@@ -100,6 +105,8 @@ export function readVnextHeadManifest(value: unknown): VnextHeadManifest {
   const place = m.place as Record<string, unknown> | undefined
   if (![place?.scale, place?.x, place?.y].every(n => Number.isFinite(n) && Math.abs(n as number) <= 1e6) || !((place!.scale as number) >= 1e-3)) wrong('place')
   if (!Array.isArray(m.back) || !m.back.every(name => typeof name === 'string')) wrong('back')
+  if (m.ink !== undefined && !(Array.isArray(m.ink) && m.ink.length === 3 && m.ink.every(n => typeof n === 'number' && n >= 0 && n <= 255))) wrong('ink')
+  if (m.jawAsDrawn !== undefined && typeof m.jawAsDrawn !== 'boolean') wrong('jawAsDrawn')
   if (m.hidden !== undefined && !(Array.isArray(m.hidden) && m.hidden.every(name => typeof name === 'string'))) wrong('hidden')
   if (m.ornaments !== undefined) {
     if (!Array.isArray(m.ornaments)) wrong('ornaments')
@@ -249,6 +256,7 @@ class StagePainter implements HeadPainter {
   private showing: HeadPicture = 'front'
   private fresh = false
   readonly pivot: readonly [number, number]
+  readonly ink?: readonly [number, number, number]
   readonly ornaments: readonly HeldOrnament[]
   private readonly fullTurn: number
   private places: Holding | null = null
@@ -265,6 +273,7 @@ class StagePainter implements HeadPainter {
     this.held = { turn: { yaw: 0, nod: 0, roll: 0 }, ornaments: ornaments.map(({ key, at }) => ({ key, moved: at.map(() => [0, 0]), past: false })) }
     const { neckPivot } = playback.anchors
     this.pivot = [neckPivot.x * manifest.place.scale + manifest.place.x, neckPivot.y * manifest.place.scale + manifest.place.y]
+    if (manifest.ink) this.ink = manifest.ink
     this.fullTurn = headTurnRadians(Boolean(playback.turnKeyforms))
     this.covered = headRegion(playback, manifest.place)
     this.canvas = HEAD_CANVASES.take()
@@ -466,10 +475,16 @@ function bounded(face: Partial<VnextFace>): Partial<VnextFace> {
   return Object.fromEntries(Object.entries(sanitizeDriverPatch(face)).filter(([key]) => !(key in STILL) && !TURNED.has(key))) as Partial<VnextFace>
 }
 
+/** The head's package as it is played: its layers in the order they are drawn, and its jaw as the head has it. */
+export function playedAs(manifest: Pick<VnextHeadManifest, 'jawAsDrawn'>, document: Anime25DPlaybackDocument): Anime25DPlayback {
+  const whole = readAnime25DPlayback(document)
+  const { turnKeyforms } = whole
+  return { ...whole, layers: stagedLayers(whole), ...(manifest.jawAsDrawn && turnKeyforms && { turnKeyforms: jawAsDrawn(turnKeyforms) }) }
+}
+
 /** A head from its manifest, the package it names, and where that package's atlas is. */
 export function makeVnextHead(manifest: VnextHeadManifest, document: Anime25DPlaybackDocument, atlas: string): VnextHead {
-  const whole = readAnime25DPlayback(document)
-  const playback = { ...whole, layers: stagedLayers(whole) }
+  const playback = playedAs(manifest, document)
   if (!playback.layers.some(layer => layer.role === 'face')) throw new VnextPackageError('playback', 'This head package has no face')
   const names = new Set(headLayers(playback).map(({ name }) => name))
   for (const [i, { layer, over = [], by = [] }] of (manifest.ornaments ?? []).entries()) {

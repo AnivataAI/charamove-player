@@ -155,7 +155,7 @@ uniform bvec3 u_has;     // a plain picture, a back, rings painted anew
 uniform vec4 u_lifted;   // how far each arm is from hanging; the drawing x that parts them, or none below 0; its own arm's
 uniform vec3 u_cut;      // the least alpha; below which alpha it gives way to what it lies on; how strongly light tells
 uniform bool u_frontOnly;
-uniform vec2 u_neck;     // how far the neck's sides are painted from within, and the drawing y it ends at
+uniform vec4 u_neck;     // how far the neck's sides are painted from within and the drawing y it ends at, for its turn and for its nod
 uniform vec2 u_join;     // from which drawing y to which it takes to its light where two parts are one cloth; upward if the first is lower
 uniform ivec2 u_tag;     // part and kind
 uniform ivec3 u_low;     // of the legs and has sides to paint, a skirt, an open one
@@ -245,10 +245,11 @@ vec3 sides(vec2 drawn, inout float alpha, vec3 color) {
 }
 void main() {
   vec2 drawn = v_drawn.xy;
-  if (u_neck.x > 0.0 && drawn.y < u_neck.y) {
+  vec2 inward = u_neck.xz * (1.0 - smoothstep(u_neck.yw - 14.0, u_neck.yw, vec2(drawn.y)));
+  if (max(inward.x, inward.y) > 0.0) {
     // v_repaint: from where to where the neck's own colour goes at this height.
     float within = clamp(drawn.x, v_repaint.x, max(v_repaint.x, v_repaint.y));
-    drawn.x = mix(drawn.x, within, u_neck.x * (1.0 - smoothstep(u_neck.y - 14.0, u_neck.y, drawn.y)));
+    drawn.x = mix(drawn.x, within, max(inward.x, inward.y));
   }
   float back = v_drawn.z;
   if (u_frontOnly && back > 0.5) discard;
@@ -509,6 +510,8 @@ uniform int u_samples;   // to a pixel, each way
 uniform int u_pen;       // half a line's width, in samples
 uniform ivec4 u_shade;   // where to look for what throws a shade: two places, x and y each
 layout(location = 0) out vec4 o_color;
+uniform vec4 u_neckInk;  // the colour of the line round the neck, and whether it has one of its own
+uniform vec3 u_neck;     // where that is, in samples from the top left, and how far it reaches
 const vec3 INK = vec3(52.0, 34.0, 32.0) / 255.0;
 const vec3 SHADE = vec3(0.10, 0.14, 0.13) * 0.7;
 float shadeFrom(ivec2 at, ivec2 off, uint here, int kind) {
@@ -522,15 +525,18 @@ float shadeFrom(ivec2 at, ivec2 off, uint here, int kind) {
   float gap = depthOf(tag) - depthOf(here);
   return gap > (kind == ${KIND.band} || kind == ${KIND.looseBand} ? 14.0 : 3.0) && gap < 90.0 ? 1.0 : 0.0;
 }
-bool inked(ivec2 at, ivec2 last) {
+/** The colour of the line there is at a sample, and 1; or none. */
+vec4 inked(ivec2 at, ivec2 last) {
   for (int y = -u_pen; y <= u_pen; y++) {
     for (int x = -u_pen; x <= u_pen; x++) {
       ivec2 p = at + ivec2(x, y);
       if (float(x * x + y * y) > float(u_pen * u_pen) + 0.3 || any(lessThan(p, ivec2(0))) || any(greaterThan(p, last))) continue;
-      if (texelFetch(u_lines, p, 0).r > 0.5) return true;
+      if (texelFetch(u_lines, p, 0).r <= 0.5) continue;
+      if (u_neckInk.a == 0.0 || !is(partOf(texelFetch(u_tags, p, 0).r), ${TRAIT.body}u)) return vec4(INK, 1.0);
+      return vec4(mix(u_neckInk.rgb, INK, smoothstep(0.9, 1.4, length(vec2(0.5, 1.0) * vec2(at.x - int(u_neck.x), max(0, at.y - int(u_neck.y)))) / u_neck.z)), 1.0);
     }
   }
-  return false;
+  return vec4(0.0);
 }
 void main() {
   ivec2 last = textureSize(u_tags, 0) - 1;
@@ -540,8 +546,9 @@ void main() {
   for (int y = 0; y < u_samples; y++) {
     for (int x = 0; x < u_samples; x++) {
       ivec2 at = pixel * u_samples + ivec2(x, y);
-      if (inked(at, last)) {
-        sum += vec4(INK, 1.0);
+      vec4 line = inked(at, last);
+      if (line.a > 0.0) {
+        sum += line;
         continue;
       }
       uint here = texelFetch(u_tags, at, 0).r;

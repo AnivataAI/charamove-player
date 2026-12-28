@@ -11,7 +11,7 @@ import { FigureError } from '../package/errors'
 import { HEAD_CANVASES } from './headcanvases'
 import { checkHandFits } from './load'
 import { FigureMotion } from './motion'
-import { headHold, headPlace, headTurnOn } from './neck'
+import { bendNeck, headHold, headPlace, headTurnOn } from './neck'
 import { checkPose, easeVnextPose, patchPose, standingPose } from './pose'
 import { HeadRelief } from './relief'
 import { VnextRenderer } from './renderer'
@@ -140,7 +140,7 @@ export class VnextPlayer {
     if (this.disposed || painter !== (this.head?.painter ?? null)) return
     this.motion.raiseNeck(!!painter?.ready())
     if (!this.drawn) return
-    this.motion.restore(this.drawn.pose, this.drawn.loose, () => this.headHold())
+    this.motion.restore(this.drawn.pose, this.drawn.loose, () => this.headHold(this.drawn!.pose))
     this.drawn.loose = this.motion.looseState()
     this.paint()
   }
@@ -160,10 +160,12 @@ export class VnextPlayer {
     return headTurnOn(this.motion.trunk, pose, this.head!.painter.pivot[1])
   }
 
-  /** How the painted head holds what the figure has modelled of its ornaments; null while the figure shows its own head. */
-  private headHold(): HeadHold | null {
+  /** Bends the neck to the painted head in `pose`, and tells how that holds what the figure has modelled of its ornaments; null while the figure shows its own head. */
+  private headHold(pose: Readonly<VnextPose>): HeadHold | null {
     const { head, motion: { trunk }, figure: { manifest: { drawing } } } = this
-    return head?.painter.ready() ? headHold(trunk, drawing, head.painter) : null
+    if (!head?.painter.ready()) return null
+    bendNeck(trunk, pose, head.painter)
+    return headHold(trunk, drawing, head.painter)
   }
 
   /** Whether the figure breathes by itself (as at first); off, `breath` is what set() asks. */
@@ -241,7 +243,7 @@ export class VnextPlayer {
     this.left = Math.max(0, this.left - steps * STEP)
     this.motion.update(pose, steps, () => {
       this.head?.painter.update(this.headTurn(pose), seconds, { ...options, wind: pose.wind })
-      return this.headHold()
+      return this.headHold(pose)
     })
     this.drawn = { version: 1, pose: structuredClone(pose), loose: this.motion.looseState() }
     this.paint()
@@ -266,7 +268,7 @@ export class VnextPlayer {
     this.current = structuredClone(frame.pose)
     this.motion.restore(this.current, frame.loose, () => {
       if (painter && (frame.head === undefined || !painter.ready())) painter.update(this.headTurn(this.current), 0, { cut: true })
-      return this.headHold()
+      return this.headHold(this.current)
     })
     // One that cannot be drawn now shows it when it is back.
     if (painter && frame.head !== undefined && !painter.ready()) painter.restore(frame.head)

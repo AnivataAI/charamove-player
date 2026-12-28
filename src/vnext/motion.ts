@@ -22,6 +22,7 @@ import { OrnamentMotion, stiffly } from './ornament'
 import { standingPose } from './pose'
 import { SkirtMotion } from './skirt'
 import { CharmMotion, StrandMotion } from './strand'
+import { raisedNeck } from './throat'
 import { TrunkMotion } from './trunk'
 import { restArm, ringGirth, WornOnArm } from './worn'
 
@@ -31,11 +32,6 @@ const CHARM_LEVEL = 540
 /** The modelled hand is thinner than what is painted on it; what is wound round it lies over it. */
 const HAND_SWELL = 2.8
 const PALM_SWELL = 7
-/** How many times as high the neck goes above the chin under a painted head, whose chin lifts further off it. */
-const NECK_RAISED = 2.4
-/** How far back that part of it leans, to a unit up, so that it stays inside the head (relief.ts keeps it behind the face). */
-const NECK_LEAN = 0.35
-
 /** How the arm was drawn, for telling how its light has changed: hanging, the fingers easy. */
 const DRAWN_FINGERS = [[16, 24, 12, -1], [22, 28, 14, -5], [27, 32, 16, -11], [31, 32, 16, -20], [12, 10, 14, 22, 0, 0]]
 
@@ -108,6 +104,8 @@ export class FigureMotion {
   readonly near: [number, number] = [1, 1]
   /** How far the body and the head have turned from how they were drawn, in degrees, the head's own turn told less. */
   turned = 0
+  /** How far the pose asks a painted head to nod, in degrees: it shows more of the neck then, or its sides as they were not drawn. */
+  nodded = 0
   private readonly moving: Moving[]
   /** What carries the trunk and the head, as in the pose last placed. */
   readonly trunk: TrunkMotion
@@ -251,19 +249,9 @@ export class FigureMotion {
    */
   raiseNeck(on: boolean): void {
     this.underHead = on
-    const { chin } = this.manifest.landmarks
     for (const m of this.moving) {
       if (m.part.role !== 'body') continue
-      const raised = m.raised = on ? m.surface.positions.slice() : undefined
-      if (!raised) continue
-      const above = Array.from({ length: raised.length / 3 }, (_, v) => v * 3).filter(o => raised[o + 1]! > -chin)
-      // No deeper than it is anywhere: what hangs behind the figure stays behind it (relief.ts).
-      const deepest = above.reduce((least, o) => Math.min(least, raised[o + 2]!), Infinity)
-      for (const o of above) {
-        const up = (raised[o + 1]! + chin) * NECK_RAISED
-        raised[o + 1] = up - chin
-        raised[o + 2] = Math.max(deepest, raised[o + 2]! - up * NECK_LEAN)
-      }
+      m.raised = on ? raisedNeck(m.surface, this.manifest.landmarks.chin) : undefined
     }
   }
 
@@ -376,6 +364,7 @@ export class FigureMotion {
     this.placeOrnaments(steps, loose?.ornaments, head?.() ?? null)
     const arms = [this.armIn(pose, 0), this.armIn(pose, 1)] as const
     this.turned = Math.abs(pose.turn) + Math.abs(pose.yaw) + 0.7 * Math.abs(pose.head.yaw)
+    this.nodded = this.underHead ? Math.abs(pose.head.nod) : 0
     this.near[0] = arms[0].pose.near
     this.near[1] = arms[1].pose.near
     const carryArm = trunk.carrierAt(ARM_LEVEL)

@@ -63,6 +63,8 @@ export interface HeadPainter {
   ready: () => boolean
   /** The point it turns about on the neck, in the drawing. */
   pivot: readonly [number, number]
+  /** The colour its face is outlined with, 0…255, if that is known: the line round the neck has it too. */
+  ink?: readonly [number, number, number]
   /** The part of the drawing its pictures cover. */
   region: () => Region
   /** The ornaments it holds. */

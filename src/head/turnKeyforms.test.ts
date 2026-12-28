@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cheekKept, evenedLattice } from './evenedKey'
+import { cheekKept, evenedLattice, jawAsDrawn } from './evenedKey'
 import { bindAttachmentTurn, bindTurnKeyform, deformAttachmentTurn, isAnime25DTurnKeyforms, turnKeyformFamily, turnKeyformMultiply, turnKeyformOffset, turnsAndNodsByKey } from './turnKeyforms'
 
 function lattice(grid: number, back: (x: number, y: number) => [number, number]) {
@@ -377,4 +377,23 @@ test('evened, her cheek keeps out by the near ear, and only there', () => {
   const minus = bind({ plus: flat, minus: fitted }).minus
   assert.ok(Math.abs(plus[0]! + 12) < 0.01 && plus[2]! < 11.5, `${plus}`)
   assert.ok(Math.abs(minus[2]! - 12) < 0.01 && minus[0]! > -11.5, `${minus}`)
+})
+
+test('with the jaw as drawn a raised face keeps the width drawn, and is evened as ever where it is turned too', () => {
+  // Raised, the sides of the jaw come down as far as its middle.
+  const down = lattice(33, (x, y) => [0, y > 50 ? -20 * Math.min(1, Math.abs(x - 50) / 15) : 0])
+  const plain = lattice(33, () => [0, 0])
+  const face = { plus: plain, minus: plain, up: down, down: plain }
+  const rest = new Float32Array([50, 95, 32, 85, 68, 85])
+  const [as, evened] = [jawAsDrawn({ face }), { face }].map(keys => bindTurnKeyform(keys, { group: 'head', role: 'face', side: null }, rest)!)
+  const lower = (offsets: Float32Array) => Math.min(offsets[3]!, offsets[5]!) - offsets[1]!
+  assert.ok(lower(as!.up!) > lower(evened!.up!) + 2, `${lower(as!.up!)} ${lower(evened!.up!)}`)
+  assert.deepEqual([as!.corners, as!.down, as!.plus], [evened!.corners, evened!.down, evened!.plus])
+  // What is drawn on the face goes with it in both.
+  const nose = bindTurnKeyform(jawAsDrawn({ face, nose: { plus: plain, minus: plain } }), { group: 'head', role: 'nose', side: null }, rest)!
+  assert.deepEqual([nose.up, nose.corners], [as!.up, as!.corners])
+  // No package can ask for it, whatever is written in one.
+  const written = JSON.stringify({ face: { ...face, 'jawAsDrawn': true, 'jaw as drawn': true, 'upTurned': plain, 'up, turned': plain } })
+  assert.deepEqual(bindTurnKeyform(JSON.parse(written), { group: 'head', role: 'face', side: null }, rest), evened)
+  assert.equal(JSON.stringify(jawAsDrawn({ face })), JSON.stringify({ face }))
 })

@@ -24,6 +24,12 @@ export function headTurnOn(trunk: TrunkMotion, pose: Readonly<VnextPose>, pivotY
   }
 }
 
+/** Has the neck go along with a painted head as far as that has turned, which may be less than the pose asks. */
+export function bendNeck(trunk: TrunkMotion, pose: Readonly<VnextPose>, painter: Pick<HeadPainter, 'pivot' | 'holding'>): void {
+  const degrees = ({ yaw, nod, roll }: HeadTurn) => ({ yaw: yaw / DEG, nod: nod / DEG, roll: roll / DEG })
+  trunk.holdBack(degrees(headTurnOn(trunk, pose, painter.pivot[1])), degrees(painter.holding().turn))
+}
+
 /** How a head's drawing lies before the viewer: a point `x`, `y` of it is `scale` times it and `left` and `top` on; and how near the point is that it turns about. */
 interface Laid { left: number, top: number, scale: number, depth: number }
 

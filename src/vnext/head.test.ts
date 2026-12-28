@@ -4,16 +4,18 @@ import type { StagedLayer } from './holding'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { bindTurnKeyform } from '../head/turnKeyforms'
 import { BROAD, madeFigure, madeHand, SKIRTED, SLIGHT } from './figure.test-support'
 import { isOfHead } from './format'
-import { headLayers, headRegion, layersBehind, readVnextHeadManifest, stagedLayers, VNEXT_HEAD_FORMAT, VNEXT_HEAD_VERSION } from './head'
+import { headLayers, headRegion, layersBehind, playedAs, readVnextHeadManifest, stagedLayers, VNEXT_HEAD_FORMAT, VNEXT_HEAD_VERSION } from './head'
 import { Holding } from './holding'
 import { readHandMesh, readSurfaces } from './load'
 import { mix } from './math'
 import { FigureMotion } from './motion'
-import { headPlace, headTurnOn } from './neck'
+import { bendNeck, headPlace, headTurnOn } from './neck'
 import { patchPose, standingPose } from './pose'
 import { HeadRelief, RELIEF_COLUMNS, RELIEF_ROWS } from './relief'
+import { raisedNeck } from './throat'
 import { TrunkMotion } from './trunk'
 
 /** Two squares of the other player's stage, 100 wide, side by side: the second has gone 5 to the right and is turned a quarter round. */
@@ -51,10 +53,14 @@ test('a head package is read whole or refused by the place that is wrong', () =>
     ['place', { place: undefined }],
     ['back', { back: [1] }],
     ['back', { back: undefined }],
+    ['ink', { ink: [1, 2] }],
+    ['ink', { ink: [1, 2, 256] }],
+    ['ink', { ink: 'black' }],
+    ['jawAsDrawn', { jawAsDrawn: 1 }],
   ]
   const pin = { key: 'pin', layer: 'front-hair', at: [[1, 2]] }
   const worn = { key: 'glasses', layer: 'eyewear', at: [[1, 2], [3, 4]], by: ['one', 'other'] }
-  const held = { ...MANIFEST, hidden: ['headwear'], ornaments: [pin, { ...pin, key: 'other', behind: false, over: ['front-hair'] }, worn] }
+  const held = { ...MANIFEST, ink: [120, 59, 60], jawAsDrawn: true, hidden: ['headwear'], ornaments: [pin, { ...pin, key: 'other', behind: false, over: ['front-hair'] }, worn] }
   assert.deepEqual(readVnextHeadManifest(structuredClone(held)), held)
   wrong.push(['hidden', { hidden: [1] }], ['ornaments', { ornaments: {} }], ['ornaments[1]', { ornaments: [pin, pin] }])
   for (const patch of [{ key: 1 }, { layer: undefined }, { at: [] }, { at: [[1]] }, { at: [[1, Number.NaN]] }, { behind: 1 }, { over: true }, { over: [1] }]) wrong.push(['ornaments[0]', { ornaments: [{ ...pin, ...patch }] }])
@@ -65,6 +71,18 @@ test('a head package is read whole or refused by the place that is wrong', () =>
   assert.doesNotThrow(() => readVnextHeadManifest({ ...MANIFEST, ornaments: Array.from({ length: 9 }, (_, i) => ({ ...pin, key: `${i}`, over: ['a', 'b'] })) }))
   for (const [field, patch] of wrong) assert.throws(() => readVnextHeadManifest({ ...MANIFEST, ...patch }), { field }, JSON.stringify(patch))
   for (const value of [null, 'x', 3]) assert.throws(() => readVnextHeadManifest(value), { field: 'manifest' })
+})
+
+test('a raised jaw is evened as in the other player unless the package says it is a clean fit', () => {
+  const back = Array.from({ length: 9 * 9 * 2 }, (_, i) => i % 2 === 1 && i >> 1 >= 5 * 9 && (i >> 1) % 9 !== 4 ? -20 : 0)
+  const key = (offsets: number[]) => ({ grid: 9, box: [0, 0, 100, 100] as [number, number, number, number], back: offsets })
+  const still = key(back.map(() => 0))
+  const document = { ...playback(), turnKeyforms: { face: { plus: still, minus: still, up: key(back), down: still } } }
+  const raised = (keys: Anime25DPlayback['turnKeyforms']) => bindTurnKeyform(keys, { group: 'head', role: 'face', side: null }, new Float32Array([50, 95, 40, 90, 20, 80]))!
+  const other = raised(document.turnKeyforms)
+  for (const manifest of [{}, { jawAsDrawn: false }]) assert.deepEqual(raised(playedAs(manifest, document).turnKeyforms), other)
+  assert.notDeepEqual(raised(playedAs({ jawAsDrawn: true }, document).turnKeyforms).up, other.up)
+  assert.equal(playedAs({ jawAsDrawn: true }, { ...document, turnKeyforms: undefined }).turnKeyforms, undefined)
 })
 
 test('only what lies under the whole body hangs behind the figure', () => {
@@ -284,6 +302,44 @@ test('the neck goes on up behind the jaw only under a painted head', () => {
   motion.raiseNeck(false)
   assert.deepEqual(at(), before)
   assert.ok(above > 0, 'the made-up neck reaches above the chin')
+})
+
+test('above the chin the neck goes on as wide as it is there, however the drawing goes on, and wider toward the jaw', () => {
+  // Rows of three, 10 apart, 60 wide at the chin (100) and as wide as the cheeks above.
+  const rows = [[120, 60], [100, 60], [90, 60], [80, 200], [70, 200], [60, 200]] as const
+  const at = rows.flatMap(([y, w]) => [-0.5, 0, 0.5].map(side => [30 + side * w, y] as const))
+  const positions = Float32Array.from(at.flatMap(([x, y]) => [x, -y, 5]))
+  const raised = raisedNeck({ positions, drawn: Float32Array.from(at.flatMap(([x, y]) => [x, y, 0])) }, 100)
+  const seen = rows.map((_, r) => ({ y: -raised[r * 9 + 1]!, w: raised[r * 9 + 6]! - raised[r * 9]!, middle: raised[r * 9 + 3]! }))
+  assert.deepEqual(raised.slice(0, 18), positions.slice(0, 18))
+  seen.forEach(({ middle }) => assert.ok(Math.abs(middle - 30) < 1e-3))
+  for (let r = 2; r < 5; r++) assert.ok(seen[r]!.y < seen[r - 1]!.y && seen[r]!.w >= seen[r - 1]!.w && seen[r]!.w < 60 * 1.3, JSON.stringify(seen[r]))
+  // Past the jaw it draws in again.
+  assert.ok(seen[5]!.w < seen[4]!.w)
+  assert.deepEqual(raisedNeck({ positions: positions.slice(0, 9), drawn: positions.slice(0, 9) }, 100), positions.slice(0, 9))
+})
+
+test('the neck bends no further than the painted head has turned', () => {
+  const { manifest } = figure()
+  const pivot = [manifest.drawing.center[0] - manifest.drawing.offsetX, manifest.landmarks.chin + 30] as const
+  const bent = (head: object, yaw: number, holds?: (asked: ReturnType<typeof headTurnOn>) => ReturnType<typeof headTurnOn>) => {
+    const pose = patchPose(standingPose(), { head, yaw })
+    const trunk = new TrunkMotion(manifest)
+    trunk.setPose(pose)
+    if (holds) bendNeck(trunk, pose, { pivot, holding: () => ({ turn: holds(headTurnOn(trunk, pose, pivot[1])), ornaments: [] }) })
+    const point = Float64Array.of(manifest.drawing.center[0] + 20, -manifest.landmarks.chin + 60, 30)
+    trunk.turnHead(point, 0, 1)
+    return [...point]
+  }
+  const near = (a: number[], b: number[]) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]!) < 1e-6, `${a} ${b}`))
+  const asked = { yaw: 20, nod: -25, roll: 10 }
+  // As far as it was asked to: as ever.
+  near(bent(asked, 0, turn => turn), bent(asked, 0))
+  near(bent(asked, 0, turn => ({ ...turn, nod: -11 * DEG })), bent({ ...asked, nod: -11 }, 0))
+  // What the head keeps back of the body's turn the neck takes off its own, and not the other way round past straight.
+  near(bent({ yaw: 20 }, 30, turn => ({ ...turn, yaw: turn.yaw - 12 * DEG })), bent({ yaw: 8 }, 30))
+  near(bent({ yaw: 20 }, 30, turn => ({ ...turn, yaw: turn.yaw - 50 * DEG })), bent({}, 30))
+  near(bent({ yaw: -20 }, 30, turn => ({ ...turn, yaw: turn.yaw - 12 * DEG })), bent({ yaw: -20 }, 30))
 })
 
 test('an ornament goes with the place in the layer it was painted on, or the nearest there is', () => {

@@ -169,7 +169,8 @@ export interface VnextPart {
   split?: number
   /**
    * For the body: where the neck's own colour is, a row at a time downwards: drawing y, left, right. What the drawing
-   * shows beside it there is outline and hair, so as the body or the head turns the neck's sides are painted from within.
+   * shows beside it there is outline and hair, so as the body or the head turns the neck's sides are painted from within, and
+   * as a painted head nods right below the first row.
    */
   neck?: [number, number, number][]
   pin?: [number, number, number]

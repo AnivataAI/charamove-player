@@ -110,7 +110,7 @@ The second arm's drawing coordinates are mirrored onto the first's side.
 | `open`, `gaps`, `hem`, `hemEven` | `skirt`, and `gaps` on any of the legs | §3.3 |
 | `frontOnly` | optional | only its front is drawn |
 | `split` | optional | drawing x that parts the picture between the arms: each half shows `plain` as its own arm lifts |
-| `neck` | optional, on the `body` | at least two rows `[y, left, right]` in the drawing, every y below the one before: where the neck's own colour is. What the drawing has beside it is outline and hair, so as the body or the head turns its sides are painted from within, down to the last row |
+| `neck` | optional, on the `body` | at least two rows `[y, left, right]` in the drawing, every y below the one before: where the neck's own colour is. What the drawing has beside it is outline and hair, so as the body or the head turns its sides are painted from within, down to the last row; as a painted head nods, only down to a little below the first |
 | `pin` | `charm` | the point it swings from, figure space |
 | `ornament` | `ornament` | what is worn on the head, §3.4 |
 | `strand` | `strand` | `rows`, `columns`: how its vertices lie, row after row; `line`: its middle as drawn, `[x, y, depth]` a row, at least 4; `from`: what holds it, `trunk`, `head` or `arm` |
@@ -271,6 +271,8 @@ figure's own: a folder with `head.json`, and beside it that package's playback d
 | `place` | where it lies in the drawing: a point of the package's canvas is `scale` times itself, and `x` and `y` on |
 | `back` | the names of the layers that hang behind the figure; the head's others are drawn before what they cover |
 | `ornaments` | optional: the figure's ornaments (§3.4) this head holds, below |
+| `ink` | optional: the colour the face is outlined with along the jaw, `[r, g, b]`, 0 to 255 each; the line drawn round the neck has it too |
+| `jawAsDrawn` | optional, `true` where the package's key for a raised face is a clean fit: its jaw is then drawn nearly as it is there, below |
 | `hidden` | optional: the names of layers that are not shown, since all they had is among the `ornaments`; their picture stays in the atlas, since what they are held by and how they hang is told by it |
 
 ```ts
@@ -299,8 +301,13 @@ drawn as ever, and a page that does not import `src/vnext/head.ts` does not carr
   place, so a hand goes before the face or behind the head, and hair that falls forward lies on the clothes. All of its
   front counts as one surface: a hand cannot go between two locks of the front hair. In every pose that front is held
   before the neck, and before the clothes below the chin, and the hair behind the figure is held behind both.
-- **The neck** goes on up behind the jaw under a painted head, so that it does not end in sight when the chin lifts. What is
-  painted there is the shadow under the jaw, drawn out: with the chin far up and to the side some of it shows.
+- **The neck** goes on up behind the jaw under a painted head, so that it does not end in sight when the chin lifts, as wide
+  as it is at the chin and then a little wider toward the jaw. It bends no further than the head turns. `scripts/vnext-pack.ts`
+  paints it there with the shadow the drawing has right under the chin, so a figure packed before that is packed again.
+  The line round it is in `ink`, and goes over into that round the rest of the body on the shoulders.
+- **The chin** of a raised head is evened as in the other player, which takes the corners out of a rough fit, and makes a
+  wide, round chin more pointed. With `jawAsDrawn` it is evened less while raised straight, and as there where it is
+  turned too. Whoever makes the package tells: on a rough fit the corners show.
 - **The wind.** The pose's `wind` blows its hair to the same side as what hangs on the figure, while `physics` is on, and
   on top of the breeze. It blows it less far than the loose ends, and no further past 1.2, since the hair would come off
   what is painted under it: a head with nothing behind the ear shows a slit there in the breeze already, and a wider one
@@ -337,7 +344,7 @@ with none such has its playback document written as it came.
 ```bash
 tsx scripts/vnext-pack.ts figure <scene dir> <out dir> [--webp QUALITY]
 tsx scripts/vnext-pack.ts hand <hand dir> <out dir> [--webp QUALITY]
-tsx scripts/vnext-pack.ts head <rig dir> <figure package> <out dir>
+tsx scripts/vnext-pack.ts head <rig dir> <figure package> <out dir> [--jaw-as-drawn]
 tsx scripts/vnext-compare.ts <package dir> <hand dir> <job.json> <frames.rgb> [--out DIR] [--samples N] [--bench]
 tsx scripts/vnext-preview.ts <packages dir> [--port N]
 tsx scripts/vnext-check-gl.ts [--software] [--engine chromium|firefox|webkit]
