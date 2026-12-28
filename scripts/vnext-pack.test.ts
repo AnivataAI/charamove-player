@@ -15,7 +15,7 @@ import { headLayers, layersBehind, readVnextHeadManifest } from '../src/vnext/he
 import { Lens } from '../src/vnext/lens'
 import { readHandMesh, readSurfaces } from '../src/vnext/load'
 import { paintedHead } from './vnext-align'
-import { featuresOverFace, partAtWaist, readPng } from './vnext-pack'
+import { expressionEyesWithEye, featuresOverFace, partAtWaist, readPng } from './vnext-pack'
 
 const SCRIPT = fileURLToPath(new URL('vnext-pack.ts', import.meta.url))
 function pack(...args: string[]) {
@@ -442,6 +442,25 @@ test('what is painted on a face goes over it, whatever its name, and nothing els
   // A head with no face is told of elsewhere.
   const none = document(['eyebrow-L', 'front-hair'])
   assert.equal(featuresOverFace(none), none)
+})
+
+test('an expression’s eyes lie with the eye, under the hair, though the lashes are over it', () => {
+  const document = (roles: string[]) => ({ layers: roles.map((role, z) => ({ name: role, role, group: role === 'topwear' ? 'body' : 'head', z })) }) as unknown as Pick<Anime25DPlaybackDocument, 'layers'>
+  const names = ({ layers }: Pick<Anime25DPlaybackDocument, 'layers'>) => layers.map(layer => layer.name)
+  const over = document(['topwear', 'face', 'eyewhite', 'irides', 'headwear', 'front-hair', 'front-hair', 'eyelash', 'eye-close', 'eye-silly-white', 'iris-silly', 'eyebrow', 'lovestruck-heart'])
+  const mended = expressionEyesWithEye(over)
+  assert.deepEqual(names(mended), ['topwear', 'face', 'eyewhite', 'irides', 'eye-close', 'eye-silly-white', 'iris-silly', 'headwear', 'front-hair', 'front-hair', 'eyelash', 'eyebrow', 'lovestruck-heart'])
+  assert.deepEqual(mended.layers.map(layer => layer.z), [0, 1, 2, 3, 3.25, 3.5, 3.75, 4, 5, 6, 7, 11, 12])
+  assert.equal(expressionEyesWithEye(mended), mended)
+  // The lashes under the hair, the whole eye over it, no hair, no eye: as they came.
+  for (const roles of [['face', 'eyewhite', 'irides', 'eyelash', 'eye-close', 'front-hair'], ['face', 'front-hair', 'eyewhite', 'irides', 'eyelash', 'eye-close'], ['face', 'eyewhite', 'eye-close'], ['face', 'front-hair', 'eye-close']]) {
+    const right = document(roles)
+    assert.equal(expressionEyesWithEye(right), right)
+  }
+  // Without a z they are ordered by their places alone.
+  const plain = expressionEyesWithEye({ layers: over.layers.map(({ z: _, ...layer }) => layer) })
+  assert.deepEqual(names(plain), names(mended))
+  assert.ok(plain.layers.every(layer => !('z' in layer)))
 })
 
 test('the pipeline’s hand is cut off above the wrist and its vertices numbered anew', (t) => {

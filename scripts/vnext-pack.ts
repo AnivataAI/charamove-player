@@ -695,13 +695,37 @@ export function featuresOverFace<Of extends Pick<Anime25DPlaybackDocument, 'laye
   return { ...document, layers: [...layers.slice(0, face + 1).filter(layer => !hidden.includes(layer)), ...moved, ...layers.slice(face + 1)] }
 }
 
+/** What stands in for an eye while an expression lasts; an iris-silly lies on its eye-silly-white. */
+const isExpressionEye = ({ role }: { role: string }) => role.startsWith('eye-') || role === 'iris-silly'
+
+/**
+ * An eye shut or crossed or in tears stands where the open one does, under the hair that falls over it. A picture may
+ * have the lashes alone over the hair, as the ink there shows through it, and the drawings of an expression, put in by
+ * the last lash, with them: those go to just over the eye itself, in the order they were in. Where the whole eye lies
+ * over the hair they stay, and a document with nothing to move is given back.
+ */
+export function expressionEyesWithEye<Of extends Pick<Anime25DPlaybackDocument, 'layers'>>(document: Of): Of {
+  const { layers } = document
+  const hair = layers.findIndex(layer => layer.group === 'head' && layer.role === 'front-hair')
+  const eye = layers.findLastIndex(layer => layer.group === 'head' && (layer.role === 'eyewhite' || layer.role === 'irides'))
+  if (eye < 0 || eye > hair) return document
+  const over = layers.slice(hair).filter(layer => layer.group === 'head' && isExpressionEye(layer))
+  if (over.length === 0) return document
+  const [from, to] = [layers[eye]!.z, layers[eye + 1]!.z]
+  const moved = over.map((layer, i) => ({ ...layer, ...(from !== undefined && to !== undefined && { z: from + (to - from) * (i + 1) / (over.length + 1) }) }))
+  return { ...document, layers: [...layers.slice(0, eye + 1), ...moved, ...layers.slice(eye + 1).filter(layer => !over.includes(layer))] }
+}
+
 function packHead(rig: string, figure: string, out: string): void {
   const file = JSON.parse(readFileSync(join(rig, 'manifest.json'), 'utf8')) as { anime25dPlayback?: Anime25DPlaybackDocument }
   const given = file.anime25dPlayback ?? file as Anime25DPlaybackDocument
   readAnime25DPlayback(given)
-  const document = featuresOverFace(given)
+  const faced = featuresOverFace(given)
+  const document = expressionEyesWithEye(faced)
   const playback = readAnime25DPlayback(document)
-  if (document !== given) console.log(`put over the face, which hid them: ${given.layers.filter(layer => !document.layers.includes(layer)).map(layer => layer.name).join(', ')}`)
+  const moved = (before: Anime25DPlaybackDocument, after: Anime25DPlaybackDocument) => before.layers.filter(layer => !after.layers.includes(layer)).map(layer => layer.name).join(', ')
+  if (faced !== given) console.log(`put over the face, which hid them: ${moved(given, faced)}`)
+  if (document !== faced) console.log(`put with the eye, under the hair: ${moved(faced, document)}`)
   const its = readVnextManifest(JSON.parse(readFileSync(join(figure, 'figure.json'), 'utf8')))
   const { parts, atlas } = its
   const picture = parts.find(p => p.role === 'head')?.picture
