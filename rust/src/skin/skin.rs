@@ -60,6 +60,9 @@ pub(crate) fn fill(playback: &Playback, pixels: &mut Pixels) {
     }
 }
 
+/// Skin no more opaque than this is the soft edge of its drawing, not skin that shows (`SHOWING`).
+const SHOWING: u8 = 192;
+
 /// `clearHiddenTemples`: beside the eyes and above them the head is hair, down to the eyes' height.
 /// What the hair covers there is cleared, outline and all, so the back hair behind the face shows;
 /// a column where skin shows at rest keeps its skin from that height down. Nothing that shows at
@@ -74,7 +77,7 @@ fn clear_temples(face: Bounds, image: &Art, covers: &[(Bounds, Art)], eye_l: [f6
     let count = width * height;
     let covered = covered(face, width, height, covers, 230);
     // The highest skin that shows in each column.
-    let seen: Vec<i64> = (0..width).map(|x| (0..height).find(|&y| covered[y * width + x] == 0 && pixels[(y * width + x) * 4 + 3] > 192).unwrap_or(height) as i64).collect();
+    let seen: Vec<i64> = (0..width).map(|x| (0..height).find(|&y| covered[y * width + x] == 0 && pixels[(y * width + x) * 4 + 3] > SHOWING).unwrap_or(height) as i64).collect();
     let reach = js_round(8.0 / pixel_x).max(0) as usize;
     let mut temple = vec![0u8; count];
     let mut any = false;
@@ -102,8 +105,9 @@ fn clear_temples(face: Bounds, image: &Art, covers: &[(Bounds, Art)], eye_l: [f6
     if !any {
         return None;
     }
-    // It fades in from the skin that stays, and goes all at once out to the drawing's edge.
-    let cleared: Vec<u8> = (0..count).map(|p| (temple[p] != 0 || pixels[p * 4 + 3] == 0) as u8).collect();
+    // It fades in from the skin that stays, and goes all at once out to the drawing's edge: its soft edge too, which a
+    // lock not quite opaque leaves uncovered, is no skin to fade in from.
+    let cleared: Vec<u8> = (0..count).map(|p| (temple[p] != 0 || pixels[p * 4 + 3] == 0 || (covered[p] == 0 && pixels[p * 4 + 3] <= SHOWING)) as u8).collect();
     let distance = inside_distance(&cleared, width, height);
     let feather = (6.0 / pixel_x).max(1.0);
     let mut out = pixels.clone();
@@ -634,7 +638,7 @@ mod tests {
         let art = |v: &serde_json::Value| Art { width: v["width"].as_u64().unwrap() as usize, height: v["height"].as_u64().unwrap() as usize, pixels: crate::tests_support::base64(v["pixels"].as_str().unwrap()) };
         let bounds = |v: &serde_json::Value| ["x", "y", "w", "h"].map(|k| v[k].as_f64().unwrap());
         let cases = all["temples"].as_array().unwrap();
-        assert_eq!(cases.len(), 9);
+        assert_eq!(cases.len(), 10);
         for (n, c) in cases.iter().enumerate() {
             let covers: Vec<(Bounds, Art)> = c["covers"].as_array().unwrap().iter().map(|v| (bounds(&v["layer"]), art(v))).collect();
             let eye = |e: &serde_json::Value, x: &str| [e[x].as_f64().unwrap(), e["y0"].as_f64().unwrap()];
