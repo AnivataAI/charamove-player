@@ -287,7 +287,7 @@ class StagePainter implements HeadPainter {
     stage.previewEdits({ hidden: this.hidden[this.showing] })
     this.resize(this.scale)
     stage.tick(NO_TIME)
-    this.places = this.ornaments.length > 0 ? new Holding(stage.poseStage()!.layers as unknown as StagedLayer[], this.manifest, this.playback, this.fullTurn) : null
+    this.places = this.ornaments.length > 0 ? new Holding(stage.poseStage()!.layers as unknown as StagedLayer[], this.manifest, this.playback) : null
     this.look()
     return true
   }
@@ -451,7 +451,7 @@ class StagePainter implements HeadPainter {
 function isState(state: unknown, ornaments: readonly HeldOrnament[]): state is HeadState {
   const { pose, turn, held } = (state ?? {}) as Partial<HeadState>
   return !!pose && !!turn && [turn.yaw, turn.nod, turn.roll].every(Number.isFinite) && Array.isArray(held) && held.length === ornaments.length
-    && held.every((each, i) => each?.key === ornaments[i]!.key && typeof each.past === 'boolean' && (each.round === undefined || (Number.isFinite(each.round) && ornaments[i]!.at.length === 2)) && each.moved?.length === ornaments[i]!.at.length && each.moved.every(by => by?.length === 2 && by.every(Number.isFinite)))
+    && held.every((each, i) => each?.key === ornaments[i]!.key && typeof each.past === 'boolean' && (each.fit === undefined || (each.fit === true && ornaments[i]!.at.length === 2)) && each.moved?.length === ornaments[i]!.at.length && each.moved.every(by => by?.length === 2 && by.every(Number.isFinite)))
 }
 
 /** A face's values, each in its range, and nothing that is the figure's. */

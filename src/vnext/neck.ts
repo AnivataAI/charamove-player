@@ -6,7 +6,10 @@ import type { VnextManifest, VnextOrnament } from './format'
 import type { Affine, Vec3 } from './math'
 import type { VnextPose } from './pose'
 import type { TrunkMotion } from './trunk'
-import { DEG, dot, inOrder, minus, plus, rotation, transform } from './math'
+import { clamp, cross, DEG, dot, inOrder, minus, plus, rotation, transform } from './math'
+
+/** Glasses are made no narrower or wider than this many times, to be as far across as the eyes. */
+const MOST_FIT = 1.4
 
 /** How deep in the neck the head turns: as TrunkMotion turns the figure's own. */
 const PIVOT_DEPTH = 10
@@ -55,13 +58,23 @@ export function holderOf(held: readonly { key: string }[], { key, from }: Pick<V
  * which has taken the place it is held at along by `hold`, went back to how it was drawn and took the point with it.
  */
 export function overDrawing(hold: Affine, points: Float32Array, { center: [cx, cy], distance, offsetX }: VnextManifest['drawing'], out: Float32Array): void {
+  const [a, b, c] = [0, 1, 2].map((k): Vec3 => [hold[k]!, hold[4 + k]!, hold[8 + k]!]) as [Vec3, Vec3, Vec3]
+  const size = dot(a, cross(b, c))
+  const [across, up, toward] = [cross(b, c), cross(c, a), cross(a, b)].map(row => row.map(v => v / size) as Vec3) as [Vec3, Vec3, Vec3]
   for (let i = 0; i < points.length / 3; i++) {
     const [x, y, z] = [points[i * 3]! - hold[3]!, points[i * 3 + 1]! - hold[7]!, points[i * 3 + 2]! - hold[11]!]
-    // A stiff move is turned back by its own columns.
-    const near = distance / (distance - (hold[2]! * x + hold[6]! * y + hold[10]! * z))
-    out[i * 2] = (hold[0]! * x + hold[4]! * y + hold[8]! * z - cx) * near + cx - offsetX
-    out[i * 2 + 1] = (-(hold[1]! * x + hold[5]! * y + hold[9]! * z) - cy) * near + cy
+    const near = distance / (distance - (toward[0] * x + toward[1] * y + toward[2] * z))
+    out[i * 2] = (across[0] * x + across[1] * y + across[2] * z - cx) * near + cx - offsetX
+    out[i * 2 + 1] = (-(up[0] * x + up[1] * y + up[2] * z) - cy) * near + cy
   }
+}
+
+/** `turn` about nothing in particular, moved so that it takes `from` to `to`. */
+function placedAt(turn: Affine, from: Vec3, to: Vec3): Affine {
+  const affine = turn.slice()
+  const stood = transform(turn, ...from)
+  for (const r of [0, 1, 2] as const) affine[r * 4 + 3] = turn[r * 4 + 3]! + to[r] - stood[r]
+  return affine
 }
 
 /** What takes the place an ornament has on the head at rest to where the viewer sees it; null for one the head does not hold. */
@@ -70,8 +83,8 @@ export type HeadHold = (ornament: VnextOrnament) => Affine | null
 /**
  * How a painted head holds the figure's ornaments, in the pose `trunk` is set to: each turned as far as the head is
  * painted turned, and so placed that it is seen where the head has taken the places it was painted at. One that hangs from
- * another goes where that goes, if the head holds that one too. Glasses are turned and leaned as the eyes are painted
- * (Held.round). One the head does not hold it still shows painted.
+ * another goes where that goes, if the head holds that one too. Glasses are made as far across and
+ * leaned as the eyes are painted (Held.fit). One the head does not hold it still shows painted.
  */
 export function headHold(trunk: TrunkMotion, drawing: VnextManifest['drawing'], painter: Pick<HeadPainter, 'pivot' | 'ornaments' | 'holding'>): HeadHold {
   const { center: [cx, cy], distance, offsetX } = drawing
@@ -79,8 +92,8 @@ export function headHold(trunk: TrunkMotion, drawing: VnextManifest['drawing'], 
   const { turn: { yaw, nod, roll }, ornaments } = painter.holding()
   const none: Vec3 = [0, 0, 0]
   // It is painted turned, and then leaned as a picture.
-  const turned = (round: number, lean: number) => inOrder(rotation(none, [0, 1, 0], yaw + round), rotation(none, [1, 0, 0], nod), rotation(none, [0, 0, 1], roll + lean))
-  const head = turned(0, 0)
+  const turned = (wide: number, lean: number) => inOrder(rotation(none, [0, 1, 0], yaw), rotation(none, [1, 0, 0], nod), Float64Array.of(wide, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0), rotation(none, [0, 0, 1], lean))
+  const head = turned(1, roll)
   /** What the drawing shows at a place of it, as deep as the plane through `at` that faces `out`. */
   const onSeat = ([x, y]: readonly [number, number], { at, out }: VnextOrnament['seat']): Vec3 => {
     const eye: Vec3 = [cx, -cy, distance]
@@ -96,7 +109,7 @@ export function headHold(trunk: TrunkMotion, drawing: VnextManifest['drawing'], 
     const i = holderOf(painter.ornaments, ornament)
     if (i < 0) return null
     const { at } = painter.ornaments[i]!
-    const { moved, round } = ornaments[i]!
+    const { moved, fit } = ornaments[i]!
     const z = depth + transform(head, ...minus(seat.at, pivot))[2]
     const placed = at.map(point => minus(onSeat(point, seat), seat.at))
     /** Where each of its points is to be, as deep as `turn` has it, which a lean does not change. */
@@ -105,11 +118,17 @@ export function headHold(trunk: TrunkMotion, drawing: VnextManifest['drawing'], 
       return [((point[0] + moved[k]![0]) * scale + left - cx) / near + cx, -(((point[1] + moved[k]![1]) * scale + top - cy) / near + cy)] as const
     })
     let turn = head
-    if (round !== undefined) {
-      const further = turned(round, 0)
-      const [[ax, ay], [bx, by]] = wanted(further) as [readonly [number, number], readonly [number, number]]
-      const [from, to] = placed.map(point => transform(further, ...point)) as [Vec3, Vec3]
-      turn = turned(round, Math.atan2(by - ay, bx - ax) - Math.atan2(to[1] - from[1], to[0] - from[0]))
+    let lean = roll
+    if (fit) {
+      // Narrowed across as it is turned, and then leaned: a picture's own way, which keeps its lenses as high as they are.
+      const upright = turned(1, 0)
+      const [[ax, ay], [bx, by]] = wanted(upright) as [readonly [number, number], readonly [number, number]]
+      const [from, to] = placed.map(point => transform(upright, ...point)) as [Vec3, Vec3]
+      const [across, up] = [to[0] - from[0], to[1] - from[1]]
+      // One point above the other tells nothing of how wide it is.
+      const wide = Math.abs(across) < 1 ? 1 : clamp(Math.sqrt(Math.max(0, (bx - ax) ** 2 + (by - ay) ** 2 - up * up)) / Math.abs(across), 1 / MOST_FIT, MOST_FIT)
+      lean = Math.atan2(by - ay, bx - ax) - Math.atan2(up, across * wide)
+      turn = turned(wide, lean)
     }
     // Each of its points tells where the seat would be; it goes to the middle of what they say.
     let [x, y] = [0, 0]
@@ -118,11 +137,9 @@ export function headHold(trunk: TrunkMotion, drawing: VnextManifest['drawing'], 
       x += (across - off[0]) / at.length
       y += (high - off[1]) / at.length
     })
-    const affine = turn.slice()
-    const stood = transform(turn, ...seat.at)
-    affine[3] = x - stood[0]
-    affine[7] = y - stood[1]
-    affine[11] = z - stood[2]
-    return affine
+    const affine = placedAt(turn, seat.at, [x, y, z])
+    // What swings from glasses is no narrower for them, and hangs from where they are.
+    const pin = fit && ornament.swing?.joints[0]
+    return pin ? placedAt(turned(1, lean), pin, transform(affine, ...pin)) : affine
   }
 }

@@ -259,7 +259,7 @@ test('a painted head takes them where it has taken the place each was painted at
   assert.ok(Math.abs((-y - cy) * size - (-seat.at[1] - cy) * own - 5) < 1e-6)
 })
 
-test('glasses are turned and leaned as the eyes are painted', () => {
+test('glasses are as far across as the eyes are painted, and lean as they do', () => {
   const { motion, manifest } = made()
   motion.update(standingPose(), 0)
   const { drawing: { center: [cx, cy], distance, offsetX } } = manifest
@@ -270,18 +270,36 @@ test('glasses are turned and leaned as the eyes are painted', () => {
   const lenses = [[cx - 30, -200, 60], [cx + 30, -200, 60]] as const
   const at = lenses.map(seen)
   const turn = { yaw: 25 * DEG, nod: 0.1, roll: 0.15 }
-  const holder = (moved: [number, number][]) => ({ ...painter(manifest), ornaments: [{ key: worn.key, at, behind: false, over: null }], holding: () => ({ turn, ornaments: [{ key: worn.key, moved, past: false, round: 15 * DEG }] }) })
+  const holder = (moved: [number, number][]) => ({ ...painter(manifest), ornaments: [worn.key, 'chain'].map(key => ({ key, at, behind: false, over: null })), holding: () => ({ turn, ornaments: [worn.key, 'chain'].map(key => ({ key, moved, past: false, fit: true as const })) }) })
   // The eyes painted 50 apart, on a line that falls to the right.
   const to: [number, number][] = [[at[0]![0] + 12, at[0]![1] + 3], [at[0]![0] + 12 + 50 * Math.cos(0.3), at[0]![1] + 3 + 50 * Math.sin(0.3)]]
   const hold = headHold(motion.trunk, manifest.drawing, holder(to.map(([x, y], i) => [x - at[i]![0], y - at[i]![1]])))(worn)!
   const now = lenses.map(p => transform(hold, ...p as [number, number, number]))
-  const [left, right] = now.map(seen) as [[number, number], [number, number]]
-  assert.ok(Math.abs(Math.atan2(right[1] - left[1], right[0] - left[0]) - 0.3) < 0.01, `leans as they do: ${left} ${right}`)
-  // What the one is off the one eye the other is off the other.
-  for (const c of [0, 1] as const) assert.ok(Math.abs(left[c] + right[c] - to[0]![c] - to[1]![c]) < 1, `between both: ${left} ${right}`)
-  // It is stiff: as far across as it was, and as far round as it was told to be, but for what the nod does.
-  assert.ok(Math.abs(Math.hypot(...[0, 1, 2].map(z => now[1]![z]! - now[0]![z]!)) - 60) < 1e-6)
-  assert.ok(Math.abs(Math.asin((now[0]![2] - now[1]![2]) / 60) - 40 * DEG) < 0.02)
+  // Each is before its eye.
+  now.map(seen).forEach((lens, i) => assert.ok(Math.hypot(lens[0] - to[i]![0], lens[1] - to[i]![1]) < 0.5, `${lens} not ${to[i]}`))
+  // It is turned no further than the head for that, and is as high as ever: only narrower.
+  assert.ok(Math.abs(Math.asin((now[0]![2] - now[1]![2]) / 60) - 25 * DEG) < 0.01)
+  const up = [0, 1, 2].map(r => hold[r * 4 + 1]!)
+  assert.ok(Math.abs(Math.hypot(...up) - 1) < 0.01, `${up}`)
+  // The hair over it is asked for at the place it was drawn at.
+  const over = new Float32Array(4)
+  overDrawing(hold, Float32Array.from(now.flat()), manifest.drawing, over)
+  at.forEach(([x, y], i) => assert.ok(Math.hypot(over[i * 2]! - x, over[i * 2 + 1]! - y) < 0.01))
+  // What swings from it is stiff, and stays where it is fixed to it; what does not swing is as it is.
+  const hung = (moves: [number, number][], more: Partial<VnextOrnament> = {}) => headHold(motion.trunk, manifest.drawing, holder(moves))({ ...worn, key: 'chain', from: worn.key, ...more })!
+  const moves = to.map(([x, y], i): [number, number] => [x - at[i]![0], y - at[i]![1]])
+  const pin: [number, number, number] = [cx + 85, -204, 30]
+  const { swing } = manifest.parts.find(p => p.name === 'drop')!.ornament!
+  const chain = hung(moves, { swing: { ...swing!, joints: [pin, [cx + 85, -260, 30]] } })
+  for (const c of [0, 1, 2]) assert.ok(Math.abs(Math.hypot(chain[c]!, chain[4 + c]!, chain[8 + c]!) - 1) < 1e-9)
+  transform(chain, ...pin).forEach((v, c) => assert.ok(Math.abs(v - transform(hold, ...pin)[c]!) < 1e-9))
+  hung(moves).forEach((v, i) => assert.ok(Math.abs(v - hold[i]!) < 1e-9))
+  // Eyes told to be nowhere near where they can be do not crush it, nor pull it out.
+  const wide = (apart: number) => {
+    const m = hung([[0, 0], [apart - (at[1]![0] - at[0]![0]), 0]])
+    return Math.hypot(m[0]!, m[4]!) / Math.cos(25 * DEG)
+  }
+  assert.ok(Math.abs(wide(1) - 1 / 1.4) < 0.01 && Math.abs(wide(400) - 1.4) < 0.01, `${wide(1)} ${wide(400)}`)
 })
 
 test('what hangs on the head is over the place of the drawing it would be over with the head as drawn', () => {

@@ -36,10 +36,10 @@ export interface HeldOrnament {
 
 /**
  * How far each of an ornament's points has been taken, in drawing pixels, right and down; and whether it has gone past the
- * face, which hides it there. One with `round` is worn before both eyes: it is turned so much further to the side than the
- * head, in radians, and leans as its two points do.
+ * face, which hides it there. One with `fit` is worn before both eyes: it is narrowed across till its two points are as
+ * far from each other as told, and leans as they do.
  */
-export interface Held { key: string, moved: [number, number][], past: boolean, round?: number }
+export interface Held { key: string, moved: [number, number][], past: boolean, fit?: true }
 
 /** A part of the drawing, in drawing pixels. */
 export interface Region { x: number, y: number, w: number, h: number }

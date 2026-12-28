@@ -312,9 +312,10 @@ drawn as ever, and a page that does not import `src/vnext/head.ts` does not carr
   the layer has taken those points (or, if it hangs from another the head holds, where that one's were), turned as far as the head is painted turned, before the head and under that hair. One the
   head does not hold is not drawn: the head shows it painted. `over` says nothing of one that is `behind`.
   Glasses have two points in `at`, one at each eye, and `by`, the names of the two layers that show those eyes. The eyes of a
-  turned head are painted by keys of their own, not as the skin about them goes, so glasses go by these: they are placed
-  between where both eyes are, lean as the line between them does, and are turned further round than the head, or less far, as
-  the eyes are painted nearer to each other at the full turn, by 0.35 at most; half way there each lens is a few units off its eye. A blink or a glance does not move them. Without such keys they go with `layer`.
+  turned head are painted by keys of their own, not as the skin about them goes, so glasses go by these: they turn as far as
+  the head, are then narrowed across until they are as far across as the eyes are painted, by no more than 1.4 times either
+  way, and lean as the line between the eyes does. Their height stays as it is, and what swings from them is not narrowed. A blink or a glance does not move them.
+  Without such keys they go with `layer`.
   An ear-ring on the ear that turns away goes behind the face, as the other player has it; the head is drawn once more while one is there.
 - `blood` does not show on a painted head.
 - `getPose()` keeps the head as it stood, so `renderPose()` draws the frame again, but for a glint on jewellery, which is
