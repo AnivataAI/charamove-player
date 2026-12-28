@@ -42,12 +42,14 @@ export interface VnextHeadOrnament {
   key: string
   /** The layer that showed it: it goes where that goes. */
   layer: string
-  /** Points of the package's canvas it is held by, the first where it is fixed. */
+  /** Points of the package's canvas it is held by, the first where it is fixed; or, with `by`, one for each of those. */
   at: [number, number][]
   /** It hangs behind the figure, with the hair there. */
   behind?: boolean
   /** The layers of hair that lie over it. */
   over?: string[]
+  /** The two layers its two points turn as, in place of `layer`: for glasses the eyes. */
+  by?: string[]
 }
 
 /** Pictures of hair over ornaments at most: each is the head drawn once more in every frame. */
@@ -103,7 +105,7 @@ export function readVnextHeadManifest(value: unknown): VnextHeadManifest {
     const keys = new Set<unknown>()
     for (const [i, ornament] of (m.ornaments as Partial<VnextHeadOrnament>[]).entries()) {
       const point = (at: unknown) => Array.isArray(at) && at.length === 2 && at.every(n => Number.isFinite(n) && Math.abs(n as number) <= 1e6)
-      if (typeof ornament?.key !== 'string' || typeof ornament.layer !== 'string' || keys.has(ornament.key) || !['undefined', 'boolean'].includes(typeof ornament.behind) || (ornament.over !== undefined && !(Array.isArray(ornament.over) && ornament.over.every(name => typeof name === 'string'))) || !Array.isArray(ornament.at) || ornament.at.length === 0 || !ornament.at.every(point)) wrong(`ornaments[${i}]`)
+      if (typeof ornament?.key !== 'string' || typeof ornament.layer !== 'string' || keys.has(ornament.key) || !['undefined', 'boolean'].includes(typeof ornament.behind) || (ornament.over !== undefined && !(Array.isArray(ornament.over) && ornament.over.every(name => typeof name === 'string'))) || !Array.isArray(ornament.at) || ornament.at.length === 0 || !ornament.at.every(point) || (ornament.by !== undefined && !(Array.isArray(ornament.by) && ornament.by.length === 2 && ornament.at.length === 2 && ornament.by.every(name => typeof name === 'string')))) wrong(`ornaments[${i}]`)
       keys.add(ornament!.key)
     }
     if (hairOver(m.ornaments as VnextHeadOrnament[]).length > MOST_OVER) wrong('ornaments')
@@ -285,7 +287,7 @@ class StagePainter implements HeadPainter {
     stage.previewEdits({ hidden: this.hidden[this.showing] })
     this.resize(this.scale)
     stage.tick(NO_TIME)
-    this.places = this.ornaments.length > 0 ? new Holding(stage.poseStage()!.layers as unknown as StagedLayer[], this.manifest) : null
+    this.places = this.ornaments.length > 0 ? new Holding(stage.poseStage()!.layers as unknown as StagedLayer[], this.manifest, this.playback, this.fullTurn) : null
     this.look()
     return true
   }
@@ -372,7 +374,7 @@ class StagePainter implements HeadPainter {
     const { place } = this.manifest
     this.held = {
       turn: { yaw: turn.headYaw * this.fullTurn, nod: -turn.headPitch * HEAD_NOD_RADIANS, roll: -headRollRadians(turn.headRoll) },
-      ornaments: this.places?.read(place.scale, HELD_BREATH * this.playback.anchors.faceScale) ?? this.held.ornaments,
+      ornaments: this.places?.read(place.scale, HELD_BREATH * this.playback.anchors.faceScale, turn.headYaw, turn.headPitch) ?? this.held.ornaments,
     }
   }
 
@@ -449,7 +451,7 @@ class StagePainter implements HeadPainter {
 function isState(state: unknown, ornaments: readonly HeldOrnament[]): state is HeadState {
   const { pose, turn, held } = (state ?? {}) as Partial<HeadState>
   return !!pose && !!turn && [turn.yaw, turn.nod, turn.roll].every(Number.isFinite) && Array.isArray(held) && held.length === ornaments.length
-    && held.every((each, i) => each?.key === ornaments[i]!.key && typeof each.past === 'boolean' && each.moved?.length === ornaments[i]!.at.length && each.moved.every(by => by?.length === 2 && by.every(Number.isFinite)))
+    && held.every((each, i) => each?.key === ornaments[i]!.key && typeof each.past === 'boolean' && (each.round === undefined || (Number.isFinite(each.round) && ornaments[i]!.at.length === 2)) && each.moved?.length === ornaments[i]!.at.length && each.moved.every(by => by?.length === 2 && by.every(Number.isFinite)))
 }
 
 /** A face's values, each in its range, and nothing that is the figure's. */
@@ -463,9 +465,10 @@ export function makeVnextHead(manifest: VnextHeadManifest, document: Anime25DPla
   const playback = { ...whole, layers: stagedLayers(whole) }
   if (!playback.layers.some(layer => layer.role === 'face')) throw new VnextPackageError('playback', 'This head package has no face')
   const names = new Set(headLayers(playback).map(({ name }) => name))
-  for (const [i, { layer, over = [] }] of (manifest.ornaments ?? []).entries()) {
+  for (const [i, { layer, over = [], by = [] }] of (manifest.ornaments ?? []).entries()) {
     if (!names.has(layer)) throw new VnextPackageError(`ornaments[${i}].layer`, 'This head package has an ornament on a layer it does not have')
     if (!over.every(name => names.has(name))) throw new VnextPackageError(`ornaments[${i}].over`, 'This head package has an ornament under a layer it does not have')
+    if (!by.every(name => names.has(name))) throw new VnextPackageError(`ornaments[${i}].by`, 'This head package has an ornament go by a layer it does not have')
   }
   return {
     async open(changed) {

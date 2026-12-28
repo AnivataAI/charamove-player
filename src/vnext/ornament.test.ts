@@ -259,6 +259,31 @@ test('a painted head takes them where it has taken the place each was painted at
   assert.ok(Math.abs((-y - cy) * size - (-seat.at[1] - cy) * own - 5) < 1e-6)
 })
 
+test('glasses are turned and leaned as the eyes are painted', () => {
+  const { motion, manifest } = made()
+  motion.update(standingPose(), 0)
+  const { drawing: { center: [cx, cy], distance, offsetX } } = manifest
+  const { ornament } = manifest.parts.find(p => p.name === 'pin')!
+  // On a seat that faces the viewer, 30 to either side of it.
+  const worn: VnextOrnament = { ...ornament!, seat: { at: [cx, -200, 60], out: [0, 0, 1], up: [0, 1, 0] } }
+  const seen = (p: readonly number[]) => [(p[0]! - cx) * distance / (distance - p[2]!) + cx - offsetX, (-p[1]! - cy) * distance / (distance - p[2]!) + cy] as [number, number]
+  const lenses = [[cx - 30, -200, 60], [cx + 30, -200, 60]] as const
+  const at = lenses.map(seen)
+  const turn = { yaw: 25 * DEG, nod: 0.1, roll: 0.15 }
+  const holder = (moved: [number, number][]) => ({ ...painter(manifest), ornaments: [{ key: worn.key, at, behind: false, over: null }], holding: () => ({ turn, ornaments: [{ key: worn.key, moved, past: false, round: 15 * DEG }] }) })
+  // The eyes painted 50 apart, on a line that falls to the right.
+  const to: [number, number][] = [[at[0]![0] + 12, at[0]![1] + 3], [at[0]![0] + 12 + 50 * Math.cos(0.3), at[0]![1] + 3 + 50 * Math.sin(0.3)]]
+  const hold = headHold(motion.trunk, manifest.drawing, holder(to.map(([x, y], i) => [x - at[i]![0], y - at[i]![1]])))(worn)!
+  const now = lenses.map(p => transform(hold, ...p as [number, number, number]))
+  const [left, right] = now.map(seen) as [[number, number], [number, number]]
+  assert.ok(Math.abs(Math.atan2(right[1] - left[1], right[0] - left[0]) - 0.3) < 0.01, `leans as they do: ${left} ${right}`)
+  // What the one is off the one eye the other is off the other.
+  for (const c of [0, 1] as const) assert.ok(Math.abs(left[c] + right[c] - to[0]![c] - to[1]![c]) < 1, `between both: ${left} ${right}`)
+  // It is stiff: as far across as it was, and as far round as it was told to be, but for what the nod does.
+  assert.ok(Math.abs(Math.hypot(...[0, 1, 2].map(z => now[1]![z]! - now[0]![z]!)) - 60) < 1e-6)
+  assert.ok(Math.abs(Math.asin((now[0]![2] - now[1]![2]) / 60) - 40 * DEG) < 0.02)
+})
+
 test('what hangs on the head is over the place of the drawing it would be over with the head as drawn', () => {
   const { motion, manifest, of } = made()
   const { drawing } = manifest

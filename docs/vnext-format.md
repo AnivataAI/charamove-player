@@ -311,6 +311,10 @@ drawn as ever, and a page that does not import `src/vnext/head.ts` does not carr
   may have four different lists, each the head drawn once more in every frame. The figure's surface is then drawn where
   the layer has taken those points (or, if it hangs from another the head holds, where that one's were), turned as far as the head is painted turned, before the head and under that hair. One the
   head does not hold is not drawn: the head shows it painted. `over` says nothing of one that is `behind`.
+  Glasses have two points in `at`, one at each eye, and `by`, the names of the two layers that show those eyes. The eyes of a
+  turned head are painted by keys of their own, not as the skin about them goes, so glasses go by these: they are placed
+  between where both eyes are, lean as the line between them does, and are turned further round than the head, or less far, as
+  the eyes are painted nearer to each other at the full turn, by 0.35 at most; half way there each lens is a few units off its eye. A blink or a glance does not move them. Without such keys they go with `layer`.
   An ear-ring on the ear that turns away goes behind the face, as the other player has it; the head is drawn once more while one is there.
 - `blood` does not show on a painted head.
 - `getPose()` keeps the head as it stood, so `renderPose()` draws the frame again, but for a glint on jewellery, which is
@@ -323,7 +327,7 @@ many of those look otherwise in the two and by how much the others are apart, in
 not of one picture: more than half of the places look otherwise, or they are more than 2 apart. If the figure has
 ornaments it looks for each of them among the head's layers, by colour, and takes it out: hair painted beneath comes to
 light, and where there is none the hair about it is drawn on; the face behind glasses
-or an ear-ring is left to show. With more than four different lists of hair over them the least of it is left out. It prints which layers had each, and which it did not find.
+or an ear-ring is left to show. What is in a layer of the role `eyewear`, with the middles of both whites of the eyes within its `box`, is held by those (`by`). With more than four different lists of hair over them the least of it is left out. It prints which layers had each, and which it did not find.
 What is painted on a face, brows, eyes, nose, mouth or what an expression adds to them, but lies under it in the package is put just over it, which is printed too; a package
 with none such has its playback document written as it came.
 

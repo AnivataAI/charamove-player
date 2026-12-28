@@ -119,6 +119,25 @@ test('hair that is not painted under what is worn on it is drawn on, before the 
   assert.equal(texel(takeOff(glasses, atlas, PLACE, [], [gold()]).atlas, 'hair', 50, 50)[3], 0)
 })
 
+test('glasses before both eyes are held by those, and others by what they were painted on', () => {
+  const { playback, atlas } = head([
+    { name: 'face', role: 'face', at: () => SKIN },
+    { name: 'one', role: 'eyewhite', at: () => CLEAR },
+    { name: 'other', role: 'eyewhite', at: () => CLEAR },
+    { name: 'wear', role: 'eyewear', at: (x, y) => inside(x, y) ? GOLD : CLEAR },
+  ])
+  // The right eye of the picture comes first here, and the canvas is half as large as the drawing.
+  const held = (right: number, role = 'eyewear') => {
+    const layers = playback.layers.map(layer => layer.name === 'one' ? { ...layer, side: 'R', x: right, y: 46, w: 4, h: 6 } : layer.name === 'other' ? { ...layer, side: 'L', x: 42, y: 47, w: 4, h: 4 } : layer.name === 'wear' ? { ...layer, role } : layer)
+    const drawn = { ...gold(), box: [80, 80, 120, 120] as OrnamentPicture['box'], at: [[100, 100]] as [number, number][] }
+    return takeOff({ layers } as typeof playback, atlas, { scale: 2, x: 0, y: 0 }, [], [drawn]).ornaments[0]
+  }
+  assert.deepEqual(held(54), { key: 'pin', layer: 'wear', at: [[44, 49], [56, 49]], by: ['other', 'one'] })
+  // Before one eye alone, or worn in the hair.
+  assert.deepEqual(held(70), { key: 'pin', layer: 'wear', at: [[50, 50]] })
+  assert.deepEqual(held(54, 'headwear'), { key: 'pin', layer: 'wear', at: [[50, 50]] })
+})
+
 test('of the hair about what is worn on it only the front is drawn on before the face, each layer to where it meets the next', () => {
   const hole = (x: number, y: number) => inside(x, y) ? CLEAR : BROWN
   for (const behind of [() => BROWN, hole]) {

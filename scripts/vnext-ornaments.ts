@@ -384,6 +384,14 @@ function fill(atlas: Pixels, cut: Cut, holes: ReadonlySet<number>): void {
   })
 }
 
+/** The whites of both eyes, the left one in the picture first, with their middles, if those lie in a part of the canvas: what is worn there is worn before the eyes. */
+function eyesBehind({ layers }: Pick<Anime25DPlayback, 'layers'>, [x0, y0, x1, y1]: readonly number[]): { name: string, at: [number, number] }[] | null {
+  const eyes = ['L', 'R'].flatMap(side => layers.find(({ group, role, side: its }) => group === 'head' && role === 'eyewhite' && its === side) ?? [])
+    .map(({ name, x, y, w, h }) => ({ name, at: [x + w / 2, y + h / 2] as [number, number] }))
+    .filter(({ at: [x, y] }) => x >= x0! && x <= x1! && y >= y0! && y <= y1!)
+  return eyes.length === 2 ? eyes.sort((a, b) => a.at[0] - b.at[0]) : null
+}
+
 export function takeOff(playback: Pick<Anime25DPlayback, 'layers'>, source: Pixels, place: Place, back: readonly string[], ornaments: readonly OrnamentPicture[]): TakenOff {
   const atlas: Pixels = { ...source, rgba: source.rgba.slice() }
   const { rgba } = atlas
@@ -504,13 +512,16 @@ export function takeOff(playback: Pick<Anime25DPlayback, 'layers'>, source: Pixe
       filled += whole.size
     }
 
+    const eyes = own.layer.role === 'eyewear' ? eyesBehind(playback, box.map((v, i) => (v - (i % 2 === 0 ? place.x : place.y)) / place.scale)) : null
+    const points = eyes?.map(({ at }) => at) ?? ornament.at.map(([x, y]) => canvas(x, y))
     held.push({
       key,
       layer: own.layer.name,
-      at: ornament.at.map(([x, y]) => canvas(x, y).map(v => Math.round(v * 100) / 100) as [number, number]),
+      at: points.map(at => at.map(v => Math.round(v * 100) / 100) as [number, number]),
+      ...(eyes && { by: eyes.map(({ name }) => name) }),
       ...(behind && { behind }),
     })
-    report.push(`${key}: ${drawing.map(({ layer, share }) => `${layer.name} ${Math.round(share * 100)}%`).join(', ')}${behind ? ', behind the figure' : ''}${under ? ', under hair' : ''}${filled > 0 ? `, ${filled} texels filled` : ''}`)
+    report.push(`${key}: ${drawing.map(({ layer, share }) => `${layer.name} ${Math.round(share * 100)}%`).join(', ')}${behind ? ', behind the figure' : ''}${eyes ? ', held by both eyes' : ''}${under ? ', under hair' : ''}${filled > 0 ? `, ${filled} texels filled` : ''}`)
   }
   const lost = fewer(overs, MOST_OVER)
   if (lost > 0) report.push(`too many different layers of hair lie over the ornaments: ${lost} drawing pixels of it are drawn under them`)

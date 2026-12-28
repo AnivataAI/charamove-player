@@ -70,7 +70,8 @@ export type HeadHold = (ornament: VnextOrnament) => Affine | null
 /**
  * How a painted head holds the figure's ornaments, in the pose `trunk` is set to: each turned as far as the head is
  * painted turned, and so placed that it is seen where the head has taken the places it was painted at. One that hangs from
- * another goes where that goes, if the head holds that one too. One the head does not hold it still shows painted.
+ * another goes where that goes, if the head holds that one too. Glasses are turned and leaned as the eyes are painted
+ * (Held.round). One the head does not hold it still shows painted.
  */
 export function headHold(trunk: TrunkMotion, drawing: VnextManifest['drawing'], painter: Pick<HeadPainter, 'pivot' | 'ornaments' | 'holding'>): HeadHold {
   const { center: [cx, cy], distance, offsetX } = drawing
@@ -78,7 +79,8 @@ export function headHold(trunk: TrunkMotion, drawing: VnextManifest['drawing'], 
   const { turn: { yaw, nod, roll }, ornaments } = painter.holding()
   const none: Vec3 = [0, 0, 0]
   // It is painted turned, and then leaned as a picture.
-  const turn = inOrder(rotation(none, [0, 1, 0], yaw), rotation(none, [1, 0, 0], nod), rotation(none, [0, 0, 1], roll))
+  const turned = (round: number, lean: number) => inOrder(rotation(none, [0, 1, 0], yaw + round), rotation(none, [1, 0, 0], nod), rotation(none, [0, 0, 1], roll + lean))
+  const head = turned(0, 0)
   /** What the drawing shows at a place of it, as deep as the plane through `at` that faces `out`. */
   const onSeat = ([x, y]: readonly [number, number], { at, out }: VnextOrnament['seat']): Vec3 => {
     const eye: Vec3 = [cx, -cy, distance]
@@ -94,22 +96,33 @@ export function headHold(trunk: TrunkMotion, drawing: VnextManifest['drawing'], 
     const i = holderOf(painter.ornaments, ornament)
     if (i < 0) return null
     const { at } = painter.ornaments[i]!
-    const { moved } = ornaments[i]!
-    const z = depth + transform(turn, ...minus(seat.at, pivot))[2]
+    const { moved, round } = ornaments[i]!
+    const z = depth + transform(head, ...minus(seat.at, pivot))[2]
+    const placed = at.map(point => minus(onSeat(point, seat), seat.at))
+    /** Where each of its points is to be, as deep as `turn` has it, which a lean does not change. */
+    const wanted = (turn: Affine) => at.map((point, k) => {
+      const near = distance / (distance - z - transform(turn, ...placed[k]!)[2])
+      return [((point[0] + moved[k]![0]) * scale + left - cx) / near + cx, -(((point[1] + moved[k]![1]) * scale + top - cy) / near + cy)] as const
+    })
+    let turn = head
+    if (round !== undefined) {
+      const further = turned(round, 0)
+      const [[ax, ay], [bx, by]] = wanted(further) as [readonly [number, number], readonly [number, number]]
+      const [from, to] = placed.map(point => transform(further, ...point)) as [Vec3, Vec3]
+      turn = turned(round, Math.atan2(by - ay, bx - ax) - Math.atan2(to[1] - from[1], to[0] - from[0]))
+    }
     // Each of its points tells where the seat would be; it goes to the middle of what they say.
     let [x, y] = [0, 0]
-    at.forEach((point, k) => {
-      const off = transform(turn, ...minus(onSeat(point, seat), seat.at))
-      const near = distance / (distance - z - off[2])
-      const seen = [0, 1].map(c => (point[c]! + moved[k]![c]!) * scale + (c === 0 ? left : top)) as [number, number]
-      x += ((seen[0] - cx) / near + cx - off[0]) / at.length
-      y += (-((seen[1] - cy) / near + cy) - off[1]) / at.length
+    wanted(turn).forEach(([across, high], k) => {
+      const off = transform(turn, ...placed[k]!)
+      x += (across - off[0]) / at.length
+      y += (high - off[1]) / at.length
     })
     const affine = turn.slice()
-    const turned = transform(turn, ...seat.at)
-    affine[3] = x - turned[0]
-    affine[7] = y - turned[1]
-    affine[11] = z - turned[2]
+    const stood = transform(turn, ...seat.at)
+    affine[3] = x - stood[0]
+    affine[7] = y - stood[1]
+    affine[11] = z - stood[2]
     return affine
   }
 }

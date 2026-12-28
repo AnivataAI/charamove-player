@@ -26,7 +26,7 @@ export type HeadPicture = 'back' | 'front' | 'whole' | 'face' | `over${number}`
 export interface HeldOrnament {
   /** What the figure's part calls it. */
   key: string
-  /** The points of the drawing it is held by, the first where it is fixed. */
+  /** The points of the drawing it is held by, the first where it is fixed; for glasses the two eyes. */
   at: readonly (readonly [number, number])[]
   /** It hangs behind the figure. */
   behind: boolean
@@ -34,8 +34,12 @@ export interface HeldOrnament {
   over: HeadPicture | null
 }
 
-/** How far each of an ornament's points has been taken, in drawing pixels, right and down; and whether it has gone past the face, which hides it there. */
-export interface Held { key: string, moved: [number, number][], past: boolean }
+/**
+ * How far each of an ornament's points has been taken, in drawing pixels, right and down; and whether it has gone past the
+ * face, which hides it there. One with `round` is worn before both eyes: it is turned so much further to the side than the
+ * head, in radians, and leans as its two points do.
+ */
+export interface Held { key: string, moved: [number, number][], past: boolean, round?: number }
 
 /** A part of the drawing, in drawing pixels. */
 export interface Region { x: number, y: number, w: number, h: number }
