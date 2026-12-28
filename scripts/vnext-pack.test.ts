@@ -452,6 +452,8 @@ test('an expression’s eyes lie with the eye, under the hair, though the lashes
   assert.deepEqual(names(mended), ['topwear', 'face', 'eyewhite', 'irides', 'eye-close', 'eye-silly-white', 'iris-silly', 'headwear', 'front-hair', 'front-hair', 'eyelash', 'eyebrow', 'lovestruck-heart'])
   assert.deepEqual(mended.layers.map(layer => layer.z), [0, 1, 2, 3, 3.25, 3.5, 3.75, 4, 5, 6, 7, 11, 12])
   assert.equal(expressionEyesWithEye(mended), mended)
+  // One part of an eye under the hair already stays under the other.
+  assert.deepEqual(names(expressionEyesWithEye(document(['face', 'eyewhite', 'irides', 'eye-silly-white', 'front-hair', 'eyelash', 'iris-silly']))), ['face', 'eyewhite', 'irides', 'eye-silly-white', 'iris-silly', 'front-hair', 'eyelash'])
   // The lashes under the hair, the whole eye over it, no hair, no eye: as they came.
   for (const roles of [['face', 'eyewhite', 'irides', 'eyelash', 'eye-close', 'front-hair'], ['face', 'front-hair', 'eyewhite', 'irides', 'eyelash', 'eye-close'], ['face', 'eyewhite', 'eye-close'], ['face', 'front-hair', 'eye-close']]) {
     const right = document(roles)

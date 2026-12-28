@@ -352,6 +352,12 @@ async function paintedHead(figures: VnextFigure[], hand: VnextHand, document_: A
       if (whole < 500 || hidden > whole * 0.12) failures.push(`figure ${i + 1}: ${hidden} of a raised arm's ${whole} pixels are behind the head`)
       if (own.left().join() !== before) failures.push(`a head taken off leaves ${own.left().join(', ')}, not ${before}`)
 
+      // On a canvas that another head was drawn on it is what it was on a new one.
+      const canvasesMade = contexts.length
+      await player.setHead(head)
+      if (contexts.length !== canvasesMade) failures.push('a head put on again is given a new canvas')
+      differ('a head on a canvas used before', stand, draw('again', {}), 0, 0)
+
       // Asked for twice at once, and let go of before it is there.
       await Promise.all([player.setHead(head), player.setHead(head)])
       const late = player.setHead(head)

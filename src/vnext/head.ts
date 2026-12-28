@@ -6,7 +6,6 @@ import type { Anime25DBasicFigure } from '../motion/basicDriving'
 import type { Anime25DPlayback, Anime25DPlaybackDocument, Anime25DPlaybackLayer } from '../package/types'
 import type { Anime25DPose } from '../pose/pose'
 import type { HeadPainter, HeadPicture, HeadTurn, Held, HeldOrnament, Region, VnextFace, VnextHead } from './face'
-import type { HeadCanvases } from './headcanvases'
 import type { StagedLayer } from './holding'
 import { HEAD_NOD_RADIANS, headTurnRadians } from '../head/headTurn'
 import { HEAD_TILT_RADIANS, headRollForRadians, headRollRadians } from '../head/poseScale'
@@ -15,6 +14,7 @@ import { sanitizeDriverPatch } from '../motion/driver'
 import { readAnime25DPlayback } from '../package/packageFormat'
 import { Anime25DStage } from '../stage/stage'
 import { VnextPackageError } from './format'
+import { HEAD_CANVASES } from './headcanvases'
 import { Holding } from './holding'
 import { clamp } from './math'
 
@@ -232,7 +232,9 @@ function hiding({ back, hidden = [], ornaments = [] }: VnextHeadManifest, playba
 export const HAIR = /hair/
 
 class StagePainter implements HeadPainter {
-  private readonly canvas: HTMLCanvasElement
+  private readonly canvas = HEAD_CANVASES.take()
+  /** Whether a stage was made on the canvas, and with it its context, that the next head can use as well. */
+  private used = false
   private readonly driving: HeadDriving
   private stage: Anime25DStage<Anime25DBasicFigure> | null = null
   private stored: HeadState | null = null
@@ -252,8 +254,7 @@ class StagePainter implements HeadPainter {
   /** What holding() tells: read off the stage once a frame, since it has none of it to tell while it shows a stored one. */
   private held: { turn: HeadTurn, ornaments: Held[] }
 
-  constructor(private readonly manifest: VnextHeadManifest, private readonly playback: Anime25DPlayback, private readonly atlas: string, private readonly changed: () => void, private readonly canvases: HeadCanvases) {
-    this.canvas = canvases.take()
+  constructor(private readonly manifest: VnextHeadManifest, private readonly playback: Anime25DPlayback, private readonly atlas: string, private readonly changed: () => void) {
     // Blinks come as if by chance, but in the same places each time a film is made.
     this.driving = new HeadDriving(numbers(playback.layers.reduce((sum, l) => Math.imul(sum, 31) + Math.round(l.x + l.y * 7 + l.w * 13), 1)))
     this.hidden = hiding(manifest, playback)
@@ -273,6 +274,7 @@ class StagePainter implements HeadPainter {
   async start(): Promise<boolean> {
     const stage = new Anime25DStage(this.canvas, this.playback, undefined, this.driving, this.driving.shared)
     this.making = stage
+    this.used = true
     try {
       await stage.loadAtlas(this.atlas)
     }
@@ -444,7 +446,8 @@ class StagePainter implements HeadPainter {
     this.canvas.removeEventListener('webglcontextlost', this.lost)
     this.canvas.removeEventListener('webglcontextrestored', this.restored)
     this.drop()
-    this.canvases.giveBack(this.canvas)
+    if (this.used) HEAD_CANVASES.giveBack(this.canvas)
+    this.used = false
   }
 }
 
@@ -472,8 +475,8 @@ export function makeVnextHead(manifest: VnextHeadManifest, document: Anime25DPla
     if (!by.every(name => names.has(name))) throw new VnextPackageError(`ornaments[${i}].by`, 'This head package has an ornament go by a layer it does not have')
   }
   return {
-    async open(changed, canvases) {
-      const painter = new StagePainter(manifest, playback, atlas, changed, canvases)
+    async open(changed) {
+      const painter = new StagePainter(manifest, playback, atlas, changed)
       try {
         await painter.start()
       }

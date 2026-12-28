@@ -710,10 +710,12 @@ export function expressionEyesWithEye<Of extends Pick<Anime25DPlaybackDocument, 
   const eye = layers.findLastIndex(layer => layer.group === 'head' && (layer.role === 'eyewhite' || layer.role === 'irides'))
   if (eye < 0 || eye > hair) return document
   const over = layers.slice(hair).filter(layer => layer.group === 'head' && isExpressionEye(layer))
+  // After those that are under the hair already.
+  const last = Math.max(eye, layers.slice(0, hair).findLastIndex(layer => layer.group === 'head' && isExpressionEye(layer)))
   if (over.length === 0) return document
-  const [from, to] = [layers[eye]!.z, layers[eye + 1]!.z]
+  const [from, to] = [layers[last]!.z, layers[last + 1]!.z]
   const moved = over.map((layer, i) => ({ ...layer, ...(from !== undefined && to !== undefined && { z: from + (to - from) * (i + 1) / (over.length + 1) }) }))
-  return { ...document, layers: [...layers.slice(0, eye + 1), ...moved, ...layers.slice(eye + 1).filter(layer => !over.includes(layer))] }
+  return { ...document, layers: [...layers.slice(0, last + 1), ...moved, ...layers.slice(last + 1).filter(layer => !over.includes(layer))] }
 }
 
 function packHead(rig: string, figure: string, out: string): void {

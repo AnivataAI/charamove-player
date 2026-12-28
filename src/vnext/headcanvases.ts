@@ -1,44 +1,52 @@
-/** One is drawn on while the next head is made ready on the other. */
+/** As many as are put by: one is drawn on while the next head is made ready on another, and two figures may change at once. */
 const KEPT = 2
 
 /**
- * The canvases a player's painted heads are drawn on, one head after another on the same few. A page has only so many
- * contexts, 16 in WebKit, which counts one given back too until it is collected, and takes the oldest away, for good,
- * when there are more: with a new canvas for each head, a figure that changed heads often would lose its own.
+ * The canvases painted heads are drawn on, one head after another on the same few. A page has only so many contexts, 16
+ * in WebKit, which counts one let go of too until it is collected, and takes the oldest away, for good, when there are
+ * more: with a new canvas for each head, a figure that changed heads often would lose its own. All the page's players
+ * share those put by, so that many figures do not keep some each.
  */
 export class HeadCanvases {
   private readonly free: HTMLCanvasElement[] = []
-  private closed = false
+  private players = 0
+
+  /** Called by a player before its first head. */
+  enter(): void {
+    this.players++
+  }
+
+  /** And when it is disposed of: with the last of them goes all that is put by, and what is given back afterwards. */
+  leave(): void {
+    if (--this.players > 0) return
+    for (const canvas of this.free.splice(0)) letGo(canvas)
+  }
 
   take(): HTMLCanvasElement {
     while (this.free.length > 0) {
       const canvas = this.free.pop()!
-      if (!contextOf(canvas)?.isContextLost()) return canvas
+      if (!contextOf(canvas).isContextLost()) return canvas
     }
     return document.createElement('canvas')
   }
 
-  /** Takes back a canvas on which nothing is left. */
+  /** Takes back a canvas that a stage was made on, and on which nothing is left. */
   giveBack(canvas: HTMLCanvasElement): void {
-    if (contextOf(canvas)?.isContextLost()) return
-    if (this.closed || this.free.length >= KEPT) return letGo(canvas)
+    if (contextOf(canvas).isContextLost()) return
+    if (this.players === 0 || this.free.length >= KEPT) return letGo(canvas)
     // A picture as large as the head was is not kept with it.
     canvas.width = canvas.height = 1
     this.free.push(canvas)
   }
-
-  /** Lets go of all of them, and from now on of each that is given back. */
-  close(): void {
-    this.closed = true
-    for (const canvas of this.free.splice(0)) letGo(canvas)
-  }
 }
 
-function contextOf(canvas: HTMLCanvasElement): WebGL2RenderingContext | null {
-  return canvas.getContext('webgl2')
+export const HEAD_CANVASES = new HeadCanvases()
+
+/** The one the stage made: asked for on a canvas without, it would be made here, and not as the stage needs it. */
+function contextOf(canvas: HTMLCanvasElement): WebGL2RenderingContext {
+  return canvas.getContext('webgl2')!
 }
 
 function letGo(canvas: HTMLCanvasElement): void {
-  const gl = contextOf(canvas)
-  if (gl && !gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext()
+  contextOf(canvas).getExtension('WEBGL_lose_context')?.loseContext()
 }

@@ -618,3 +618,28 @@ test('a package\'s switches run with the figure\'s own time, and a package taken
     restore()
   }
 })
+
+test('dispose takes the context from a canvas that is in no document, unless it is to be kept', async () => {
+  const restore = installStagePage(fakePage({ width: 200, height: 240 }), true)
+  try {
+    /** How often the context was let go of, and what is left on it. */
+    const disposed = (inDocument: boolean, options?: { keepContext?: boolean }): number => {
+      const live = {}
+      const canvas = fakeCanvas({ live, draws: 0 })
+      const gl = canvas.getContext('webgl2')!
+      const { getExtension } = gl
+      let lost = 0
+      gl.getExtension = ((name: string) => name === 'WEBGL_lose_context' ? { loseContext: () => void lost++ } : getExtension.call(gl, name)) as typeof getExtension
+      Object.defineProperty(canvas, 'isConnected', { value: inDocument })
+      const { stage } = new FigurePlayer(canvas, conformancePackage(), undefined, () => 0.5) as unknown as { stage: { dispose: (options?: { keepContext?: boolean }) => void } }
+      stage.dispose(options)
+      stage.dispose()
+      assert.ok(Object.values(live).every(count => count === 0), 'something is left on the context')
+      return lost
+    }
+    assert.deepEqual([disposed(false), disposed(false, {}), disposed(false, { keepContext: true }), disposed(true)], [1, 1, 0, 0])
+  }
+  finally {
+    restore()
+  }
+})

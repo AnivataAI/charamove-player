@@ -8,7 +8,7 @@ import type { HeadHold } from './neck'
 import type { VnextPose, VnextPosePatch } from './pose'
 import type { VnextView } from './renderer'
 import { FigureError } from '../package/errors'
-import { HeadCanvases } from './headcanvases'
+import { HEAD_CANVASES } from './headcanvases'
 import { checkHandFits } from './load'
 import { FigureMotion } from './motion'
 import { headHold, headPlace, headTurnOn } from './neck'
@@ -70,9 +70,9 @@ export class VnextPlayer {
   private pixelRatio = 1
   private disposed = false
   private head: { painter: HeadPainter, relief: HeadRelief | null, size: number } | null = null
-  private readonly headCanvases = new HeadCanvases()
   /** Counts the heads asked for, so that only the last one is put on. */
   private headsAsked = 0
+  private hadHead = false
 
   /** Throws a FigureError without WebGL2, a VnextPackageError for a figure made for another hand. */
   constructor(private readonly canvas: HTMLCanvasElement | OffscreenCanvas, figure: VnextFigure, private readonly hand: VnextHand, options: VnextPlayerOptions = {}) {
@@ -115,8 +115,13 @@ export class VnextPlayer {
    * pose turns it; setFace() moves its face. Resolves once it is on; the head asked for last wins.
    */
   async setHead(head: VnextHead | null): Promise<void> {
+    if (this.disposed) return
     const asked = ++this.headsAsked
-    const painter = head && await head.open(() => this.headChanged(painter), this.headCanvases)
+    if (head && !this.hadHead) {
+      this.hadHead = true
+      HEAD_CANVASES.enter()
+    }
+    const painter = head && await head.open(() => this.headChanged(painter))
     if (this.disposed || asked !== this.headsAsked) return painter?.dispose()
     this.dropHead()
     if (painter) this.head = { painter, relief: null, size: 0 }
@@ -307,7 +312,7 @@ export class VnextPlayer {
     if (this.disposed) return
     this.disposed = true
     this.dropHead()
-    this.headCanvases.close()
+    if (this.hadHead) HEAD_CANVASES.leave()
     this.canvas.removeEventListener('webglcontextlost', this.lost)
     this.canvas.removeEventListener('webglcontextrestored', this.restored)
     this.renderer?.dispose()

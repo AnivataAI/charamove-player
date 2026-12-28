@@ -15,6 +15,7 @@ test('heads are drawn on the same few canvases, and none is given a context that
   globalThis.document = { createElement: () => made[made.push(new Canvas()) - 1] } as unknown as Document
   t.after(() => void (globalThis.document = document))
   const canvases = new HeadCanvases()
+  canvases.enter()
 
   // The next head is made ready before the one there is let go.
   let on = canvases.take()
@@ -45,10 +46,14 @@ test('heads are drawn on the same few canvases, and none is given a context that
   assert.equal(canvases.take() as unknown, made[5])
   assert.deepEqual(made.map(canvas => canvas.lost), [1, 1, 1, 1, 1, 0])
 
-  // Let go of: those put by, and those that come back later.
+  // With the last player go those put by, and those that come back later.
   const late = canvases.take()
+  canvases.enter()
+  canvases.leave()
+  assert.equal(made[6]!.lost, 0)
   canvases.giveBack(made[5] as unknown as HTMLCanvasElement)
-  canvases.close()
+  assert.equal(made[5]!.lost, 0)
+  canvases.leave()
   canvases.giveBack(late)
   assert.deepEqual(made.map(canvas => canvas.lost), [1, 1, 1, 1, 1, 1, 1])
 })

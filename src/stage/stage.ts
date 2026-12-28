@@ -963,7 +963,10 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     })
   }
 
-  /** With `keepContext` the canvas can be given to another stage; without, a canvas that is in no document loses its context. */
+  /**
+   * A canvas that is in no document loses its context. With `keepContext` it does not: another stage can be made on it,
+   * and the context is the caller's to let go of (WEBGL_lose_context), since a second dispose() does nothing.
+   */
   dispose({ keepContext = false }: { keepContext?: boolean } = {}): void {
     if (this.disposed) return
     this.disposed = true
