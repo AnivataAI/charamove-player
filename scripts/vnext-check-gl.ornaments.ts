@@ -240,6 +240,39 @@ export async function ornaments(figure: VnextFigure, hand: VnextHand, plainHead:
     const [into, cut] = [await arms([LOBE], yaw, { ...under, arms: [...before] }, DEEP), await arms([LOBE], yaw, { by }, DEEP)]
     tell('all of one that goes on back into the head', into, into > cut * 1.3)
   }
+  // Its front comes before the lock without a turn, and what is behind that stays under it: one that slopes back in steps.
+  const COLUMNS = 30
+  const strip = (armFronts?: [number, number], deep = 0): VnextFigure => ({ ...alone, surfaces: alone.surfaces.map((s) => {
+    if (s.part.name !== 'pin') return s
+    const { ornament } = s.part
+    const { at } = ornament!.seat
+    const [positions, drawn, triangles]: [number[], number[], number[]] = [[], [], []]
+    for (let i = 0; i <= COLUMNS; i++) {
+      for (const up of [20, -20]) positions.push(at[0] - 20 + i * 150 / COLUMNS, at[1] + up, at[2] - (i * 150 / COLUMNS > 20 ? 8 + i + deep : 0))
+      drawn.push(...s.drawn.subarray(0, 3), ...s.drawn.subarray(0, 3))
+      if (i > 0) triangles.push(...[-2, -1, 0, 0, -1, 1].map(v => i * 2 + v))
+    }
+    const its = { ...ornament!, seat: { ...ornament!.seat, out: [0, 0, 1] as [number, number, number] }, ...(armFronts && { armFronts }) }
+    return { ...s, positions: Float32Array.from(positions), drawn: Float32Array.from(drawn), triangles: Uint16Array.from(triangles), part: { ...s.part, ornament: its } }
+  }) })
+  const striped = async (yaw: number, more: Partial<VnextHeadOrnament>, armFronts?: [number, number], deep?: number) => {
+    const on = { hidden: [EAR, LOBE], ornaments: [held('pin', front, { at: [seatAt, seatAt], ...more })] }
+    return differing(await draw(none!, { head: { yaw } }, on, 1.2), await draw(strip(armFronts, deep), { head: { yaw } }, on, 1.2))
+  }
+  const [open, hid] = [await striped(0, { by }), await striped(0, under)]
+  const [noFront, halfFront, allFront, otherFront] = [await striped(0, under, [0, 0]), await striped(0, under, [0, 0.5]), await striped(0, under, [0, 1]), await striped(0, under, [1, 0])]
+  tell('an arm of glasses open to be seen, to go by', open, open > hid * 1.5)
+  tell('with none of it to come before the lock', noFront, noFront === hid)
+  tell('with its front half before the lock', halfFront, halfFront > hid + (open - hid) * 0.2 && halfFront < hid + (open - hid) * 0.8)
+  tell('with all of it before the lock', allFront, allFront > open * 0.9)
+  tell('with the other arm’s front before it', otherFront, otherFront === hid)
+  // Where it goes into the head it is brought before it, but for the side turned away; and the two stretches leave nothing out between them.
+  for (const [what, yaw] of [['on the side turned to the viewer', -25], ['on the side turned away', 25]] as const) {
+    const [into, brought] = [await striped(yaw, { by }, undefined, -DEEP), await striped(yaw, { by }, [0, 1], -DEEP)]
+    tell(`the front of an arm that goes into the head, ${what}`, brought - into, yaw < 0 ? brought > into * 1.3 : brought === into)
+  }
+  const [whole, joined] = [await striped(-10, { by }, [0, 0]), await striped(-10, { by }, [0, 0.5])]
+  tell('an arm drawn in two stretches, against one drawn whole', joined - whole, joined === whole)
   const onBack = { ornaments: [held('clasp', back, { behind: true })] }
   tell('a clasp on the hair behind', differing(await draw(none!, {}, onBack), await draw(full!, {}, onBack)), differing(await draw(none!, {}, onBack), await draw(full!, {}, onBack)) < 20)
   // One wide enough shows on both sides of the head, and nowhere before it.

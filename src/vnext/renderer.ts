@@ -8,11 +8,11 @@ import type { FigureMotion, PosedSurface } from './motion'
 import { FigureError } from '../package/errors'
 import { bindPicture, makeProgram, sampling } from './card'
 import { isLow, isOfHead, isOnArm } from './format'
+import { alongHead, armsOf, armsShown, beforeHead, frontsLifted, frontsOf, upTo, wayBack } from './glasses'
 import { HeadCard } from './headcard'
 import { Lens } from './lens'
 import { clamp, onLine, smoothstep } from './math'
 import { holderOf, overDrawing } from './neck'
-import { alongHead, armsOf, armsShown, beforeHead } from './ornament'
 import { finishFragment, handFragment, KIND, linesFragment, ornamentFragment, SURFACE_VERTEX, surfaceFragment, TRAIT, WHOLE_VERTEX } from './shaders'
 
 /** Where the canvas looks: the drawing's point at its middle (figure x, drawing y), and canvas pixels to a drawing unit. */
@@ -46,6 +46,8 @@ interface Drawn {
   before?: Uint32Array
   /** And those of what goes on back along it, on the left and on the right. */
   arms?: [Uint32Array, Uint32Array]
+  /** And those of the fronts of arms that come before the hair. */
+  fronts?: [Uint32Array, Uint32Array]
   /** Of one half hidden in hair, which places of the drawing its vertices are over, and the card's buffer of them. */
   over?: { buffer: WebGLBuffer, places: Float32Array }
 }
@@ -175,6 +177,8 @@ export class VnextRenderer {
     }
     const along = part.ornament && alongHead(posed.surface.positions, part.ornament)
     if (along) attribute(8, 1, along)
+    const way = along && part.ornament!.armFronts && wayBack(posed.surface.positions, posed.triangles, along, part.ornament!)
+    if (way) attribute(9, 1, way)
     const over = part.ornament?.window && { buffer: attribute(7, 2, posed.points.length / 3 * 8), places: new Float32Array(posed.points.length / 3 * 2) }
     const indices = gl.createBuffer()
     buffers.push(indices)
@@ -183,7 +187,7 @@ export class VnextRenderer {
     gl.bindVertexArray(null)
     const above = this.figure.surfaces.slice(0, i).reduce((sum, s) => sum + (s.heights?.length ?? 0), 0)
     const kind = part.role === 'strand' && part.material !== 'lock' ? KIND.looseBand : KIND[part.material]
-    return { ...(along && { before: beforeHead(posed.surface.positions, part.ornament!), arms: armsOf(along) }), ...(over && { over }), posed, part, vao, points, light, buffers, tag: [i + 1, kind], heights: [above, posed.surface.heights?.[0]?.length ?? 0] }
+    return { ...(along && { before: beforeHead(posed.surface.positions, part.ornament!), arms: armsOf(along) }), ...(way && { fronts: frontsOf(way, posed.triangles, part.ornament!.armFronts!) }), ...(over && { over }), posed, part, vao, points, light, buffers, tag: [i + 1, kind], heights: [above, posed.surface.heights?.[0]?.length ?? 0] }
   }
 
   private sized(width: number, height: number): Target {
@@ -391,6 +395,17 @@ export class VnextRenderer {
       gl.uniform2f(at.u_armBias!, onLeft, onRight)
       gl.bindVertexArray(drawn.vao)
       this.fill(drawn, behind ? head!.relief.flat(head!.place, posed.points) : posed.points)
+      const fronts = head && held && !behind ? drawn.fronts : undefined
+      const [a, b] = fronts ? ornament.armFronts!.map(upTo) as [number, number] : [0, 0]
+      gl.uniform3f(at.u_fronts!, a, b, 0)
+      gl.uniform2f(at.u_frontBias!, 0, 0)
+      gl.drawElements(gl.TRIANGLES, posed.triangles.length, gl.UNSIGNED_SHORT, 0)
+      if (!fronts) continue
+      // The fronts of its arms once more by themselves, as near as they are to be to come before the hair.
+      const lifted = frontsLifted(head!.painter.holding().turn.yaw)
+      gl.uniform3f(at.u_fronts!, a, b, 1)
+      gl.uniform2f(at.u_armBias!, 0, 0)
+      gl.uniform2f(at.u_frontBias!, ...fronts.map((of, i) => Math.max(0, nearer(of) - bias) * lifted[i]!) as [number, number])
       gl.drawElements(gl.TRIANGLES, posed.triangles.length, gl.UNSIGNED_SHORT, 0)
     }
     gl.disable(gl.BLEND)

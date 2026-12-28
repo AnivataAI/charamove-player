@@ -124,6 +124,8 @@ export interface VnextOrnament {
   fine: number
   /** Its picture is its own, not cut from the drawing: `drawn` tells places in that, and only `box` where it is in the drawing. */
   ownPicture?: boolean
+  /** Of glasses: how much of the arm on the picture's left, and of the right one, from its hinge on, comes before the hair. */
+  armFronts?: [number, number]
   /** For one half hidden in the hair, as fine as its picture unless `windowFine` says otherwise: opaque where the hair leaves it to be seen. It stays on the head while the ornament swings. */
   window?: VnextPicture
   /** Texels of `window` to a drawing pixel. */
@@ -401,6 +403,10 @@ function readOrnament(value: unknown, atlas: Json, drawn: VnextAccessor, bytes: 
     above(o.windowFine, 0, `${field}.windowFine`)
   }
   if (o.ownPicture !== undefined && typeof o.ownPicture !== 'boolean') throw new VnextPackageError(`${field}.ownPicture`, 'This figure package is malformed')
+  if (o.armFronts !== undefined) {
+    numbers(o.armFronts, 2, `${field}.armFronts`)
+    if ((o.armFronts as number[]).some(share => share < 0 || share > 1)) throw new VnextPackageError(`${field}.armFronts`, 'This figure package has glasses with more of an arm before the hair than there is')
+  }
   if (o.swing === undefined) {
     if (o.sides !== undefined) throw new VnextPackageError(`${field}.sides`, 'This figure package has sides on an ornament that does not hang')
     return o

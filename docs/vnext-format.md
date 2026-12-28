@@ -185,6 +185,7 @@ space as it was drawn. It is taken along by the head as one stiff piece, by wher
 | `box` | where it is in the drawing: left, top, right, bottom |
 | `fine` | texels of its picture to a drawing pixel. The picture's `x` and `y` are drawing pixels all the same, its `w` and `h` texels |
 | `ownPicture` | optional, `true` for one whose picture is not cut from the drawing but made for its surface: `drawn` and `sides` tell places in the picture then, and only `box` tells where it is in the drawing |
+| `armFronts` | optional, of glasses: two numbers from 0 to 1, for the arm on the picture's left and the one on its right. So much of the arm, from its hinge on and by how far back it goes, lies before the hair on a painted head. 0 for none; without the field it is none of either |
 | `window` | optional, a picture cut from the drawing, as fine as `picture` or with `windowFine` texels to a drawing pixel: opaque where hair leaves it to be seen, for one half hidden in hair that is in no layer of its own. It stays on the head while the ornament swings |
 | `swing` | for one that hangs, below |
 | `sides` | with `swing`, accessor, 2 to a vertex: the drawing x its colour is taken from once it is turned, further in than the edge it was drawn with, and how far it goes over to that, 0 to 1 |
@@ -328,6 +329,9 @@ drawn as ever, and a page that does not import `src/vnext/head.ts` does not carr
   ears and the bare face are each drawn once more in every frame for that. `arms`, optional with `by`, is two booleans, for
   the arm on the picture's left and the one on its right: true for one that comes before the hair as the head turns to show it.
   `vnext-pack head` says so of an arm to an ear that at least half of can be seen past the hair, which is tucked behind it then.
+  The front of an arm that `armFronts` tells of (§3.4) comes before the hair always, with the hinge where that is of one piece with the
+  arm, and what is behind that goes by all of this. Once a side has turned
+  well away it is no nearer there than without the field, and goes behind the face as it did. A `window` leaves of it what it leaves of the rest.
   With the head raised the arms' bent ends go into the hair, since painted ears stay a little behind what the glasses do.
   An ear-ring on the ear that turns away goes behind the face, as the other player has it; the head is drawn once more while one is there.
 - A head may have painted itself what is seen of its brows through the hair (docs/format.md §5.2).

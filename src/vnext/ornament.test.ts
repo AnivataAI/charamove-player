@@ -9,7 +9,6 @@ import { readHandMesh, readSurfaces } from './load'
 import { transform } from './math'
 import { FigureMotion } from './motion'
 import { headHold, holderOf, overDrawing } from './neck'
-import { alongHead, armsOf, armsShown, beforeHead } from './ornament'
 import { patchPose, standingPose } from './pose'
 
 const DEG = Math.PI / 180
@@ -301,33 +300,6 @@ test('glasses are as far across as the eyes are painted, and lean as they do', (
     return Math.hypot(m[0]!, m[4]!) / Math.cos(25 * DEG)
   }
   assert.ok(Math.abs(wide(1) - 1 / 1.4) < 0.01 && Math.abs(wide(400) - 1.4) < 0.01, `${wide(1)} ${wide(400)}`)
-})
-
-test('the arms of glasses are told from their rims, all the way to the hinge', () => {
-  // Rims that curve back a little to either side, and an arm from there on the right only.
-  const rims = Array.from({ length: 41 }, (_, i) => (i - 20) * 5).flatMap(x => [x, 0, -x * x / 600])
-  const arm = Array.from({ length: 12 }, (_, i) => [98 + i * 0.3, 0, -20 - i * 7]).flat()
-  const positions = Float32Array.from([...rims, ...arm])
-  const glasses: VnextOrnament = { key: 'glasses', seat: { at: [0, 0, 0], out: [0, 0, 1], up: [0, 1, 0] }, box: [-100, -30, 100, 30], fine: 1 }
-  const along = Array.from(alongHead(positions, glasses))
-  assert.ok(along.slice(41).every(side => side === 1), 'all of the arm')
-  assert.ok(along.slice(0, 41).filter(Boolean).length <= 2, 'and none of the rims but where it is hinged')
-  assert.deepEqual(armsOf(Float32Array.from(along)).map(({ length }) => length > 0), [false, true])
-  assert.ok(Array.from(beforeHead(positions, glasses)).length >= 41, 'the rims lie before the head')
-  // Without an arm nothing goes on back.
-  assert.ok(alongHead(Float32Array.from(rims), glasses).every(side => side === 0))
-  // One bent down at its end is told by how near that is, up to twice as much and on to its tip.
-  const bent = Array.from(alongHead(Float32Array.from([...positions, ...[1, 2, 3, 4].flatMap(i => [101.5, -i * 5, -97 - i])]), glasses)).slice(41)
-  assert.deepEqual([bent[0], ...bent.slice(-5)], [1, 2, 2, 2, 2, 2])
-  assert.ok(bent.every((v, i) => i === 0 || v >= bent[i - 1]!), String(bent))
-})
-
-test('an arm of glasses comes before the hair on the side turned to the viewer, and its end goes into it as the head is raised', () => {
-  const at = (yaw: number, nod: number, arms = [true, true]) => armsShown(arms, { yaw: yaw * DEG, nod: nod * DEG })
-  assert.deepEqual(at(0, 0).map(v => v + 0), [0, 0, 0])
-  assert.deepEqual(at(20, 10).map(v => v + 0), [1, 0, 0])
-  assert.deepEqual(at(-20, -10).map(v => v + 0), [0, 1, 1])
-  assert.deepEqual(at(-20, -3, [true, false]).map(v => v + 0), [0, 0, 0])
 })
 
 test('what hangs on the head is over the place of the drawing it would be over with the head as drawn', () => {

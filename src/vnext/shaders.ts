@@ -83,6 +83,7 @@ layout(location = 5) in vec3 a_normal;  // as drawn, for what the trunk carries
 layout(location = 6) in float a_side;
 layout(location = 7) in vec2 a_over;    // the place of the drawing an ornament half hidden in hair is over
 layout(location = 8) in float a_along;  // of an ornament: −1 or 1 where it goes on back along the head, on the left or right, up to twice that at its end
+layout(location = 9) in float a_way;    // and how far back it is along its arm: 1 to 2, less than none on the left; 0 for none
 ${CARRY}
 uniform bool u_carried;
 uniform vec3 u_eye;     // the middle of the view in figure x and drawing y, and the viewer's distance
@@ -90,6 +91,7 @@ uniform vec4 u_view;    // the view's left and top in drawing units, and samples
 uniform vec2 u_size;    // samples across and down
 uniform float u_bias;
 uniform vec2 u_armBias;       // how much nearer than that what goes back along the head is, on the left and on the right
+uniform vec2 u_frontBias;     // the same of an arm and its hinge, for the front of it alone
 uniform vec2 u_whole;   // the whole figure's turn, cosine and sine
 uniform vec2 u_lens;    // from which drawing y to which the perspective in height goes (lens.ts)
 out vec3 v_drawn;
@@ -99,6 +101,7 @@ out float v_depth;
 out float v_side;
 out vec2 v_over;
 out float v_along;
+out float v_way;
 vec3 whole(vec3 p) { return vec3(p.x * u_whole.x + p.z * u_whole.y, p.y, p.z * u_whole.x - p.x * u_whole.y); }
 void main() {
   vec3 point = a_point;
@@ -115,7 +118,7 @@ void main() {
   vec2 at = vec2((point.x - u_eye.x) * near + u_eye.x, (-point.y - u_eye.y) * level * near + u_eye.y);
   // Rows run down the picture here; the last pass turns them the canvas's way up. w stays 1: what is painted on was
   // read from the drawing flat, without perspective of its own.
-  gl_Position = vec4((at - u_view.xy) * u_view.zw / u_size * 2.0 - 1.0, -(point.z + u_bias + (a_along < -0.5 ? u_armBias.x : a_along > 0.5 ? u_armBias.y : 0.0)) / ${DEPTH_RANGE}.0, 1.0);
+  gl_Position = vec4((at - u_view.xy) * u_view.zw / u_size * 2.0 - 1.0, -(point.z + u_bias + (a_along < -0.5 ? u_armBias.x : a_along > 0.5 ? u_armBias.y : 0.0) + (a_way < -0.5 ? u_frontBias.x : a_way > 0.5 ? u_frontBias.y : 0.0)) / ${DEPTH_RANGE}.0, 1.0);
   v_drawn = a_drawn;
   v_light = vec2(light, a_restLight);
   v_repaint = a_repaint;
@@ -123,6 +126,7 @@ void main() {
   v_side = a_side;
   v_over = a_over;
   v_along = a_along;
+  v_way = a_way;
 }
 `
 
@@ -384,6 +388,7 @@ in vec2 v_repaint;       // the drawing x its side is painted from, and how much
 in float v_depth;
 in vec2 v_over;          // the place of the drawing it is over, were the head as it was drawn
 in float v_along;        // −1 or 1 where it goes on back along the head, on the left or right
+in float v_way;          // how far back along its arm: 1 to 2, less than none on the left
 uniform Picture u_picture;
 uniform float u_fine;    // texels to a drawing pixel
 uniform float u_sided;   // how far it has turned to a side
@@ -394,6 +399,7 @@ uniform sampler2D u_face;    // the bare face
 uniform sampler2D u_ears;    // the ears, some of which that is painted over
 uniform bvec3 u_covered;     // whether there is such hair, whether it has gone past the face, and whether its arms go behind the ears
 uniform vec3 u_arms;         // how far what goes back on the left, and on the right, has come before that hair, and how far their ends are gone
+uniform vec3 u_fronts;       // up to where of that the left and the right come before the hair, and whether those are drawn now or the rest is
 uniform vec4 u_headPlace;    // where the two are as the viewer sees them
 uniform Picture u_window;    // where the hair leaves it to be seen, a place on the head
 uniform bool u_windowed;     // whether it has such a window
@@ -405,6 +411,9 @@ vec4 painted(vec2 drawn) {
   return textureLod(u_atlas, (clamp(at, vec2(0.5), u_picture.place.zw - 0.5) + u_picture.at) / vec2(textureSize(u_atlas, 0)), 0.0);
 }
 void main() {
+  // What is all at 1 may come out a little under it.
+  bool front = v_way < -0.999 ? -v_way < u_fronts.x : v_way > 0.999 && v_way < u_fronts.y;
+  if (front != (u_fronts.z > 0.5)) discard;
   vec4 color = painted(v_drawn.xy);
   float share = v_repaint.y * u_sided;
   if (share > 0.004) {
@@ -432,7 +441,7 @@ void main() {
     color *= 1.0 - textureLod(u_ears, at, 0.0).a * (1.0 - textureLod(u_face, at, 0.0).a);
     if (color.a < 8.0 / 255.0) discard;
   }
-  if (u_covered.x) {
+  if (u_covered.x && !front) {
     // The hair is there already: what is laid on leaves it as it was.
     vec4 over = textureLod(u_over, at, 0.0) * (1.0 - (v_along < -0.5 ? u_arms.x : v_along > 0.5 ? u_arms.y : 0.0));
     color.rgb = color.rgb * (1.0 - over.a) + over.rgb * color.a;

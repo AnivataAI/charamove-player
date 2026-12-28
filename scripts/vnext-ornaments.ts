@@ -44,6 +44,8 @@ export interface SceneOrnament {
    * fine. At 0, 0 and with an `f` of 1 it is a picture of its own, not cut from the drawing: the vertices tell places in it.
    */
   tex: { x: number, y: number, w: number, h: number, f?: number } | null
+  /** Of glasses: where in the drawing each is hinged, and how much of it from there on comes before the hair. */
+  arms?: { x: number, front?: number }[]
   /** Where the hair leaves one that is half hidden in it to be seen: told as `tex` is, but always by the drawing. */
   window?: { x: number, y: number, w: number, h: number, f?: number }
 }
@@ -96,14 +98,23 @@ export function ornamentOf(p: SceneOrnament, all: readonly SceneOrnament[], vert
   }
   const own = tex!.f === 1 && tex!.x === 0 && tex!.y === 0
   const place = tex!.f === undefined ? { x: tex!.x / fine, y: tex!.y / fine } : tex!
+  const box = p.box ?? (own ? boxAbout(seenAt(positions, drawing)) : [place.x, place.y, place.x + tex!.w / fine, place.y + tex!.h / fine] as [number, number, number, number])
+  const fronts: [number, number] = [0, 0]
+  for (const { x, front } of p.arms ?? []) {
+    if (front === undefined) continue
+    const side = Math.sign(x - (box[0] + box[2]) / 2)
+    if (!(front >= 0 && front <= 1) || !side || fronts[(side + 1) / 2]) throw new Error(`${p.key}: the front of an arm at ${x}, ${front} of it, is of neither arm or not from 0 to 1`)
+    fronts[(side + 1) / 2] = front
+  }
   const ornament: VnextOrnament = {
     key: p.key,
     seat: { at: high(seat.at), out: seat.out, up: seat.up },
     ...(holder && { from: holder.key }),
     ...((holder ?? p).ride === 'hairback' && { onBackHair: true }),
-    box: p.box ?? (own ? boxAbout(seenAt(positions, drawing)) : [place.x, place.y, place.x + tex!.w / fine, place.y + tex!.h / fine]),
+    box,
     fine,
     ...(own && { ownPicture: true }),
+    ...(fronts.some(share => share > 0) && { armFronts: fronts }),
     ...(p.window?.f !== undefined && p.window.f !== fine && { windowFine: p.window.f }),
     ...(joints && {
       swing: {
