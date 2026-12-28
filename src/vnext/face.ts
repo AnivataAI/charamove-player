@@ -6,7 +6,7 @@ import type { Anime25DDriver } from '../motion/driver'
 
 /** The driver's values that belong to the figure below the neck, or that its pose gives. */
 type Bodily = 'headYaw' | 'headPitch' | 'headRoll' | 'bodyLean' | 'torsoFollow' | 'torsoTurn' | 'bodyLift' | 'bodyPitch' | 'bust' | 'bustY' | 'armY' | 'armPos'
-  | `armRaise${'L' | 'R'}` | `armSwing${'L' | 'R'}` | `hand${'Wave' | 'Point' | 'Chest' | 'Chin'}${'L' | 'R'}`
+  | `armRaise${'L' | 'R'}` | `armSwing${'L' | 'R'}` | `hand${'Wave' | 'WaveRate' | 'WaveReach' | 'Point' | 'Chest' | 'Chin'}${'L' | 'R'}`
   | 'breathing' | 'torsoBreath' | 'idleSway' | 'followPointer' | 'thinking' | 'singing' | 'talking'
 
 /** What a face does (docs/driver.json): lids, gaze, brows, mouth, stickers, and the hair's sway. */
