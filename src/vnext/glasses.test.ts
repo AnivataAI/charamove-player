@@ -1,7 +1,7 @@
 import type { VnextOrnament } from './format'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { alongHead, armsAway, armsOf, armsOut, armsShown, beforeHead, COMING, frontsOf, upTo, wayBack } from './glasses'
+import { alongHead, armsAway, armsNear, armsOf, armsOut, armsSeen, armsShown, beforeHead, COMING, frontsOf, upTo, wayBack } from './glasses'
 
 const DEG = Math.PI / 180
 
@@ -95,6 +95,14 @@ test('an arm told what hair it goes under comes out on from its front as the hea
     // One that is told nothing is its front alone, however the head is turned.
     assert.deepEqual([at(-20, [false, false]), at(20, [false, false])], [fronts, fronts])
   }
+})
+
+test('one so told is as near as its front straight on, and all the way near before much of it is out', () => {
+  const told = [true, true]
+  assert.deepEqual([0, 20].map(yaw => armsNear(told, yaw * DEG)[1]), [0, 0])
+  assert.deepEqual([armsNear(told, 2 * DEG), armsNear(told, -2 * DEG), armsNear([false, false], 2 * DEG)], [[1, 0], [0, 1], [0, 0]])
+  assert.ok(armsSeen(2 * DEG)[0] < 0.12)
+  assert.deepEqual([0, 11, -11].map(yaw => armsSeen(yaw * DEG)), [[0, 0], [1, 0], [0, 1]])
 })
 
 test('an arm goes behind the face on the side turned away', () => {

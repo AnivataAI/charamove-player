@@ -38,7 +38,7 @@ const PLACE = { scale: 1, x: 0, y: 0 }
 
 test('an arm of glasses comes before the hair where the ear it goes to is to be seen', () => {
   // An ear at either side, under the face as far as that goes, and hair over as much of each as is told.
-  const heldWith = (left: number, right: number, earsLast = false, armsUnder?: OrnamentPicture['armsUnder']) => {
+  const heldWith = (left: number, right: number, earsLast = false, armsUnder?: OrnamentPicture['armsUnder'], armTips?: OrnamentPicture['armTips']) => {
     const ears = { name: 'ears', role: 'ears', at: (x: number, y: number): Color => y >= 40 && y < 60 && (x < 15 || x >= 85) ? SKIN : CLEAR }
     const { playback, atlas } = head([
       ...(earsLast ? [] : [{ ...ears, name: 'one ear' }, { ...ears, name: 'other ear' }]),
@@ -56,7 +56,7 @@ test('an arm of glasses comes before the hair where the ear it goes to is to be 
       // A layer that is narrower than the canvas shows that part of it.
       return layer.role === 'ears' ? { ...to, atlas: { ...layer.atlas, x: layer.atlas.x + to.x / 100 * layer.atlas.w, w: layer.atlas.w * 0.15 } } : to
     })
-    return takeOff({ layers } as typeof playback, atlas, PLACE, [], [{ ...gold(), ...(armsUnder && { armsUnder }) }]).ornaments[0]!
+    return takeOff({ layers } as typeof playback, atlas, PLACE, [], [{ ...gold(), ...(armsUnder && { armsUnder }), ...(armTips && { armTips }) }]).ornaments[0]!
   }
   const armsWith = (...told: Parameters<typeof heldWith>) => heldWith(...told).arms
   assert.deepEqual(armsWith(0, 0), [true, true])
@@ -69,6 +69,12 @@ test('an arm of glasses comes before the hair where the ear it goes to is to be 
   assert.equal('armsUnder' in heldWith(0, 0), false)
   assert.deepEqual(heldWith(0, 0, false, [['hair'], null]).armsUnder, [['hair'], null])
   for (const name of ['lock', 'face']) assert.throws(() => heldWith(0, 0, false, [null, [name]]), new RegExp(name))
+  // And the ear without the end of an arm, where it has one there: on that ear, and none for the other.
+  const tip = (x: number) => ({ x, y: 48.5, fine: 1, pixels: { width: 4, height: 3, rgba: new Uint8Array(48).fill(255) } })
+  const { armTips } = heldWith(0, 0, false, undefined, [tip(30.5), tip(88.5)])
+  assert.equal(armTips![0], null)
+  assert.deepEqual(armTips![1]!.map(({ rgba: _, ...where }) => where), [{ layer: 'other ear', u: 3, v: 48, w: 4, h: 3 }])
+  assert.equal('armTips' in heldWith(0, 0, false, undefined, [tip(30.5), null]), false)
 })
 
 test('an ornament with a layer of its own has it hidden, and the hair behind is left as it was painted', () => {
@@ -407,6 +413,24 @@ test('what the parts of glasses say of the hair their arms go under is put toget
   clasp.armsUnder = [['one', 'one'], []]
   assert.deepEqual(told(), [['one'], []])
   clasp.armsUnder = [['other'], null]
+  assert.throws(told, /pin/)
+})
+
+test('the ear without the end of an arm goes from the figure’s atlas to the head, by the part of glasses that has it', () => {
+  const { manifest } = madeFigure(ADORNED)
+  const { width, height } = manifest.atlas
+  const atlas = { width, height, rgba: Uint8Array.from({ length: width * height * 4 }, (_, i) => i % 4 < 3 ? (i >> 2) % 200 : 255) }
+  const [pin, clasp] = ['pin', 'clasp'].map(name => manifest.parts.find(p => p.name === name)!.ornament!) as [VnextOrnament, VnextOrnament]
+  clasp.key = 'pin'
+  const told = () => ornamentPictures(manifest, atlas, () => [])[0]!.armTips
+  assert.equal(told(), undefined)
+  const tip = { x: 7, y: 8, u: 3, v: 2, w: 2, h: 2, fine: 4 }
+  clasp.armTips = [null, tip]
+  const at = (u: number, v: number) => [...atlas.rgba.subarray((v * width + u) * 4).subarray(0, 4)]
+  assert.deepEqual(told(), [null, { x: 7, y: 8, fine: 4, pixels: { width: 2, height: 2, rgba: Uint8Array.from([...at(3, 2), ...at(4, 2), ...at(3, 3), ...at(4, 3)]) } }])
+  pin.armTips = [tip, null]
+  assert.equal(told()!.filter(Boolean).length, 2)
+  pin.armTips = [null, tip]
   assert.throws(told, /pin/)
 })
 

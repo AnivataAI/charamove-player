@@ -385,6 +385,35 @@ export async function ornaments(figure: VnextFigure, hand: VnextHand, plainHead:
     tell(`${name}, turned to, all of it out`, most, most > straight * 1.3 && most === await striped(-11, told, [0, 1]))
     tell(`${name}, most more of it at a degree`, Math.max(...steps), Math.max(...steps) < (most - straight) * 0.3 && Math.min(...steps) > (straight - most) * 0.05)
   }
+  // Its hinge is as near as without being told, and lies over the same of what is beside it.
+  const hinged = [undefined, null].map(under => ({ hidden: [EAR, LOBE, STRAND], ornaments: [held('pin', front, { at: [seatAt, seatAt], by, over: [LOCK], ...(under === null && { armsUnder: [null, []] as [null, string[]] }) })] }))
+  const hinges: number[] = []
+  for (const yaw of [0, 20]) hinges.push(differing(await draw(strip([0, 0.3], 40), { head: { yaw } }, hinged[0]!, 1.2), await draw(strip([0, 0.3], 40), { head: { yaw } }, hinged[1]!, 1.2)))
+  tell('an arm told what it goes under against one that is not, straight on and turned away', hinges[0]! + hinges[1]!, hinges[0]! + hinges[1]! === 0)
+  // The end of an arm painted on the ear goes as the head turns to show the arm, and is there again when it is back.
+  const sheet = await createImageBitmap(await (await fetch(picture)).blob())
+  const [w, h] = [Math.round(sheet.width / 256), Math.round(sheet.height / 256)]
+  const blue = btoa(String.fromCharCode(...Array.from({ length: w * h }, () => [0, 0, 255, 255]).flat()))
+  const tipped = (tips: boolean, side = 1) => ({ hidden: [EAR, LOCK, STRAND], ornaments: [held('pin', front, { at: [seatAt, seatAt], by, ...(tips && { armTips: [0, 1].map(i => i === side ? [{ layer: LOBE, u: 0, v: 0, w, h, rgba: blue }] : null) as VnextHeadOrnament['armTips'] }) })] })
+  const tips = async (yaw: number, side?: number) => differing(await draw(none!, { head: { yaw } }, tipped(false), 1.2), await draw(none!, { head: { yaw } }, tipped(true, side), 1.2))
+  tell('the end of an arm on an ear, straight on', await tips(0), await tips(0) === 0)
+  tell('turned away', await tips(20), await tips(20) === 0)
+  tell('turned to', await tips(-20), await tips(-20) > 500)
+  tell('that of the other arm, turned to that', await tips(20, 0), await tips(20, 0) > 500 && await tips(-20, 0) === 0)
+  const turnedTo = await draw(none!, { head: { yaw: -20 } }, tipped(true), 1.2)
+  await drawAnew(none!, {}, tipped(true), 1.2)
+  const pose = (yaw: number, cut = false) => player.drawPose(patchPose(standingPose(), { head: { yaw } }), 1 / 24, { cut, face: { autoBlink: false, hairWind: false } })
+  pose(-20, true)
+  const there = read()
+  const storedTo = structuredClone(player.getPose()!)
+  tell('the end of an arm, the head turned on the way', differing(there, turnedTo), differing(there, turnedTo) === 0)
+  pose(0, true)
+  const back_ = differing(read(), await draw(none!, {}, tipped(false), 1.2))
+  tell('and back again', back_, back_ === 0)
+  await drawAnew(none!, {}, tipped(true), 1.2)
+  if (!player.renderPose(storedTo)) failures.push('a stored frame of a head without the end of an arm is refused')
+  const storedAgain = differing(read(), there)
+  tell('and in a stored frame', storedAgain, storedAgain === 0)
   for (const yaw of [-11, -20]) {
     const passing = (over: string[], armsUnder: [null, string[]], hidden: string[]) => stripes(yaw, { by, over, armsUnder }, undefined, undefined, hidden)
     const [free, passed, overLock] = [columns(await passing([STRAND], [null, []], [LOCK])), columns(await passing([STRAND], [null, [STRAND]], [LOCK])), columns(await passing([LOCK, STRAND], [null, [STRAND]], []))]

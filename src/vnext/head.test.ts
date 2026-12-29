@@ -71,6 +71,10 @@ test('a head package is read whole or refused by the place that is wrong', () =>
   assert.doesNotThrow(() => readVnextHeadManifest({ ...MANIFEST, ornaments: [{ ...worn, armsUnder: [['a lock'], null] }] }))
   for (const armsUnder of ['a lock', [['a lock']], [['a lock'], 1], [[1], null]]) wrong.push(['ornaments[0]', { ornaments: [{ ...worn, armsUnder }] }])
   wrong.push(['ornaments[0]', { ornaments: [{ ...pin, armsUnder: [null, null] }] }])
+  const tip = { layer: 'ears', u: 0, v: 3, w: 2, h: 1, rgba: 'AAAAAAAAAAA=' }
+  assert.doesNotThrow(() => readVnextHeadManifest({ ...MANIFEST, ornaments: [{ ...worn, armTips: [null, [tip, tip]] }] }))
+  for (const armTips of ['a tip', [null], [null, tip], ...[{ layer: 1 }, { u: -1 }, { v: 0.5 }, { w: 0 }, { w: 1 }, { h: 2 }, { rgba: 'AAAAAAAAAA==' }, { rgba: 'AAAAAAAAAA!=' }, { rgba: undefined }, { w: 513 }].map(patch => [null, [{ ...tip, ...patch }]])]) wrong.push(['ornaments[0]', { ornaments: [{ ...worn, armTips }] }])
+  wrong.push(['ornaments[0]', { ornaments: [{ ...pin, armTips: [null, null] }] }])
   // Each set of hair over an ornament is one more picture to draw in every frame.
   wrong.push(['ornaments', { ornaments: Array.from({ length: 5 }, (_, i) => ({ ...pin, key: `${i}`, over: [`hair ${i}`] })) }])
   wrong.push(['ornaments', { ornaments: [...Array.from({ length: 3 }, (_, i) => ({ ...pin, key: `${i}`, over: [`hair ${i}`] })), { ...worn, armsUnder: [['a lock'], ['another']] }] }])

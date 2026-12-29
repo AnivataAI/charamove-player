@@ -7,6 +7,7 @@ import type { Anime25DBasicFigure } from '../motion/basicDriving'
 import type { Anime25DDirectedBodyControl } from '../motion/driving'
 import type { Anime25DPlayback, Anime25DPlaybackDocument, Anime25DPlaybackLayer } from '../package/types'
 import type { Anime25DPose } from '../pose/pose'
+import type { AtlasBlend } from '../render/atlasBlend'
 import type { HeadPainter, HeadPicture, HeadTurn, Held, HeldOrnament, Region, VnextFace, VnextHead } from './face'
 import type { Box } from './headbox'
 import type { StagedLayer } from './holding'
@@ -20,6 +21,7 @@ import { readAnime25DPlayback } from '../package/packageFormat'
 import { poseFromJSON, poseToJSON } from '../pose/pose'
 import { Anime25DStage } from '../stage/stage'
 import { VnextPackageError } from './format'
+import { armsSeen } from './glasses'
 import { boxAbout, boxOf, keptOf, pixelsOf } from './headbox'
 import { HEAD_CANVASES } from './headcanvases'
 import { Holding } from './holding'
@@ -69,8 +71,24 @@ export interface VnextHeadOrnament {
   arms?: [boolean, boolean]
   /** With `by`: for the left arm in the picture, and the right, the layers of hair it goes under, before all others, the more of it the more the head is turned to show it, in place of `over` and `arms`; null for one that goes by those. */
   armsUnder?: [string[] | null, string[] | null]
+  /** With `by`: where the left arm's end in the picture, and the right one's, was painted on an ear, that without it. Straight on it is as painted; the more the head is turned to show the arm, the more it is as here. */
+  armTips?: [VnextHeadTip[] | null, VnextHeadTip[] | null]
 }
 
+/** Other colours for a part of a layer's picture. */
+export interface VnextHeadTip {
+  layer: string
+  /** Texels of the atlas, from the left and the top of the layer's own part of that. */
+  u: number
+  v: number
+  w: number
+  h: number
+  /** Straight colours, a row after another from the top, and as alpha how much of each goes over the layer's own, whose alpha stays: base64 of w · h · 4 bytes. */
+  rgba: string
+}
+
+/** No side of a tip has more texels. */
+const MOST_TIP = 512
 /** Pictures of hair over ornaments at most: each is the head drawn once more in every frame. */
 export const MOST_OVER = 4
 /** Without breath the other player holds the head half a breath up: 0.5 of 1.6 times its face's scale. */
@@ -104,6 +122,24 @@ const STILL = { bodyLean: 0, torsoFollow: 0, torsoTurn: 0, bodyLift: 0, bodyPitc
 /** What the figure's pose gives. */
 const TURNED: ReadonlySet<string> = new Set(['headYaw', 'headPitch', 'headRoll'])
 
+function isTip(tip: Partial<VnextHeadTip> | null): boolean {
+  const { layer, u, v, w, h, rgba } = tip ?? {}
+  return typeof layer === 'string' && [u, v].every(n => Number.isInteger(n) && n! >= 0) && [w, h].every(n => Number.isInteger(n) && n! > 0 && n! <= MOST_TIP)
+    && typeof rgba === 'string' && /^[\w+/]*={0,2}$/.test(rgba) && rgba.length === Math.ceil(w! * h! * 4 / 3) * 4 && texelsOf(rgba).length === w! * h! * 4
+}
+
+function texelsOf(base64: string): Uint8ClampedArray {
+  return Uint8ClampedArray.from(atob(base64), character => character.charCodeAt(0))
+}
+
+/** Where on an atlas of that size a tip lies. */
+export function tipOnAtlas({ u, v, w, h, layer, rgba }: VnextHeadTip, { atlas }: Pick<Anime25DPlaybackLayer, 'atlas'>, width: number, height: number): { x: number, y: number, width: number, height: number, pixels: Uint8ClampedArray } {
+  // Where a layer's part begins is told as a share, and may be a hair off a whole texel.
+  const [left, top] = [Math.round(atlas.x * width), Math.round(atlas.y * height)]
+  if (u + w > Math.round(atlas.w * width) || v + h > Math.round(atlas.h * height)) throw new VnextPackageError('ornaments', `This head package has the tip of an arm beside the layer ${layer}`)
+  return { x: left + u, y: top + v, width: w, height: h, pixels: texelsOf(rgba) }
+}
+
 export function readVnextHeadManifest(value: unknown): VnextHeadManifest {
   const wrong = (field: string): never => {
     throw new VnextPackageError(field, 'This head package is malformed')
@@ -133,6 +169,8 @@ export function readVnextHeadManifest(value: unknown): VnextHeadManifest {
       if (by !== undefined && !(names(by) && by.length === 2 && at.length === 2)) wrong(`ornaments[${i}]`)
       if (arms !== undefined && !(by && Array.isArray(arms) && arms.length === 2 && arms.every(arm => typeof arm === 'boolean'))) wrong(`ornaments[${i}]`)
       if (armsUnder !== undefined && !(by && Array.isArray(armsUnder) && armsUnder.length === 2 && armsUnder.every(under => under === null || names(under)))) wrong(`ornaments[${i}]`)
+      const { armTips } = ornament as VnextHeadOrnament
+      if (armTips !== undefined && !(by && Array.isArray(armTips) && armTips.length === 2 && armTips.every(tips => tips === null || (Array.isArray(tips) && tips.every(isTip))))) wrong(`ornaments[${i}]`)
       keys.add(ornament!.key)
     }
     if (hairOver(m.ornaments as VnextHeadOrnament[]).length > MOST_OVER) wrong('ornaments')
@@ -312,6 +350,8 @@ class StagePainter implements HeadPainter {
   readonly ornaments: readonly HeldOrnament[]
   private readonly fullTurn: number
   private places: Holding | null = null
+  /** The ends of the arms of glasses that were painted on the ears, going, and of which arm each is, 0 or 1; null for a head with none. */
+  private tips: { blend: AtlasBlend, sides: number[] } | null = null
   /** What holding() tells: read off the stage once a frame, since it has none of it to tell while it shows a stored one. */
   private held: { turn: HeadTurn, ornaments: Held[] }
 
@@ -354,6 +394,7 @@ class StagePainter implements HeadPainter {
     if (this.making !== stage) return false
     this.making = null
     this.stage = stage
+    this.tips = this.tipsOf(stage)
     stage.previewEdits(this.hidden[this.showing]!)
     this.resize(this.scale)
     stage.tick(NO_TIME)
@@ -362,11 +403,25 @@ class StagePainter implements HeadPainter {
     return true
   }
 
+  private tipsOf(stage: Anime25DStage<Anime25DBasicFigure>): StagePainter['tips'] {
+    const all = (this.manifest.ornaments ?? []).flatMap(({ armTips = [] }) => armTips.flatMap((tips, side) => (tips ?? []).map(tip => ({ tip, side }))))
+    if (all.length === 0) return null
+    const layers = new Map(this.playback.layers.map(layer => [layer.name, layer]))
+    const blend = stage.blendAtlas((width, height) => all.map(({ tip }) => tipOnAtlas(tip, layers.get(tip.layer)!, width, height)))
+    return blend && { blend, sides: all.map(({ side }) => side) }
+  }
+
+  /** Has the ears be with as much of the arms' painted ends as the head turned so shows; before it is drawn so. */
+  private turnTips(yaw: number): void {
+    const seen = armsSeen(yaw)
+    this.tips?.blend.set(this.tips.sides.map(side => seen[side]!))
+  }
+
   /** Lets go of the stage, and of one still being made, which would go on drawing on the same canvas. */
   private drop(): void {
     this.making?.dispose({ keepContext: true })
     this.stage?.dispose({ keepContext: true })
-    this.making = this.stage = this.stored = this.places = null
+    this.making = this.stage = this.stored = this.places = this.tips = null
   }
 
   private readonly lost = (event: Event): void => {
@@ -467,6 +522,7 @@ class StagePainter implements HeadPainter {
     turn.headPitch = clamp(-nod / HEAD_NOD_RADIANS, -1, 1)
     turn.headRoll = clamp(headRollForRadians(-roll), -1, 1)
     this.driving.written = face ? bounded(face) : null
+    this.turnTips(turn.headYaw * this.fullTurn)
     if (cut) return this.settle()
     this.stage?.blowHair(clamp(wind * GUST, -MOST_GUST, MOST_GUST))
     this.stage?.tick(Math.max(NO_TIME, seconds))
@@ -492,6 +548,7 @@ class StagePainter implements HeadPainter {
   private settle(): void {
     this.stored = this.box = this.boxes = null
     this.driving.settling = true
+    this.turnTips(this.driving.turn.headYaw * this.fullTurn)
     this.stage?.blowHair(0)
     for (let i = 0; i < SETTLING; i++) this.stage?.tick(SETTLING_STEP)
     this.driving.settling = false
@@ -548,7 +605,11 @@ class StagePainter implements HeadPainter {
 
   /** Shows a stored state; false for one of another head. */
   private show({ pose, turn, held }: HeadState): boolean {
-    if (!this.stage!.renderPose(pose)) return false
+    this.turnTips(turn.yaw)
+    if (!this.stage!.renderPose(pose)) {
+      this.turnTips(this.held.turn.yaw)
+      return false
+    }
     this.held = { turn, ornaments: held }
     return true
   }
@@ -617,10 +678,11 @@ export function makeVnextHead(manifest: VnextHeadManifest, document: Anime25DPla
   const playback = playedAs(manifest, document)
   if (!playback.layers.some(layer => layer.role === 'face')) throw new VnextPackageError('playback', 'This head package has no face')
   const names = new Set(headLayers(playback).map(({ name }) => name))
-  for (const [i, { layer, over = [], by = [], armsUnder = [] }] of (manifest.ornaments ?? []).entries()) {
+  for (const [i, { layer, over = [], by = [], armsUnder = [], armTips = [] }] of (manifest.ornaments ?? []).entries()) {
     if (!names.has(layer)) throw new VnextPackageError(`ornaments[${i}].layer`, 'This head package has an ornament on a layer it does not have')
     if (!over.every(name => names.has(name))) throw new VnextPackageError(`ornaments[${i}].over`, 'This head package has an ornament under a layer it does not have')
     if (!armsUnder.every(under => !under || under.every(name => names.has(name)))) throw new VnextPackageError(`ornaments[${i}].armsUnder`, 'This head package has an ornament under a layer it does not have')
+    if (!armTips.every(tips => !tips || tips.every(tip => names.has(tip.layer)))) throw new VnextPackageError(`ornaments[${i}].armTips`, 'This head package has the tip of an arm on a layer it does not have')
     if (!by.every(name => names.has(name))) throw new VnextPackageError(`ornaments[${i}].by`, 'This head package has an ornament go by a layer it does not have')
   }
   return {

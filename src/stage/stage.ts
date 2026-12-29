@@ -29,6 +29,7 @@ import type { Anime25DPose } from '../pose/pose'
 import type { PresentedFigure } from '../pose/posePresenter'
 import type { AtlasDensity } from '../render/atlasSampling'
 import type { Anime25DRenderableLayer, Anime25DRendererBindings, Anime25DRenderFrame } from '../render/renderer'
+import type { AtlasPixelPatch } from '../render/webglRuntime'
 import type { DrawingParts, DrawnFrame } from './drawnFrame'
 import type { LayerDeformationContext } from './layerFrameDeformation'
 import type { PackageState, PreparedSwap, SwapParts } from './playerSwap'
@@ -66,6 +67,7 @@ import { resolveAnime25DRenderSurface, shouldApplyAnime25DResize } from '../play
 import { touchPointInView } from '../player/touchHitTest'
 import { drawnTouchLayers, hitTestVisibleTouch, touchRegionForRole } from '../player/touchVisibility'
 import { PosePresenter } from '../pose/posePresenter'
+import { AtlasBlend } from '../render/atlasBlend'
 import { AtlasSamplingProgram } from '../render/atlasSamplingProgram'
 import { BustFade } from '../render/bustFade'
 import { drawnRoles, partShares, PartSharesProgram } from '../render/partShares'
@@ -890,6 +892,16 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
    */
   blowHair(gust: number): void {
     this.body.hairGust = Number.isFinite(gust) ? gust : 0
+  }
+
+  /**
+   * Internal, for the same: other colours for some pixels of the atlas, told once its size in pixels is, to go over to by
+   * degrees. What is drawn already stays till it is drawn again. Null while there is no atlas; done with once another
+   * package is taken.
+   */
+  blendAtlas(patches: (width: number, height: number) => readonly AtlasPixelPatch[]): AtlasBlend | null {
+    const { gl, atlasImage: atlas, atlasTexture: texture } = this
+    return atlas && texture ? new AtlasBlend(gl, texture, patches(atlas.naturalWidth, atlas.naturalHeight)) : null
   }
 
   private bustFade(): BustFade | null {

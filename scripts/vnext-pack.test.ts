@@ -276,7 +276,7 @@ function writeOrnaments(dir: string): void {
   // At the drawing's top, where half a pixel tells how fine it is; and it does not say how far it reaches.
   const stud = { key: 'stud', kind: 'orn', cls: 6, on: 'head', shape: 'plate', where: 'ear', ride: 'head', seat, ...mesh([[508, -1, 0, 991.5, 2.5, 0], [516, -1, 0, 1007.5, 2.5, 0], [508, -9, 0, 991.5, 18.5, 0]]), tex: { x: 988, y: 0, ...picture(24, 24) } }
   // With a picture of its own, 8 by 8, told by places in it; and a window that is told by the drawing, and finer.
-  const band = { key: 'band', kind: 'orn', cls: 6, on: 'head', shape: 'plate', where: 'hair', ride: 'head', seat, ...mesh([[508, -96, 0, 0, 0, 0], [516, -96, 0, 8, 0, 0], [508, -104, 0, 0, 8, 0]]), arms: [{ x: 504, front: 0.25 }, { x: 497, under: ['a lock'] }], tex: { x: 0, y: 0, f: 1, ...picture(8, 8) }, window: { x: 495, y: 95, f: 4, ...picture(40, 40) } }
+  const band = { key: 'band', kind: 'orn', cls: 6, on: 'head', shape: 'plate', where: 'hair', ride: 'head', seat, ...mesh([[508, -96, 0, 0, 0, 0], [516, -96, 0, 8, 0, 0], [508, -104, 0, 0, 8, 0]]), arms: [{ x: 504, front: 0.25, tip: { x: 507, y: 97, f: 4, ...picture(10, 10) } }, { x: 497, under: ['a lock'] }], tex: { x: 0, y: 0, f: 1, ...picture(8, 8) }, window: { x: 495, y: 95, f: 4, ...picture(40, 40) } }
   scene.parts.push(stud, pin, drop, band)
   writeFileSync(join(dir, 'scene.json'), JSON.stringify({ ...scene, metre: 900 }))
   writeFileSync(join(dir, 'scene.bin'), bin.bytes())
@@ -297,7 +297,9 @@ test('what is worn on the head is packed with its seat, what hangs with how it s
   const seat = { at: [512, -100, 0], out: [0, 0, 1], up: [0, 1, 0] }
   assert.deepEqual(pin!.part.ornament, { key: 'pin', seat, goesRound: true, box: [495, 95, 505, 105], fine: 2 })
   assert.deepEqual(stud!.part.ornament, { key: 'stud', seat, onEar: true, box: [494, 0, 506, 12], fine: 2 })
-  const { window: sight, ...own } = band!.part.ornament!
+  const { window: sight, armTips, ...own } = band!.part.ornament!
+  const { u, v, ...tip } = armTips![1]!
+  assert.deepEqual([armTips![0], tip], [null, { x: 507, y: 97, w: 10, h: 10, fine: 4 }])
   assert.deepEqual(own, { key: 'band', seat, box: [496, 96, 505, 105], fine: 1, ownPicture: true, armFronts: [0, 0.25], armsUnder: [['a lock'], null], windowFine: 4 })
   assert.deepEqual([sight!.x, sight!.y, sight!.w], [495, 95, 40])
   // It goes where the one it hangs from goes, which is not on the hair behind.
@@ -313,7 +315,7 @@ test('what is worn on the head is packed with its seat, what hangs with how it s
   assert.deepEqual(near(drop!.sides!), [501, 0, 501, 1, 501, 0.5])
   assert.deepEqual([pin!, drop!].map(({ part: { picture } }) => [picture!.x, picture!.y, picture!.w, picture!.h]), [[494, 94, 24, 24], [498, 106, 10, 42]])
   const atlas = readPng(join(out, 'atlas.png'))
-  for (const picture of [pin!.part.picture, drop!.part.picture, window]) assert.deepEqual([...atlas.rgba.subarray((picture!.v * atlas.width + picture!.u + 5) * 4).subarray(0, 4)], [5, 15, 25, 255])
+  for (const picture of [pin!.part.picture, drop!.part.picture, window, { u, v }]) assert.deepEqual([...atlas.rgba.subarray((picture!.v * atlas.width + picture!.u + 5) * 4).subarray(0, 4)], [5, 15, 25, 255])
   // So much of an arm of glasses as there is not, or of one on neither side, or twice of one, is not left out without a word.
   const path = join(dir, 'scene', 'scene.json')
   const scene = JSON.parse(readFileSync(path, 'utf8'))

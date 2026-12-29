@@ -519,7 +519,7 @@ function packFigure(from: string, out: string, webp: number | null): void {
     const vertices = floats(p.v, p.nv * stride)
     const triangles = new Uint32Array(file.buffer, file.byteOffset + p.t, p.nt * 3)
     if (role === 'ornament') {
-      const made = ornamentOf(p as SceneOrnament, scene.parts as SceneOrnament[], vertices, drawing, lens, scene.metre, geometry)
+      const made = ornamentOf(p as SceneOrnament, scene.parts as SceneOrnament[], vertices, drawing, lens, scene.metre, geometry, tip => atlas.add({ ...tip, b: -1 }, whole(tip)))
       // A head has no blood on it, and what hangs there does not say so.
       for (const image of [p.tex!, p.window]) { if (image) image.b = -1
 }

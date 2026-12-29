@@ -15,6 +15,8 @@ const FADES = 0.2
 const ARM_SHOWS = [0.05, 0.25] as const
 /** One told what hair it goes under comes out from its front on back, all of it by the second of these: less than a head without keys for its turn turns. */
 const ARM_COMES_OUT = [0, 0.18] as const
+/** By so much of a turn it is as near the viewer as all of it is to be: before that, as near as its front, which straight on is no nearer than without. */
+const ARM_NEARS = [0, 0.03] as const
 /** So much of it, up to where it is out, goes over into the hair. */
 export const COMING = 0.12
 /** And how far to have the front of an arm on the side turned away gone, and what is behind that: it would only show through the lens. */
@@ -83,13 +85,23 @@ export function armsShown(arms: readonly boolean[], { yaw, nod }: { yaw: number,
   return [left, right, smoothstep(...ENDS_GO, -nod)]
 }
 
+/** How far the head turned so has come to show all of the arm on the picture's left, and of the one on its right. */
+export function armsSeen(yaw: number): [number, number] {
+  return [1, -1].map(side => smoothstep(...ARM_COMES_OUT, yaw * side)) as [number, number]
+}
+
 /**
  * How much of the arms on the picture's left and right, from their fronts on, goes by the hair they are told to go under
  * with the head turned so. Straight on that is no more than what comes before the hair anyway, as drawn; toward the
  * side an arm is seen on it is ever more, until the stretch of COMING that goes over into the hair is past its tip.
  */
 export function armsOut(fronts: readonly number[], told: readonly boolean[], yaw: number): [number, number] {
-  return [1, -1].map((side, i) => told[i] ? fronts[i]! + (1 + COMING - fronts[i]!) * smoothstep(...ARM_COMES_OUT, yaw * side) : fronts[i]!) as [number, number]
+  return armsSeen(yaw).map((seen, i) => told[i] ? fronts[i]! + (1 + COMING - fronts[i]!) * seen : fronts[i]!) as [number, number]
+}
+
+/** How far each arm that is told what hair it goes under has come from as near as its front is drawn to as near as all of it is to be. */
+export function armsNear(told: readonly boolean[], yaw: number): [number, number] {
+  return [1, -1].map((side, i) => told[i] ? smoothstep(...ARM_NEARS, yaw * side) : 0) as [number, number]
 }
 
 /** The most of `values` at these places; with a `sign` of −1 the least of them, less than none. */

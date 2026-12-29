@@ -10,7 +10,7 @@ import type { Axis } from './round'
 import { FigureError } from '../package/errors'
 import { bindPicture, makeProgram, sampling } from './card'
 import { isLow, isOfHead, isOnArm } from './format'
-import { alongHead, armsAway, armsOf, armsOut, armsShown, asked, beforeHead, frontsOf, upTo, wayBack } from './glasses'
+import { alongHead, armsAway, armsNear, armsOf, armsOut, armsShown, asked, beforeHead, frontsOf, upTo, wayBack } from './glasses'
 import { HeadCard } from './headcard'
 import { Lens } from './lens'
 import { clamp, onLine, smoothstep, transform } from './math'
@@ -53,8 +53,8 @@ interface Drawn {
   round?: { axis: Axis, of: Uint32Array }
   /** And those of what goes on back along it, on the left and on the right. */
   arms?: [Uint32Array, Uint32Array]
-  /** How far back its vertices are along its arms, and those of so much of both as is drawn apart. */
-  way?: { of: Float32Array, shares: string, apart: [Uint32Array, Uint32Array] }
+  /** How far back its vertices are along its arms, and those of so much of both as is drawn apart straight on, and at most. */
+  way?: { of: Float32Array, shares: string, front: [Uint32Array, Uint32Array], apart: [Uint32Array, Uint32Array] }
   /** Of one half hidden in hair, which places of the drawing its vertices are over, and the card's buffer of them. */
   over?: { buffer: WebGLBuffer, places: Float32Array }
 }
@@ -196,7 +196,7 @@ export class VnextRenderer {
     gl.bindVertexArray(null)
     const above = this.figure.surfaces.slice(0, i).reduce((sum, s) => sum + (s.heights?.length ?? 0), 0)
     const kind = part.role === 'strand' && part.material !== 'lock' ? KIND.looseBand : KIND[part.material]
-    return { ...(along && { before: beforeHead(posed.surface.positions, part.ornament!), arms: armsOf(along) }), ...(way && { way: { of: way, shares: '', apart: frontsOf(way, posed.triangles, [0, 0]) } }), ...(over && { over }), ...(part.ornament?.goesRound && { round: { axis: axisOf(posed.surface.positions, part.ornament), of: asked(posed.points.length / 3, () => true, ASKED_ROUND) } }), posed, part, vao, points, light, buffers, tag: [i + 1, kind], heights: [above, posed.surface.heights?.[0]?.length ?? 0] }
+    return { ...(along && { before: beforeHead(posed.surface.positions, part.ornament!), arms: armsOf(along) }), ...(way && { way: { of: way, shares: '', front: [Uint32Array.of(), Uint32Array.of()], apart: [Uint32Array.of(), Uint32Array.of()] } }), ...(over && { over }), ...(part.ornament?.goesRound && { round: { axis: axisOf(posed.surface.positions, part.ornament), of: asked(posed.points.length / 3, () => true, ASKED_ROUND) } }), posed, part, vao, points, light, buffers, tag: [i + 1, kind], heights: [above, posed.surface.heights?.[0]?.length ?? 0] }
   }
 
   private sized(width: number, height: number): Target {
@@ -452,13 +452,17 @@ export class VnextRenderer {
       gl.drawElements(gl.TRIANGLES, posed.triangles.length, gl.UNSIGNED_SHORT, 0)
       if (!apart) continue
       // So much of its arms as comes before some of the hair once more by itself, as near as that is to be.
-      // One that comes out as the head turns is brought near for all of itself from the start, or its front would come nearer at once.
-      const lifted = shares.map((share, i) => told[i] ? 1 : share) as [number, number]
-      if (way.shares !== lifted.join()) Object.assign(way, { shares: lifted.join(), apart: frontsOf(way.of, posed.triangles, lifted) })
+      // One that comes out as the head turns is soon as near as all of it is to be, or its front would come nearer in steps.
+      const lifted = armFronts.map((share, i) => told[i] ? 1 : share) as [number, number]
+      if (way.shares !== lifted.join()) Object.assign(way, { shares: lifted.join(), front: frontsOf(way.of, posed.triangles, armFronts), apart: frontsOf(way.of, posed.triangles, lifted) })
+      const near = armsNear(told, head!.painter.holding().turn.yaw)
       gl.uniform3f(at.u_apart!, upTo(shares[0]), upTo(shares[1]), 1)
       gl.uniform2i(at.u_under!, Number(!!under[0]), Number(!!under[1]))
       gl.uniform2f(at.u_armBias!, 0, 0)
-      gl.uniform2f(at.u_frontBias!, ...way.apart.map(of => Math.max(0, nearer(of) - bias)) as [number, number])
+      gl.uniform2f(at.u_frontBias!, ...way.front.map((of, i) => {
+        const front = Math.max(0, nearer(of) - bias)
+        return near[i]! > 0 ? front + (Math.max(0, nearer(way.apart[i]!) - bias) - front) * near[i]! : front
+      }) as [number, number])
       gl.drawElements(gl.TRIANGLES, posed.triangles.length, gl.UNSIGNED_SHORT, 0)
     }
     gl.disable(gl.BLEND)

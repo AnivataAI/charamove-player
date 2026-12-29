@@ -108,6 +108,9 @@ export interface VnextSwing {
   round?: boolean[]
 }
 
+/** The ear's colours, as opaque as they are to go over what was painted there, and texels to a drawing pixel. */
+export interface VnextArmTip extends VnextPicture { fine: number }
+
 /** A thing worn on the head: a surface of its own, closed all round. */
 export interface VnextOrnament {
   /** What a painted head calls it (head.json). One made of several parts has them all under its key, on the same seat. */
@@ -132,6 +135,8 @@ export interface VnextOrnament {
   armFronts?: [number, number]
   /** Of glasses: the layers of a painted head's hair that the left arm goes under, and the right one, before the rest of it, once the head is turned to show it; null for one not told of. A head is packed with them (head.ts). */
   armsUnder?: [string[] | null, string[] | null]
+  /** Of glasses: what the ear looks like without the end of the arm that was painted on it, for the left arm and the right one; null for none. A head is packed with them (head.ts). */
+  armTips?: [VnextArmTip | null, VnextArmTip | null]
   /** For one half hidden in the hair, as fine as its picture unless `windowFine` says otherwise: opaque where the hair leaves it to be seen. It stays on the head while the ornament swings. */
   window?: VnextPicture
   /** Texels of `window` to a drawing pixel. */
@@ -417,6 +422,15 @@ function readOrnament(value: unknown, atlas: Json, drawn: VnextAccessor, bytes: 
     if ((o.armFronts as number[]).some(share => share < 0 || share > 1)) throw new VnextPackageError(`${field}.armFronts`, 'This figure package has glasses with more of an arm before the hair than there is')
   }
   if (o.armsUnder !== undefined && !(Array.isArray(o.armsUnder) && o.armsUnder.length === 2 && o.armsUnder.every(under => under === null || (Array.isArray(under) && under.every(name => typeof name === 'string' && name !== ''))))) throw new VnextPackageError(`${field}.armsUnder`, 'This figure package is malformed')
+  if (o.armTips !== undefined) {
+    if (!Array.isArray(o.armTips) || o.armTips.length !== 2) throw new VnextPackageError(`${field}.armTips`, 'This figure package is malformed')
+    o.armTips.forEach((tip, i) => {
+      if (tip === null) return
+      picture(tip, atlas, `${field}.armTips[${i}]`)
+      numbers([(tip as Json).fine], 1, `${field}.armTips[${i}].fine`)
+      above((tip as Json).fine, 0, `${field}.armTips[${i}].fine`)
+    })
+  }
   if (o.swing === undefined) {
     if (o.sides !== undefined) throw new VnextPackageError(`${field}.sides`, 'This figure package has sides on an ornament that does not hang')
     return o

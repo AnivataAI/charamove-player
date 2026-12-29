@@ -210,6 +210,11 @@ test('an ornament that could not be held or swung is refused', () => {
   for (const wrong of [[0.5], [0.5, 1.1], [-0.1, 0.5], 0.5]) assert.equal(refused('pin', o => o.armFronts = wrong), `${pin}.armFronts`)
   assert.equal(refused('pin', o => o.armsUnder = [['a lock', 'another'], null]), 'nothing')
   for (const wrong of [[null], [['a lock'], 1], [[1], null], [[''], null], 'a lock']) assert.equal(refused('pin', o => o.armsUnder = wrong), `${pin}.armsUnder`)
+  // And the ear without the end of an arm, a picture of the atlas that says how fine it is.
+  assert.equal(refused('pin', (o, m) => o.armTips = [null, { ...part(m, 'pin').picture, fine: 4 }]), 'nothing')
+  for (const wrong of [[null], 'none', {}]) assert.equal(refused('pin', o => o.armTips = wrong), `${pin}.armTips`)
+  assert.equal(refused('pin', (o, m) => o.armTips = [{ ...part(m, 'pin').picture, u: m.atlas.width, fine: 4 }, null]), `${pin}.armTips[0]`)
+  for (const fine of [undefined, 0]) assert.equal(refused('pin', (o, m) => o.armTips = [null, { ...part(m, 'pin').picture, fine }]), `${pin}.armTips[1].fine`)
   assert.equal(refused('drop', o => o.from = 'another'), 'parts')
   assert.equal(refused('drop', o => o.from = 'drop'), 'parts')
   assert.equal(refused('drop', o => o.sides.count--), `${drop}.sides`)
