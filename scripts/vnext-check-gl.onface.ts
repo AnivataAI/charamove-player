@@ -86,3 +86,70 @@ export async function onFace(document_: Anime25DPlaybackDocument, picture: strin
   }
   return failures
 }
+
+/** Each of a head's pictures lies where it is told to, however the head is held: only that much of it is taken. */
+export async function whereTold(document_: Anime25DPlaybackDocument, picture: string, counts: Record<string, number>): Promise<string[]> {
+  const failures: string[] = []
+  const manifest = { format: VNEXT_HEAD_FORMAT, version: VNEXT_HEAD_VERSION, playback: 'playback.json', atlas: 'atlas.png', place: { scale: 1, x: 0, y: 0 }, back: layersBehind(document_ as unknown as Anime25DPlayback) }
+  // Opaque to the edges of what it is drawn on: an edge of nothing would hide how far out that goes.
+  const solid = structuredClone(document_) as unknown as Anime25DPlayback
+  const { atlas } = solid.layers.find(({ role }) => role === 'front-hair')!
+  for (const layer of solid.layers) {
+    if (/hair|^face$/.test(layer.role)) layer.atlas = { ...layer.atlas, x: atlas.x + atlas.w / 2, y: atlas.y + atlas.h / 4, w: 1 / 256, h: 1 / 256 }
+  }
+  // On a body so tall that it would lift the head by more than is taken about a picture, if it still did as it nods.
+  solid.anchors.bodyPivot.y += solid.pixelCanvas.height
+  const painter = await makeVnextHead(manifest, solid as unknown as Anime25DPlaybackDocument, picture).open(() => {})
+  painter.resize(2)
+  let [out, most, taken] = [0, 0, 0]
+  for (let k = 0; k <= 12; k++) {
+    // On its way, and not at rest: the hair swings, and what comes round in its own time is still coming.
+    const [yaw, nod, roll] = [25 * Math.sin(k * 1.1), 11 * Math.sin(k * 0.8), 10 * Math.sin(k * 0.6)]
+    painter.update({ yaw: yaw * DEG, nod: nod * DEG, roll: roll * DEG }, 0.1, { wind: 0.5 })
+    painter.frame(painter.region())
+    painter.pictures((_, canvas, within) => {
+      const [left, top, right, bottom] = within!
+      const { width, height } = canvas
+      const gl = canvas.getContext('webgl2')!
+      const pixels = new Uint8Array(width * height * 4)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+      for (let i = 0; i < width * height; i++) {
+        const [x, y] = [i % width, height - 1 - Math.floor(i / width)]
+        if (pixels[i * 4 + 3]! > 0 && !(x >= left && x < right && y >= top && y < bottom)) out++
+      }
+      most += width * height
+      taken += (right - left) * (bottom - top)
+    })
+  }
+  // Stored before it is drawn again, it is not taken to be where it was: drawn from that, all of it is there.
+  const front = () => {
+    let there = 0
+    painter.frame(painter.region())
+    painter.pictures((which, canvas) => {
+      if (which !== 'front') return
+      const gl = canvas.getContext('webgl2')!
+      const pixels = new Uint8Array(canvas.width * canvas.height * 4)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+      for (let i = 3; i < pixels.length; i += 4) there += Number(pixels[i]! > 0)
+    })
+    return there
+  }
+  const lean = (roll: number) => painter.update({ yaw: 0, nod: 0, roll: roll * DEG }, 0, { cut: true, face: { autoBlink: false, hairWind: false } })
+  lean(-24)
+  front()
+  lean(24)
+  const stored = painter.state()
+  const right = front()
+  lean(-24)
+  front()
+  painter.restore(stored)
+  const again = front()
+  if (Math.abs(again - right) > right / 1000) failures.push(`a head stored before it was drawn has ${again} pixels of ${right}`)
+  painter.dispose()
+  counts['of the pictures of a head, outside where they are told to be'] = out
+  if (out > 0) failures.push(`a head's pictures have ${out} pixels outside where they are told to be`)
+  if (taken >= most) failures.push('a head\'s pictures are told to be all over their canvas')
+  return failures
+}

@@ -10,6 +10,7 @@ import type { HeadHold } from './neck'
 import type { OrnamentShown } from './ornament'
 import type { VnextArmPose, VnextPose } from './pose'
 import type { Anchor } from './strand'
+import type { Rows } from './trunk'
 import type { ArmGirth, RestArm } from './worn'
 import { ArmBones, armPlacement, resolveArm } from './arm'
 import { OverSkirt } from './coat'
@@ -75,6 +76,8 @@ interface Moving extends PosedSurface {
   part: VnextPart
   facing: number
   headShare?: Float32Array
+  /** Of what the trunk alone carries. */
+  rows?: Rows
   /** The skin with its neck gone on up behind the jaw. */
   raised?: Float32Array
   worn?: WornOnArm
@@ -389,14 +392,17 @@ export class FigureMotion {
         case 'head':
         case 'body':
         case 'backHair':
-          points.set(m.raised ?? positions)
-          if (part.role !== 'trunk') {
+          if (part.role === 'trunk') {
+            trunk.carryRows(m.rows ??= trunk.rowsOf(positions), positions, points)
+          }
+          else {
+            points.set(m.raised ?? positions)
             for (let v = 0; v < points.length / 3; v++) {
               const share = m.headShare ? m.headShare[v]! : 1
               if (share > 0) trunk.turnHead(points, v * 3, share)
             }
+            trunk.carryAll(points)
           }
-          trunk.carryAll(points)
           if (m.over) m.over.lay(points, this.moving.find(each => each.skirt)!.points, this.low!.hips)
           break
         case 'charm':

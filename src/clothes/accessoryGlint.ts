@@ -35,7 +35,7 @@ const END_SIZE = 0.7
 /** Its rays' half length: this many times the highlight's radius, within these shares of the face's width. */
 const REACH = 6
 const MIN_REACH = 0.04
-const MAX_REACH = 0.08
+export const MAX_REACH = 0.08
 /** A glint takes this much of its highlight's own colour; the rest is white. */
 const TINT = 0.3
 /** When she is still, one of her pieces glints every this many seconds, at random between them; the first a little sooner. */

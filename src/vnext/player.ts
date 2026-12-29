@@ -24,7 +24,7 @@ const EASE_HALF = 0.09
 /** The longest gap between frames that is caught up on. */
 const LONGEST_GAP = 0.25
 /** A painted head's pictures come in sizes this many to a doubling, so that a view closing in does not make them anew each frame. */
-const HEAD_SIZES = 4
+const HEAD_SIZES = 8
 /** Samples a pixel each way that a painted head is drawn at, at most. */
 const HEAD_SAMPLES = 2
 

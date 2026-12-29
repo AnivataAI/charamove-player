@@ -2,12 +2,15 @@
 // drawn, by that player's own stage and driving. The figure's pose turns it; its face, blinks and hair are that
 // player's. Nothing that player itself draws is changed for it.
 
+import type { Anime25DEditPreview } from '../edit/editPreview'
 import type { Anime25DBasicFigure } from '../motion/basicDriving'
 import type { Anime25DDirectedBodyControl } from '../motion/driving'
 import type { Anime25DPlayback, Anime25DPlaybackDocument, Anime25DPlaybackLayer } from '../package/types'
 import type { Anime25DPose } from '../pose/pose'
 import type { HeadPainter, HeadPicture, HeadTurn, Held, HeldOrnament, Region, VnextFace, VnextHead } from './face'
+import type { Box } from './headbox'
 import type { StagedLayer } from './holding'
+import { MAX_REACH } from '../clothes/accessoryGlint'
 import { jawAsDrawn } from '../head/evenedKey'
 import { HEAD_NOD_RADIANS, headTurnRadians } from '../head/headTurn'
 import { HEAD_TILT_RADIANS, headRollForRadians, headRollRadians } from '../head/poseScale'
@@ -16,6 +19,7 @@ import { sanitizeDriverPatch } from '../motion/driver'
 import { readAnime25DPlayback } from '../package/packageFormat'
 import { Anime25DStage } from '../stage/stage'
 import { VnextPackageError } from './format'
+import { boxAbout, boxOf, keptOf, pixelsOf } from './headbox'
 import { HEAD_CANVASES } from './headcanvases'
 import { Holding } from './holding'
 import { clamp } from './math'
@@ -223,7 +227,16 @@ class HeadDriving extends Anime25DBasicDriving {
 }
 
 /** What state() gives: the other player's pose, and what of it only its living stage tells. */
-interface HeadState { pose: Anime25DPose, turn: HeadTurn, held: Held[] }
+interface HeadState {
+  pose: Anime25DPose
+  turn: HeadTurn
+  held: Held[]
+  /** Where it was on the package's canvas, and what was kept of the canvas, laid out so wide and high: kept so again, it is the same to the last pixel. */
+  drawn?: { box: Box, part: Part, wide: number, high: number }
+}
+
+/** A part of a canvas, in its pixels. */
+interface Part { left: number, top: number, width: number, height: number }
 
 /** What tells apart the hair over one ornament from that over another; null for one with none. */
 const overOf = ({ behind, over = [] }: Pick<VnextHeadOrnament, 'behind' | 'over'>) => behind || over.length === 0 ? null : JSON.stringify([...new Set(over)].sort())
@@ -241,17 +254,17 @@ function earsOver({ by }: VnextHeadOrnament, layers: readonly Anime25DPlaybackLa
   return by ? layers.slice(0, Math.max(0, layers.findIndex(({ role }) => role === 'face'))).filter(({ role }) => role === 'ears').map(({ name }) => name) : []
 }
 
-/** The pictures' hiding of layers, by the other player's names. */
-function hiding({ back, hidden = [], ornaments = [] }: VnextHeadManifest, playback: Anime25DPlayback): Partial<Record<HeadPicture, readonly string[]>> {
+/** What of the other player's layers each picture is without, and which of those show through the top of its face. */
+function hiding({ back, hidden = [], ornaments = [] }: VnextHeadManifest, playback: Anime25DPlayback): Partial<Record<HeadPicture, Pick<Anime25DEditPreview, 'hidden' | 'crown'>>> {
   const layers = headLayers(playback)
-  const but = (shown: (layer: Anime25DPlaybackLayer) => boolean) => [
+  const but = (shown: (layer: Anime25DPlaybackLayer) => boolean) => ({ hidden: [
     ...playback.layers.filter(layer => layer.group !== 'head').map(layer => layer.name),
     ...layers.filter(layer => hidden.includes(layer.name) || !shown(layer)).map(layer => layer.name),
-  ]
+  ] })
   const ears = new Set(ornaments.flatMap(ornament => earsOver(ornament, layers)))
   return {
-    front: but(layer => !back.includes(layer.name)),
-    ...(back.length > 0 && { back: but(layer => back.includes(layer.name)), whole: but(() => true) }),
+    front: { ...but(layer => !back.includes(layer.name)), crown: back.filter(name => !hidden.includes(name)) },
+    ...(back.length > 0 && { back: but(layer => back.includes(layer.name)) }),
     ...(ears.size > 0 && { ears: but(layer => ears.has(layer.name)) }),
     ...(ornaments.length > 0 && { face: but(layer => layer.role === 'face') }),
     ...Object.fromEntries(hairOver(ornaments).map((over, i) => [`over${i}`, but(layer => (JSON.parse(over) as string[]).includes(layer.name))])),
@@ -261,25 +274,12 @@ function hiding({ back, hidden = [], ornaments = [] }: VnextHeadManifest, playba
 /** How the other player's canvas is laid out for a size, pixels to a unit of the package, and where on it the head can be. */
 interface Laid { across: number, down: number, left: number, top: number, right: number, bottom: number, wholeWidth: number, wholeHeight: number }
 
-/** By how much what is kept of a head's canvas grows at once, and the least that is kept about what is seen, in pixels: a moving head does not have it made anew each frame. */
-const KEPT_STEP = 128
-const KEPT_ABOUT = 16
-
-/** From where on, and how much, of a canvas's pixels to keep one way: at least those from `from` to `to`; `now` as long as that does and is not much more. */
-export function keptOf([low, high]: readonly [number, number], from: number, to: number, now: readonly [number, number]): readonly [number, number] {
-  const first = clamp(Math.floor(from) - 2, low, high - 1)
-  const last = clamp(Math.ceil(to) + 2, first + 1, high)
-  const size = Math.min(high - low, Math.ceil((last - first + 2 * KEPT_ABOUT) / KEPT_STEP) * KEPT_STEP)
-  if (now[0] <= first && now[0] + now[1] >= last && now[1] <= size + KEPT_STEP) return now
-  return [clamp(Math.floor((first + last - size) / 2), low, high - size), size]
-}
-
 /** The roles of a head's layers that are hair. */
 export const HAIR = /hair/
 
 class StagePainter implements HeadPainter {
   private readonly canvas: HTMLCanvasElement
-  /** Whether a stage was made on the canvas, and with it its context, that the next head can use as well. */
+  /** Whether a stage was made on the canvas, that the next head can have made on it as well. */
   private staged = false
   private disposed = false
   private readonly driving: HeadDriving
@@ -289,11 +289,17 @@ class StagePainter implements HeadPainter {
   private covered: Region
   /** What of the canvas as it is laid out for the whole region is kept, in its pixels from its left and top: the region, and the part of it that can be seen. */
   private laid: Laid | null = null
-  private part = { left: 0, top: 0, width: 0, height: 0 }
+  private part: Part = { left: 0, top: 0, width: 0, height: 0 }
   /** The stage still being made. */
   private making: Anime25DStage<Anime25DBasicFigure> | null = null
-  /** What is hidden for each of its pictures. */
-  private readonly hidden: Partial<Record<HeadPicture, readonly string[]>>
+  /** What each of its pictures is without. */
+  private readonly hidden: ReturnType<typeof hiding>
+  /** The other player's names of all that any of them shows. */
+  private readonly drawn: ReadonlySet<string>
+  /** Where each of those is on the package's canvas, by its name; null while the stage does not tell. */
+  private boxes: (readonly [string, Box])[] | null = null
+  /** And all of them together, as the head was when it was last asked for a frame; null once it has moved on. */
+  private box: Box | null = null
   /** The picture the canvas holds, and whether it is as the head stands now. */
   private showing: HeadPicture = 'front'
   private fresh = false
@@ -309,6 +315,7 @@ class StagePainter implements HeadPainter {
     // Blinks come as if by chance, but in the same places each time a film is made.
     this.driving = new HeadDriving(numbers(playback.layers.reduce((sum, l) => Math.imul(sum, 31) + Math.round(l.x + l.y * 7 + l.w * 13), 1)))
     this.hidden = hiding(manifest, playback)
+    this.drawn = new Set(headLayers(playback).map(layer => layer.name).filter(name => !manifest.hidden?.includes(name)))
     const { ornaments = [], place } = manifest
     const hair = hairOver(ornaments)
     const pictureOf = (over: string | null) => over === null ? null : `over${hair.indexOf(over)}` as const
@@ -343,7 +350,7 @@ class StagePainter implements HeadPainter {
     if (this.making !== stage) return false
     this.making = null
     this.stage = stage
-    stage.previewEdits({ hidden: this.hidden[this.showing] })
+    stage.previewEdits(this.hidden[this.showing]!)
     this.resize(this.scale)
     stage.tick(NO_TIME)
     this.places = this.ornaments.length > 0 ? new Holding(stage.poseStage()!.layers as unknown as StagedLayer[], this.manifest, this.playback) : null
@@ -406,7 +413,7 @@ class StagePainter implements HeadPainter {
   }
 
   /** Has the canvas hold that part of the layout, each of whose pixels stays what it is there. */
-  private keep(part: StagePainter['part']): void {
+  private keep(part: Part): void {
     const { canvas, laid } = this
     const { wholeWidth, wholeHeight } = laid!
     if (canvas.width !== part.width) canvas.width = part.width
@@ -420,8 +427,21 @@ class StagePainter implements HeadPainter {
     if (!this.stage || !this.laid) return
     const { covered, laid, part } = this
     const [across, down] = [(laid.right - laid.left) / covered.w, (laid.bottom - laid.top) / covered.h]
-    const [left, width] = keptOf([laid.left, laid.right], laid.left + (seen.x - covered.x) * across, laid.left + (seen.x + seen.w - covered.x) * across, [part.left, part.width])
-    const [top, height] = keptOf([laid.top, laid.bottom], laid.top + (seen.y - covered.y) * down, laid.top + (seen.y + seen.h - covered.y) * down, [part.top, part.height])
+    const { face } = this.playback.anchors
+    const glint = MAX_REACH * (face.x1 - face.x0)
+    // The stage does not tell where a stored one is.
+    const layers = this.stage.poseStage()?.layers as readonly StagedLayer[] | undefined
+    this.boxes = layers ? layers.map(layer => [layer.packageName ?? layer.source.name, boxOf(layer, glint)] as const).filter(([name]) => this.drawn.has(name)) : null
+    const again = this.stored?.drawn
+    this.box = this.boxes ? boxAbout(this.boxes.map(([, box]) => box)) : again?.box ?? null
+    const box = this.box ?? [-Infinity, -Infinity, Infinity, Infinity] as const
+    const now = again && again.wide === laid.wholeWidth && again.high === laid.wholeHeight ? again.part : part
+    const [left, width] = keptOf([laid.left, laid.right],
+      Math.max(laid.left + (seen.x - covered.x) * across, box[0] * laid.across),
+      Math.min(laid.left + (seen.x + seen.w - covered.x) * across, box[2] * laid.across), [now.left, now.width])
+    const [top, height] = keptOf([laid.top, laid.bottom],
+      Math.max(laid.top + (seen.y - covered.y) * down, box[1] * laid.down),
+      Math.min(laid.top + (seen.y + seen.h - covered.y) * down, box[3] * laid.down), [now.top, now.height])
     if (left !== part.left || top !== part.top || width !== part.width || height !== part.height) this.keep({ left, top, width, height })
   }
 
@@ -437,7 +457,7 @@ class StagePainter implements HeadPainter {
   }
 
   update({ yaw, nod, roll }: HeadTurn, seconds: number, { cut, face, wind = 0 }: { cut?: boolean, face?: Partial<VnextFace>, wind?: number }): void {
-    this.stored = null
+    this.stored = this.box = this.boxes = null
     const { turn } = this.driving
     turn.headYaw = clamp(yaw / this.fullTurn, -1, 1)
     turn.headPitch = clamp(-nod / HEAD_NOD_RADIANS, -1, 1)
@@ -466,7 +486,7 @@ class StagePainter implements HeadPainter {
 
   /** The jaw and the lids come round in their own time, and the hair swings till it hangs: they are given it. */
   private settle(): void {
-    this.stored = null
+    this.stored = this.box = this.boxes = null
     this.driving.settling = true
     this.stage?.blowHair(0)
     for (let i = 0; i < SETTLING; i++) this.stage?.tick(SETTLING_STEP)
@@ -481,7 +501,7 @@ class StagePainter implements HeadPainter {
     if (immediate) this.driving.jump(bounded(face))
   }
 
-  pictures(take: (which: HeadPicture, canvas: HTMLCanvasElement) => void): boolean {
+  pictures(take: Parameters<HeadPainter["pictures"]>[0]): boolean {
     if (!this.stage) return false
     // The one the canvas holds already comes first.
     const all = (Object.keys(this.hidden) as HeadPicture[]).sort((a, b) => Number(b === this.showing) - Number(a === this.showing))
@@ -489,20 +509,31 @@ class StagePainter implements HeadPainter {
     for (const which of all) {
       if (which === 'face' && !faced) continue
       if (!this.fresh || which !== this.showing) {
-        this.stage.previewEdits({ hidden: this.hidden[which] })
+        this.stage.previewEdits(this.hidden[which]!)
         if (this.stored) this.stage.renderPose(this.stored.pose)
       }
       this.showing = which
       this.fresh = true
-      take(which, this.canvas)
+      take(which, this.canvas, this.within(which))
     }
     return true
+  }
+
+  /** Where on the canvas one of the pictures is. */
+  private within(which: HeadPicture): Box {
+    const { boxes, canvas, laid, part } = this
+    if (!boxes) return [0, 0, canvas.width, canvas.height]
+    const { across, down } = laid!
+    const box = boxAbout(boxes.filter(([name]) => !this.hidden[which]!.hidden!.includes(name)).map(([, box]) => box))
+    return pixelsOf([box[0] * across - part.left, box[1] * down - part.top, box[2] * across - part.left, box[3] * down - part.top], canvas)
   }
 
   state(): unknown {
     if (this.stored) return this.stored
     const pose = this.stage?.getPose()
-    return pose ? { pose, turn: this.held.turn, held: this.held.ornaments } satisfies HeadState : null
+    const { box, part, laid } = this
+    const drawn = box && laid && { drawn: { box, part, wide: laid.wholeWidth, high: laid.wholeHeight } }
+    return pose ? { pose, turn: this.held.turn, held: this.held.ornaments, ...drawn } satisfies HeadState : null
   }
 
   /** Shows a stored state; false for one of another head. */
@@ -531,9 +562,17 @@ class StagePainter implements HeadPainter {
   }
 }
 
+/** Whether `drawn` tells a place on the package's canvas and a part of one of whole pixels. */
+function isDrawn(drawn: HeadState['drawn']): boolean {
+  const { box, part, wide, high } = drawn ?? {}
+  return Array.isArray(box) && box.length === 4 && box.every(Number.isFinite)
+    && [part?.left, part?.top, part?.width, part?.height, wide, high].every(Number.isInteger) && part!.width > 0 && part!.height > 0
+}
+
 /** Whether `state` is one state() gave of a head with these ornaments; its pose is told by the other player. */
 function isState(state: unknown, ornaments: readonly HeldOrnament[]): state is HeadState {
-  const { pose, turn, held } = (state ?? {}) as Partial<HeadState>
+  const { pose, turn, held, drawn } = (state ?? {}) as Partial<HeadState>
+  if (drawn !== undefined && !isDrawn(drawn)) return false
   return !!pose && !!turn && [turn.yaw, turn.nod, turn.roll].every(Number.isFinite) && Array.isArray(held) && held.length === ornaments.length
     && held.every((each, i) => each?.key === ornaments[i]!.key && typeof each.past === 'boolean' && (each.fit === undefined || (each.fit === true && ornaments[i]!.at.length === 2)) && each.moved?.length === ornaments[i]!.at.length && each.moved.every(by => by?.length === 2 && by.every(Number.isFinite)))
 }

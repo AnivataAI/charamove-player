@@ -374,7 +374,7 @@ function drawLayer(
     if (clipped) unclip(gl, bindings)
     clipped = false
     for (const crown of layer.crownOccluders) {
-      if (!crown.layer.vao || crown.layer.frameOpacity < 0.004 || crown.layer.editLook?.hidden) continue
+      if (!crown.layer.vao || crown.layer.frameOpacity < 0.004 || (crown.layer.editLook?.hidden && !crown.layer.editLook.crown)) continue
       bindLayerUniforms(gl, bindings, crown.layer, frame)
       gl.uniform2f(bindings.crownBand, crown.start, crown.end)
       gl.uniform1f(bindings.cut, 0)
@@ -516,14 +516,16 @@ function drawClipMasks(
     return
   }
   const masks = bindings.clipMasks ??= new ClipMasks(gl)
-  const shown = (clip: Anime25DDrawClip) => layers.some(layer => layer.frameOpacity >= 0.004 && !layer.editLook?.hidden && clip.layers.includes(packageNameOf(layer)))
+  // (Hair that shows through the face alone is cut as it is where it is drawn.)
+  const unseen = ({ editLook }: Anime25DRenderableLayer) => Boolean(editLook?.hidden && !editLook.crown)
+  const shown = (clip: Anime25DDrawClip) => layers.some(layer => layer.frameOpacity >= 0.004 && !unseen(layer) && clip.layers.includes(packageNameOf(layer)))
   gl.uniform1f(bindings.eyeMaskPass, 1)
   masks.paint(clips, shown, (names) => {
     // (A mask made just now was bound here.)
     gl.bindTexture(gl.TEXTURE_2D, atlasTexture)
     for (const layer of layers) {
       // (Nor by one an editor hides: the preview is the figure without it.)
-      if (layer.editLook?.hidden || !names.includes(packageNameOf(layer))) continue
+      if (unseen(layer) || !names.includes(packageNameOf(layer))) continue
       // By its drawing alone, however faint it is now, as an eye white is: what fades with its mask fades once.
       const mesh = anime25DLayerUsesOwnGeometry(layer.renderKind, Boolean(collarClip)) ? layer : collarClip!
       if (!mesh.vao) continue

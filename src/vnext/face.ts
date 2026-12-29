@@ -16,12 +16,12 @@ export type VnextFace = Omit<Anime25DDriver, Bodily>
 export interface HeadTurn { yaw: number, nod: number, roll: number }
 
 /**
- * The pictures of a head: what hangs behind the figure, all the rest, and both at once, which tells what the head shows
- * where the rest is opaque: a face may be painted over with the hair behind it. Each `over` is the hair alone that lies
+ * The pictures of a head: what hangs behind the figure, and all the rest, with what of the hair behind shows through the
+ * top of the face. Each `over` is the hair alone that lies
  * over an ornament, or over several; `ears` the ears alone, that the arms of glasses go behind; and `face` the bare
  * face, with those, or while an ornament has gone past it.
  */
-export type HeadPicture = 'back' | 'front' | 'whole' | 'face' | 'ears' | `over${number}`
+export type HeadPicture = 'back' | 'front' | 'face' | 'ears' | `over${number}`
 
 /** An ornament the head's pictures leave to a surface of the figure's own. */
 export interface HeldOrnament {
@@ -67,9 +67,9 @@ export interface HeadPainter {
   setFace: (face: Partial<VnextFace>, immediate: boolean) => void
   /**
    * Draws its pictures as it stands and hands them over one by one, in whichever order comes cheapest; a canvas holds
-   * its picture only during the call. One with nothing behind the figure has its front alone. False, and none handed over, while it is not ready().
+   * its picture only during the call, and has nothing outside `within`, in its pixels: left, top, right and bottom. One with nothing behind the figure has its front alone. False, and none handed over, while it is not ready().
    */
-  pictures: (take: (which: HeadPicture, canvas: HTMLCanvasElement) => void) => boolean
+  pictures: (take: (which: HeadPicture, canvas: HTMLCanvasElement, within?: Readonly<[number, number, number, number]>) => void) => boolean
   /** Whether it can be drawn: not while its context is lost, or if its atlas could not be read again after that. */
   ready: () => boolean
   /** The point it turns about on the neck, in the drawing. */

@@ -542,6 +542,30 @@ test('a layer an editor hides is in no mask: the preview is the figure without i
   assert.deepEqual(draws(), ['draw:face:18', 'draw:face:18', 'draw:blush:6'])
 })
 
+test('hidden back hair still shows through the top of the face if asked to, cut as where it is drawn', () => {
+  const calls: string[] = []
+  let boundVao = 'none'
+  const gl = fakeGl(calls, vao => { boundVao = vao }, () => boundVao)
+  const hair = renderLayer('hair', 'back-hair', 1, 12)
+  const face = { ...renderLayer('face', 'face', 1, 18), crownOccluders: [{ layer: hair, start: 0.2, end: 0.3 }] }
+  const draws = (editLook?: object) => {
+    hair.editLook = editLook as Anime25DRenderableLayer['editLook']
+    calls.length = 0
+    drawAnime25DFrame(gl, 'program' as unknown as WebGLProgram, fakeBindings(), [hair, face, renderLayer('bow', 'headwear', 1, 6)], 'atlas' as unknown as WebGLTexture, null, {
+      viewWidth: 900, viewHeight: 1200, bodyPivotX: 450, bodyPivotY: 780, bodyRotationCosine: 1, bodyRotationSine: 0, bodyBendHeight: 0, time: 0, eyeCry: 0,
+    }, undefined, false, [{ layers: ['hair'], inside: ['bow'] }])
+    return calls.filter(call => /^(?:draw:|uniform2f:eyeMaskChannel)/.test(call))
+  }
+  const cut = ['uniform2f:eyeMaskChannel:1:0', 'draw:hair:12', 'uniform2f:eyeMaskChannel:0:0']
+  const plain = draws()
+  assert.equal(plain.filter(call => call === 'draw:hair:12').length, 2)
+  // All but the hair's own place among the layers.
+  const own = plain.indexOf('draw:hair:12')
+  assert.deepEqual(plain.slice(own - 1, own + 2), cut)
+  assert.deepEqual(draws({ hidden: true, crown: true }), plain.toSpliced(own - 1, 3))
+  assert.ok(!draws({ hidden: true }).includes('draw:hair:12'))
+})
+
 test('a clipped layer drawn again over a modelled arm is cut there too', () => {
   const calls: string[] = []
   let boundVao = 'none'

@@ -8,7 +8,8 @@ import { headTurnRadians } from '../head/headTurn'
 import { bindTurnKeyform } from '../head/turnKeyforms'
 import { BROAD, madeFigure, madeHand, SKIRTED, SLIGHT } from './figure.test-support'
 import { isOfHead } from './format'
-import { headLayers, headRegion, keptOf, layersBehind, playedAs, readVnextHeadManifest, stagedLayers, VNEXT_HEAD_FORMAT, VNEXT_HEAD_VERSION } from './head'
+import { headLayers, headRegion, layersBehind, playedAs, readVnextHeadManifest, stagedLayers, VNEXT_HEAD_FORMAT, VNEXT_HEAD_VERSION } from './head'
+import { boxAbout, boxOf, keptOf, pixelsOf } from './headbox'
 import { Holding } from './holding'
 import { readHandMesh, readSurfaces } from './load'
 import { mix } from './math'
@@ -94,6 +95,21 @@ test('what is kept of a head\'s canvas has all that is seen, and stays while tha
   assert.deepEqual(keptOf([20, 90], -500, 800, [20, 70]), [20, 70])
   assert.deepEqual(keptOf([0, 2000], 5000, 6000, [0, 2000]), [1872, 128])
   assert.deepEqual(keptOf([0, 2000], -6000, -5000, [0, 2000]), [0, 128])
+})
+
+test('a picture is as large as its layers are as they stand', () => {
+  // A quarter turn to the right, and 100 along.
+  const turned = boxOf({ deformed: [0, 0, 10, 0, 10, 4], layerTransform: [0, 1, 0, -1, 0, 0, 100, 0, 1] })
+  assert.deepEqual(turned, [96, 0, 100, 10])
+  // With a glint on it, as far about as that may be.
+  const glinting = { deformed: [0, 0, 10, 4], layerTransform: [1, 0, 0, 0, 1, 0, 0, 0, 1] }
+  assert.deepEqual(boxOf({ ...glinting, followers: [{}] }, 6), [-6, -6, 16, 10])
+  assert.deepEqual(boxOf(glinting, 6), [0, 0, 10, 4])
+  const all = boxAbout([turned, boxOf({ deformed: [-3.5, 2, 7, 5.2], layerTransform: [1, 0, 0, 0, 1, 0, 0, 0, 1] })])
+  assert.deepEqual(all, [-3.5, 0, 100, 10])
+  assert.deepEqual(pixelsOf([20.4, 9, 40.2, 90], { width: 200, height: 92 }), [17, 6, 44, 92])
+  const [left, top, right, bottom] = pixelsOf(boxAbout([]), { width: 200, height: 92 })
+  assert.ok(left >= right && top >= bottom)
 })
 
 test('a raised jaw is evened as in the other player unless the package says it is a clean fit', () => {

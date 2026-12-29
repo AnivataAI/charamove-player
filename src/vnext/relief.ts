@@ -5,7 +5,7 @@
 import type { Region } from './face'
 import type { VnextManifest } from './format'
 import type { VnextSurface } from './load'
-import type { TrunkMotion } from './trunk'
+import type { Rows, TrunkMotion } from './trunk'
 import { clamp, mix } from './math'
 
 export const RELIEF_COLUMNS = 40
@@ -30,6 +30,15 @@ export interface Standing {
   points: Float32Array
 }
 
+/** Vertices that can come near the head. */
+interface Near {
+  /** Where they are in the surface, and whether each may bring the front nearer. */
+  about: Uint32Array
+  before: Uint8Array
+  /** Of what is worn on the trunk, which may be left to the card (motion.ts): where they lie, and where the trunk last had them. */
+  worn?: { rows: Rows, from: Float32Array, carried: Float32Array }
+}
+
 export class HeadRelief {
   /** The front's and the back's depth now, two to a cell, rows from the top. */
   readonly depths = new Float32Array(RELIEF_COLUMNS * RELIEF_ROWS * 2)
@@ -40,10 +49,8 @@ export class HeadRelief {
   private laid = new Float32Array(0)
   private readonly corners = new Float32Array((RELIEF_COLUMNS + 1) * (RELIEF_ROWS + 1))
   private readonly point = new Float64Array(3)
-  /** Where each surface's vertices are that can come near the head. */
-  private readonly near = new Map<VnextSurface, Uint32Array>()
-  /** Where those of what is worn on the trunk lie before it carries them, and where it last has. */
-  private readonly worn = new Map<VnextSurface, { from: Float32Array, carried: Float32Array }>()
+  /** Those of each surface's vertices that can come near the head. */
+  private readonly near = new Map<VnextSurface, Near>()
 
   constructor(private readonly manifest: VnextManifest, surfaces: readonly VnextSurface[], readonly region: Readonly<Region>) {
     const { offsetX } = manifest.drawing
@@ -88,33 +95,32 @@ export class HeadRelief {
    * before what is worn below the chin; and the back behind all of it.
    */
   carry(trunk: TrunkMotion, place: Readonly<Region>, standing: readonly Standing[]): void {
-    const { rest, depths, region, point, manifest: { drawing: { center: [cx, cy], distance, offsetX }, landmarks: { chin } } } = this
+    const { rest, depths, region, point, manifest: { drawing: { center: [cx, cy], distance, offsetX } } } = this
     const { nearest, deepest } = this
     const { middle, whole: [cos, sin] } = trunk
+    const [left, top, columns, rows] = [place.x, place.y, RELIEF_COLUMNS / place.w, RELIEF_ROWS / place.h]
     nearest.fill(-Infinity)
     deepest.fill(Infinity)
     for (const { surface, points } of standing) {
-      const { part, positions } = surface
-      const skin = part.role === 'body'
-      const worn = part.role === 'trunk'
-      if (!skin && !worn && part.role !== 'charm') continue
-      const about = this.about(surface)
-      // What is worn may be left to the card (motion.ts), so the little of it that is here is carried again.
-      const from = worn ? this.carried(trunk, surface, about) : points
+      const { role, bias } = surface.part
+      if (role !== 'body' && role !== 'trunk' && role !== 'charm') continue
+      const { about, before, worn } = this.about(trunk, surface)
+      if (worn) trunk.carryRows(worn.rows, worn.from, worn.carried)
+      const from = worn ? worn.carried : points
+      const back = role !== 'charm'
       for (let i = 0; i < about.length; i++) {
-        const o = about[i]!
-        const p = worn ? i * 3 : o
+        const p = worn ? i * 3 : about[i]!
         const x = from[p]! - middle
-        const z = from[p + 2]! * cos - x * sin
+        const far = from[p + 2]!
+        const z = far * cos - x * sin
         const near = distance / (distance - z)
-        const column = Math.floor(((middle + x * cos + from[p + 2]! * sin - cx) * near + cx - place.x) / place.w * RELIEF_COLUMNS)
-        const row = Math.floor(((-from[p + 1]! - cy) * near + cy - place.y) / place.h * RELIEF_ROWS)
+        const column = Math.floor(((middle + x * cos + far * sin - cx) * near + cx - left) * columns)
+        const row = Math.floor(((-from[p + 1]! - cy) * near + cy - top) * rows)
         if (!(column >= -1 && column <= RELIEF_COLUMNS && row >= -1 && row <= RELIEF_ROWS)) continue
         const cell = (row + 1) * RIMMED + column + 1
-        const depth = z + part.bias
-        // A collar that stands up before the chin stays before it.
-        if (depth > nearest[cell]! && (skin || -positions[o + 1]! >= chin)) nearest[cell] = depth
-        if (depth < deepest[cell]! && part.role !== 'charm') deepest[cell] = depth
+        const depth = z + bias
+        if (before[i] === 1 && depth > nearest[cell]!) nearest[cell] = depth
+        if (back && depth < deepest[cell]!) deepest[cell] = depth
       }
     }
 
@@ -196,22 +202,21 @@ export class HeadRelief {
     return { x: (points[o]! - cx) * near + cx, y: (-points[o + 1]! - cy) * near + cy }
   }
 
-  private carried(trunk: TrunkMotion, surface: VnextSurface, about: Uint32Array): Float32Array {
-    let worn = this.worn.get(surface)
-    if (!worn) {
-      const from = Float32Array.from({ length: about.length * 3 }, (_, i) => surface.positions[about[Math.floor(i / 3)]! + i % 3]!)
-      this.worn.set(surface, worn = { from, carried: from.slice() })
-    }
-    worn.carried.set(worn.from)
-    trunk.carryAll(worn.carried)
-    return worn.carried
-  }
-
-  private about(surface: VnextSurface): Uint32Array {
+  private about(trunk: TrunkMotion, surface: VnextSurface): Near {
     let near = this.near.get(surface)
     if (!near) {
+      const { part: { role }, positions } = surface
       const lowest = this.region.y + this.region.h * (1 + REACH)
-      near = Uint32Array.from({ length: surface.positions.length / 3 }, (_, v) => v * 3).filter(o => -surface.positions[o + 1]! < lowest)
+      const about = Uint32Array.from({ length: positions.length / 3 }, (_, v) => v * 3).filter(o => -positions[o + 1]! < lowest)
+      near = {
+        about,
+        // A collar that stands up before the chin stays before it.
+        before: Uint8Array.from(about, o => Number(role === 'body' || -positions[o + 1]! >= this.manifest.landmarks.chin)),
+      }
+      if (role === 'trunk') {
+        const from = Float32Array.from({ length: about.length * 3 }, (_, i) => positions[about[Math.floor(i / 3)]! + i % 3]!)
+        near.worn = { rows: trunk.rowsOf(from), from, carried: from.slice() }
+      }
       this.near.set(surface, near)
     }
     return near

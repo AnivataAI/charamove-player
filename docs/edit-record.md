@@ -837,7 +837,8 @@ written for a piece a step makes.
 An editor shows a record's look before saving it on the live stage, without making a package
 (`Anime25DStage.previewEdits`, in the `./workbench` entry): `hidden` layers are not drawn nor picked, `recolor` changes
 their colours in the shader by the same arithmetic as §4.2, its `tint` with them (one whose `color` is not as the step
-writes it throws, changing nothing), `selected` marks them. `pickPackageLayer` answers which
+writes it throws, changing nothing), `selected` marks them. Back hair that is `hidden` and named in `crown` too still
+shows through the top of the face, as it does when it is drawn. `pickPackageLayer` answers which
 package layer is drawn under a point, past hidden ones, optionally among only those an editor accepts (an earring is
 picked through the hair over it). Layers are named as in the package, whichever halves or cut-out pieces the player
 draws them as. A modelled arm is picked where it is drawn, wherever its hand is held: raised or aimed it is its gesture's

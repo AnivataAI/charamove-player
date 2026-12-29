@@ -10,6 +10,8 @@ import type { Anime25DRenderableLayer } from '../render/renderer'
 export interface Anime25DEditPreview {
   /** Not drawn, and not picked: a `remove` step. Meant for what is worn or held (docs/edit-record.md §2). */
   hidden?: readonly string[]
+  /** Of those, back hair that shows through the top of the face all the same, as it does when it is drawn (crownOcclusion.ts). */
+  crown?: readonly string[]
   /** Drawn with their colours changed as a `recolor` step changes the atlas (hue in degrees, the others in percent). */
   recolor?: readonly Anime25DEditRecolor[]
   /** Drawn marked: the piece the editor has selected. */
@@ -81,6 +83,8 @@ export interface Anime25DEditTint {
 /** What a renderable layer draws differently for a preview; absent, nothing. */
 export interface Anime25DEditLook {
   hidden: boolean
+  /** Hidden, and yet seen through the top of the face. */
+  crown?: boolean
   /** Hue (turns), saturation and lightness (shares, -1…1), and 1: as the shader takes it. Absent: unshifted. */
   shift: Float32Array | null
   /** What red, green and blue are multiplied by once shifted, as the shader takes it. Absent: nothing. */
@@ -130,6 +134,7 @@ export function applyEditPreview(
   made: ReadonlySet<Anime25DRenderableLayer> = new Set(),
 ): void {
   const hidden = new Set(preview?.hidden ?? [])
+  const crown = new Set(preview?.crown ?? [])
   const selected = new Set(preview?.selected ?? [])
   const colours = new Map<string, Pick<Anime25DEditLook, 'shift' | 'tint'>>()
   for (const step of preview?.recolor ?? []) {
@@ -141,7 +146,7 @@ export function applyEditPreview(
   for (const layer of layers) {
     const name = layer.packageName ?? packageLayerOf(layer.source).name
     const colour = made.has(layer) ? undefined : colours.get(name)
-    const own: Anime25DEditLook = { hidden: hidden.has(name), shift: colour?.shift ?? null, tint: colour?.tint ?? null, selected: selected.has(name), opacity: Math.min(1, added.get(layer)?.opacity ?? 1) }
+    const own: Anime25DEditLook = { hidden: hidden.has(name), ...(crown.has(name) && { crown: true }), shift: colour?.shift ?? null, tint: colour?.tint ?? null, selected: selected.has(name), opacity: Math.min(1, added.get(layer)?.opacity ?? 1) }
     layer.editLook = own.hidden || own.shift || own.selected || own.opacity < 1 ? own : undefined
   }
 }

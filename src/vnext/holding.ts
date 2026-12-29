@@ -19,6 +19,8 @@ export interface StagedLayer {
   deformed: ArrayLike<number>
   indices: ArrayLike<number>
   layerTransform: ArrayLike<number>
+  /** What is drawn over it just now: a glint. */
+  followers?: readonly unknown[]
 }
 
 /** What is read of the package itself. */

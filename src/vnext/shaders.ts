@@ -375,14 +375,13 @@ const HEAD_BODY = /* glsl */`
 in vec2 v_at;
 in float v_depth;
 uniform sampler2D u_head;
-uniform sampler2D u_whole;   // the head with what hangs behind it: what is to be seen where this picture is opaque
 uniform bool u_tagging;
 layout(location = 0) out vec4 o_color;
 layout(location = 1) out uint o_tag;
 void main() {
   vec4 color = textureLod(u_head, v_at, 0.0);
   if (color.a < (u_tagging ? 0.5 : 0.5 / 255.0)) discard;
-  o_color = color.a > 0.998 ? textureLod(u_whole, v_at, 0.0) : color;
+  o_color = color;
   o_tag = packTag(${HEAD_PART}, ${KIND.head}, v_depth);
 }
 `
@@ -536,8 +535,6 @@ bool lineBetween(uint first, uint second, bool onFirst, ivec2 atFirst, ivec2 atS
   // Where the trunk's skin comes before what the trunk wears, as inside a collar, the drawing has its line at the
   // cloth's edge; the skin's own edge was cut out under it, and is ragged.
   if (onSomething && is(onFirst ? a : b, ${TRAIT.body}u) && is(onFirst ? b : a, ${TRAIT.worn}u)) return false;
-  // What is painted with its own outline needs none drawn.
-  if (front == ${KIND.garment} || front == ${KIND.ornament} || front == ${KIND.head} || front >= ${KIND.lock}) return false;
   if (front == ${KIND.band} && onSomething && gap < 45.0) return false;
   if (front == ${KIND.cloth} && onSomething && behind == ${KIND.garment} && gap < 45.0) return false;
   return true;
@@ -547,7 +544,9 @@ void main() {
   ivec2 last = textureSize(u_tags, 0) - 1;
   uint here = texelFetch(u_tags, at, 0).r;
   bool line = false;
-  if (partOf(here) != 0) {
+  // A line is on what is in front. What is painted with its own outline needs none drawn.
+  int kind = kindOf(here);
+  if (partOf(here) != 0 && kind != ${KIND.garment} && kind != ${KIND.ornament} && kind != ${KIND.head} && kind < ${KIND.lock}) {
     line = (at.x < last.x && lineBetween(here, texelFetch(u_tags, at + ivec2(1, 0), 0).r, true, at, at + ivec2(1, 0)))
       || (at.y < last.y && lineBetween(here, texelFetch(u_tags, at + ivec2(0, 1), 0).r, true, at, at + ivec2(0, 1)))
       || (at.x > 0 && lineBetween(texelFetch(u_tags, at - ivec2(1, 0), 0).r, here, false, at - ivec2(1, 0), at))

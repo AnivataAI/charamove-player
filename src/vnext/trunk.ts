@@ -25,6 +25,16 @@ const HIPS_LEVEL = 1008
 
 export type HeadHold = 'neck' | 'hair'
 
+/** The points of a mesh by which two rows of the table each lies between, for carryRows(). */
+export interface Rows {
+  /** Where each point is in the mesh, all of one row after all of the one above. */
+  order: Uint32Array
+  /** How far it lies on from its row to the next, in that order. */
+  on: Float64Array
+  /** The rows there are any in, and from where on in the order, and up to where. */
+  rows: readonly (readonly [number, number, number])[]
+}
+
 export class TrunkMotion {
   /** The figure x of the figure's middle. */
   readonly middle: number
@@ -183,15 +193,66 @@ export class TrunkMotion {
     }
   }
 
+  /** A height of the drawing as so many rows down the table. */
+  private rowAt(drawingY: number): number {
+    return Math.min(this.rows - 1 - 1e-6, Math.max(0, (drawingY - TABLE_FROM) / TABLE_STEP))
+  }
+
+  /** The points of a mesh, those at `of` alone if that is given, as carryRows() goes through them. */
+  rowsOf(points: Float32Array, of: Uint32Array = Uint32Array.from({ length: points.length / 3 }, (_, v) => v * 3)): Rows {
+    const order = of.slice().sort((a, b) => Math.floor(this.rowAt(-points[a + 1]!)) - Math.floor(this.rowAt(-points[b + 1]!)) || a - b)
+    const at = Array.from(order, o => this.rowAt(-points[o + 1]!))
+    const rows: [number, number, number][] = []
+    at.forEach((each, i) => {
+      const row = Math.floor(each)
+      if (rows.at(-1)?.[0] === row) rows.at(-1)![2] = i + 1
+      else rows.push([row, i, i + 1])
+    })
+    return { order, on: Float64Array.from(at, each => each - Math.floor(each)), rows }
+  }
+
+  /** carryAll() for a mesh that is as it was when its rows were told, into `out`: the same to the last bit, and far sooner. */
+  carryRows({ order, on, rows }: Rows, points: Float32Array, out: Float32Array): void {
+    const { table, flat, middle } = this
+    for (const [row, from, to] of rows) {
+      const a = row * TABLE_WIDTH
+      const b = a + TABLE_WIDTH
+      const still = flat[row] === 1
+      const [a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13] = [table[a]!, table[a + 1]!, table[a + 2]!, table[a + 3]!, table[a + 4]!, table[a + 5]!, table[a + 6]!, table[a + 7]!, table[a + 8]!, table[a + 9]!, table[a + 10]!, table[a + 11]!, table[a + 12]!, table[a + 13]!]
+      const [d0, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13] = [table[b]! - a0, table[b + 1]! - a1, table[b + 2]! - a2, table[b + 3]! - a3, table[b + 4]! - a4, table[b + 5]! - a5, table[b + 6]! - a6, table[b + 7]! - a7, table[b + 8]! - a8, table[b + 9]! - a9, table[b + 10]! - a10, table[b + 11]! - a11, table[b + 12]! - a12, table[b + 13]! - a13]
+      for (let i = from; i < to; i++) {
+        const o = order[i]!
+        const t = on[i]!
+        let x = points[o]!
+        let y = points[o + 1]!
+        let z = points[o + 2]!
+        const breath = a12 + d12 * t
+        if (breath !== 0) {
+          z += breath * 7 * (z > 0 ? Math.min(1, z / 70 + 0.1) : 0.2 * 0.1)
+          x += breath * (x - middle) * 0.012
+          y += breath * (a13 + d13 * t)
+        }
+        if (still) {
+          out[o] = a0 * x + a1 * y + a2 * z + a3
+          out[o + 1] = a4 * x + a5 * y + a6 * z + a7
+          out[o + 2] = a8 * x + a9 * y + a10 * z + a11
+          continue
+        }
+        out[o] = (a0 + d0 * t) * x + (a1 + d1 * t) * y + (a2 + d2 * t) * z + (a3 + d3 * t)
+        out[o + 1] = (a4 + d4 * t) * x + (a5 + d5 * t) * y + (a6 + d6 * t) * z + (a7 + d7 * t)
+        out[o + 2] = (a8 + d8 * t) * x + (a9 + d9 * t) * y + (a10 + d10 * t) * z + (a11 + d11 * t)
+      }
+    }
+  }
+
   /** carry() for a whole mesh, whose heights go up and down from one vertex to the next. */
   carryAll(points: Float32Array): void {
     const { table, flat, middle } = this
-    const last = this.rows - 1 - 1e-6
     for (let o = 0; o < points.length; o += 3) {
       let x = points[o]!
       let y = points[o + 1]!
       let z = points[o + 2]!
-      const at = Math.min(last, Math.max(0, (-y - TABLE_FROM) / TABLE_STEP))
+      const at = this.rowAt(-y)
       const row = Math.floor(at)
       const t = at - row
       const a = row * TABLE_WIDTH

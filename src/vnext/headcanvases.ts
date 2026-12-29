@@ -27,7 +27,10 @@ export class HeadCanvases {
       const canvas = this.free.pop()!
       if (!contextOf(canvas)!.isContextLost()) return canvas
     }
-    return document.createElement('canvas')
+    const canvas = document.createElement('canvas')
+    // What a stage would ask for (stage.ts), but for smoothed edges: a head's layers are soft at theirs.
+    canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, stencil: true, antialias: false, preserveDrawingBuffer: true, powerPreference: 'low-power' })
+    return canvas
   }
 
   /** Takes back a canvas on which nothing is left. One that no stage came to be on is not used again, whatever context it may have by then. */
@@ -42,7 +45,7 @@ export class HeadCanvases {
 
 export const HEAD_CANVASES = new HeadCanvases()
 
-/** The one the stage made; asked for on a canvas without, it is made here, and not as a stage needs it. */
+/** The one take() made; asked for on a canvas without, it is made here, and not as a stage needs it. */
 function contextOf(canvas: HTMLCanvasElement): WebGL2RenderingContext | null {
   return canvas.getContext('webgl2')
 }

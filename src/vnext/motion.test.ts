@@ -244,6 +244,13 @@ test('a whole mesh is carried as each of its points is, at every height and past
     trunk.carryAll(all)
     assert.ok(furthest(one, points) > 20)
     assert.equal(furthest(one, all), 0)
+    // Row by row too; and some of them alone, which leaves the rest.
+    const byRows = new Float32Array(points.length)
+    trunk.carryRows(trunk.rowsOf(points), points, byRows)
+    assert.deepEqual(byRows, all)
+    const some = points.slice()
+    trunk.carryRows(trunk.rowsOf(points, Uint32Array.of(9000, 30, 33)), points, some)
+    for (let o = 0; o < points.length; o += 3) assert.deepEqual(some.slice(o, o + 3), ([9000, 30, 33].includes(o) ? all : points).slice(o, o + 3))
     // And as at each point's own level, which is worked out without the table the two share.
     for (let o = 0; o < points.length; o += 3) {
       if (points[o + 1]! > 60 || points[o + 1]! < -manifest.drawing.height) continue
