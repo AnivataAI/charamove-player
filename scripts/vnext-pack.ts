@@ -2,7 +2,7 @@
 //
 //   tsx scripts/vnext-pack.ts figure <scene dir> <out dir> [--webp QUALITY]
 //   tsx scripts/vnext-pack.ts hand <hand dir> <out dir> [--webp QUALITY]
-//   tsx scripts/vnext-pack.ts head <rig dir> <figure package> <out dir> [--jaw-as-drawn]
+//   tsx scripts/vnext-pack.ts head <rig dir> <figure package> <out dir> [--jaw-as-drawn] [--webp QUALITY]
 //
 // <scene dir> holds the pipeline's scene.json and scene.bin; <hand dir> its hand.json, hand.v, hand.t, hand-front.png
 // and hand-back.png. Pictures are written as PNG, or as WebP with cwebp (which must be installed): a QUALITY of 100 is
@@ -18,7 +18,7 @@ import type { Pixels } from './vnext-align'
 import type { SceneOrnament } from './vnext-ornaments'
 import { Buffer } from 'node:buffer'
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
@@ -31,11 +31,12 @@ import { layersBehind, readVnextHeadManifest, VNEXT_HEAD_FORMAT, VNEXT_HEAD_VERS
 import { Lens } from '../src/vnext/lens'
 import { readSurfaces } from '../src/vnext/load'
 import { align, painted, paintedHead } from './vnext-align'
+import { headAlone } from './vnext-headatlas'
 import { outlineOf, shadeUnderJaw } from './vnext-neck'
 import { castOnFace } from './vnext-onface'
 import { ornamentOf, ornamentPictures, takeOff } from './vnext-ornaments'
 
-const USAGE = 'usage: vnext-pack figure|hand <in dir> <out dir> [--webp QUALITY]\n       vnext-pack head <rig dir> <figure package> <out dir> [--jaw-as-drawn]'
+const USAGE = 'usage: vnext-pack figure|hand <in dir> <out dir> [--webp QUALITY]\n       vnext-pack head <rig dir> <figure package> <out dir> [--jaw-as-drawn] [--webp QUALITY]'
 
 /** The pipeline's scene.json, as far as it is read here. Offsets are bytes into scene.bin. */
 interface SceneImage { x: number, y: number, w: number, h: number, a: number, b: number }
@@ -723,7 +724,7 @@ export function expressionEyesWithEye<Of extends Pick<Anime25DPlaybackDocument, 
   return { ...document, layers: [...layers.slice(0, last + 1), ...moved, ...layers.slice(last + 1).filter(layer => !over.includes(layer))] }
 }
 
-function packHead(rig: string, figure: string, out: string, jawAsDrawn: boolean): void {
+function packHead(rig: string, figure: string, out: string, jawAsDrawn: boolean, webp: number | null): void {
   const file = JSON.parse(readFileSync(join(rig, 'manifest.json'), 'utf8')) as { anime25dPlayback?: Anime25DPlaybackDocument }
   const given = file.anime25dPlayback ?? file as Anime25DPlaybackDocument
   readAnime25DPlayback(given)
@@ -749,12 +750,16 @@ function packHead(rig: string, figure: string, out: string, jawAsDrawn: boolean)
   const off = pictures.length > 0 ? takeOff(playback, own, place, back, pictures) : null
   for (const line of off?.report ?? []) console.log(line)
   const ink = outlineOf(playback, own)
+  const whole = off && off.ornaments.length > 0 ? off.atlas : own
+  const alone = headAlone(document, whole)
+  console.log(alone
+    ? `the head's layers alone: a picture of ${alone.atlas.width} × ${alone.atlas.height}, from ${whole.width} × ${whole.height}`
+    : 'the package is kept whole: its picture gets no smaller, or something in it goes by a layer that is not the head\'s')
   mkdirSync(out, { recursive: true })
-  const manifest: VnextHeadManifest = { format: VNEXT_HEAD_FORMAT, version: VNEXT_HEAD_VERSION, playback: 'playback.json', atlas: 'atlas.png', place, back, ...(ink && { ink }), ...(jawAsDrawn && { jawAsDrawn }), ...(off && { ornaments: off.ornaments, hidden: off.hidden }) }
+  const drawn = writePicture(out, 'atlas', alone?.atlas ?? whole, webp)
+  const manifest: VnextHeadManifest = { format: VNEXT_HEAD_FORMAT, version: VNEXT_HEAD_VERSION, playback: 'playback.json', atlas: drawn, place, back, ...(ink && { ink }), ...(jawAsDrawn && { jawAsDrawn }), ...(off && { ornaments: off.ornaments, hidden: off.hidden }) }
   writeFileSync(join(out, 'head.json'), JSON.stringify(readVnextHeadManifest(manifest)))
-  writeFileSync(join(out, 'playback.json'), JSON.stringify(document))
-  if (off && off.ornaments.length > 0) writePng(join(out, 'atlas.png'), off.atlas)
-  else copyFileSync(join(rig, 'atlas.png'), join(out, 'atlas.png'))
+  writeFileSync(join(out, 'playback.json'), JSON.stringify(alone?.document ?? document))
 }
 
 /** Where a vertex of the hand is on its two pictures, and how far it faces the viewer. Round the sides the picture is spread out as the skin goes round. */
@@ -799,10 +804,10 @@ function main(): void {
   const webp = at < 0 ? null : Number(argv[at + 1])
   const [what, from, to, ...rest] = at < 0 ? argv : argv.toSpliced(at, 2)
   const jawAsDrawn = rest[1] === '--jaw-as-drawn'
-  if (what === 'head' && from && to && rest.length === (jawAsDrawn ? 2 : 1) && webp === null) {
+  if (what === 'head' && from && to && rest.length === (jawAsDrawn ? 2 : 1) && (webp === null || (webp >= 0 && webp <= 100))) {
     const made = resolve(rest[0]!)
     if (existsSync(made)) throw new Error(`${made} already exists`)
-    return packHead(resolve(from), resolve(to), made, jawAsDrawn)
+    return packHead(resolve(from), resolve(to), made, jawAsDrawn, webp)
   }
   if ((what !== 'figure' && what !== 'hand') || !from || !to || rest.length > 0 || (webp !== null && !(webp >= 0 && webp <= 100))) throw new Error(USAGE)
   const out = resolve(to)

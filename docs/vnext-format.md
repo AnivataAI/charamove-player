@@ -268,7 +268,10 @@ There is no package entry for this player yet: it is reached by its source path.
 ## 6. A painted head
 
 A package of [format.md](format.md) made from the same picture has a head with a face that moves. It can stand in for the
-figure's own: a folder with `head.json`, and beside it that package's playback document and its atlas, as they are but for its ornaments.
+figure's own: a folder with `head.json`, and beside it that package's playback document and its atlas. `vnext-pack head`
+leaves the layers that are not the head's or the neck's out of both, and lays the rest of the atlas closer together, each
+layer's pixels as they were; but for that and the ornaments they are as they came. Where something else in the document
+goes by a layer left out, a clip or a switch, both are kept whole, and that is printed. A folder with both whole plays the same.
 
 | Field | Meaning |
 |---|---|
@@ -370,14 +373,14 @@ key is of the face; one the rig itself calls a piece or cuts to another is left 
 packed as it is.
 
 What is painted on a face, brows, eyes, nose, mouth or what an expression adds to them, but lies under it in the package is put just over it, and an expression's eye that lies over the front hair while the eye itself lies under it goes to just over the eye; both are printed too; a package
-with none such, and no such shadow, has its playback document written as it came.
+with none such, and no such shadow, has its playback document written as it came, but for the layers left out.
 
 ## 7. Tools
 
 ```bash
 tsx scripts/vnext-pack.ts figure <scene dir> <out dir> [--webp QUALITY]
 tsx scripts/vnext-pack.ts hand <hand dir> <out dir> [--webp QUALITY]
-tsx scripts/vnext-pack.ts head <rig dir> <figure package> <out dir> [--jaw-as-drawn]
+tsx scripts/vnext-pack.ts head <rig dir> <figure package> <out dir> [--jaw-as-drawn] [--webp QUALITY]
 tsx scripts/vnext-compare.ts <package dir> <hand dir> <job.json> <frames.rgb> [--out DIR] [--samples N] [--bench]
 tsx scripts/vnext-preview.ts <packages dir> [--port N]
 tsx scripts/vnext-check-gl.ts [--software] [--engine chromium|firefox|webkit]
@@ -409,6 +412,19 @@ that lies on one is carried by the processor.
 A painted head adds its own package's playback and atlas to what is loaded. In time, on 2026-12-29, at a load of 20 to 40, four figures with one at
 1080 × 1920 pixels took 20 to 27 ms for a whole frame, 7 to 9 of them the processor's; the head was 4 to 11 of it, 4 to 5
 the processor's, and most where the hair behind is large. All four played 60 frames a second.
+
+What is loaded for four figures with a painted head, in MB, on 2026-12-29. The geometry and the playback are counted as
+brotli at its highest setting leaves them, 1.0 to 1.3 and 0.2 to 0.3 of each sum:
+
+| | figure's atlas | head's atlas, whole | head's atlas, as packed | all, as packed |
+|---|---|---|---|---|
+| PNG | 2.5–4.9 | 3.6–8.0 | 1.0–3.0 | 4.8–9.4 |
+| WebP, lossless | 1.9–3.9 | 2.4–5.5 | 0.7–2.1 | 3.8–7.4 |
+| WebP, quality 90 | 0.4–1.0 | 0.7–1.4 | 0.3–0.7 | 2.0–3.1 |
+
+The head's atlas as packed takes a fifth to a third of the graphics card's memory of the whole one. At quality 90 a head
+is not told from the lossless one but enlarged several times, where flat skin shows faint blocks.
+
 The hand adds 1.1 MB once. Most of a frame is the vertices. The card carries what is worn on the trunk; the
-processor works out the rest, and an arm that holds still not again. Most of a WebP package is geometry, which a server's
-brotli takes to under a third.
+processor works out the rest, and an arm that holds still not again. Most of a WebP package is geometry, which
+brotli at its highest setting takes to under a third, and gzip to some two thirds.

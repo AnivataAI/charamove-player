@@ -15,6 +15,7 @@ import { headLayers, layersBehind, readVnextHeadManifest } from '../src/vnext/he
 import { Lens } from '../src/vnext/lens'
 import { readHandMesh, readSurfaces } from '../src/vnext/load'
 import { paintedHead } from './vnext-align'
+import { headAlone } from './vnext-headatlas'
 import { expressionEyesWithEye, featuresOverFace, partAtWaist, readPng } from './vnext-pack'
 
 const SCRIPT = fileURLToPath(new URL('vnext-pack.ts', import.meta.url))
@@ -412,9 +413,10 @@ test('a head is put where it lies in the figure’s drawing, and one of another 
   assert.ok(Math.abs(made.place.x + 150 * made.place.scale - (550 - head.x)) < 0.15, String(made.place.x))
   assert.ok(Math.abs(made.place.y + 135 * made.place.scale - (195 - head.y)) < 0.15, String(made.place.y))
   assert.equal(headLayers(JSON.parse(readFileSync(join(out, 'playback.json'), 'utf8'))).length, headLayers(playback).length)
-  assert.deepEqual(readFileSync(join(out, 'atlas.png')), readFileSync(join(rig, 'atlas.png')))
-  // With nothing under its face the document is written as it came.
-  assert.equal(readFileSync(join(out, 'playback.json'), 'utf8'), JSON.stringify(playback))
+  // With nothing under its face the document is written as it came, but for what is not the head's (vnext-headatlas.ts).
+  const alone = headAlone(playback, readPng(join(rig, 'atlas.png')))!
+  assert.deepEqual(readPng(join(out, 'atlas.png')), alone.atlas)
+  assert.equal(readFileSync(join(out, 'playback.json'), 'utf8'), JSON.stringify(alone.document))
 
   // The same head with its brows and nose under the face: they are put back over it.
   const under = join(dir, 'under')

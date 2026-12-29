@@ -14,6 +14,9 @@
 
 - 手：仓库里的 `assets/vnext-hand/`，原样放到网站上。
 - 角色和它的头：用 `scripts/vnext-pack.ts` 打包（[vnext-format.md §7](vnext-format.md)）。仓库里没有现成的角色。
+  放到网上时加 `--webp 90`，图只有 PNG 的四分之一左右，肉眼看不出差别；写片用 PNG 或 `--webp 100`，不损画质。
+  打头包要读角色包的 PNG 图集，所以先打一份不带 `--webp` 的角色包给它对位置。
+  `.bin` 和 `.json` 最好事先用 brotli 最高一档压好再发，能小到三分之一以下；`.bin` 只用 gzip 还剩三分之二左右。
 
 只想看看包，不写页面：`tsx scripts/vnext-preview.ts <放包的目录>`，打开的页面有滑条。
 
@@ -51,7 +54,7 @@ player.set({ yaw: 10, head: { yaw: 15 } })
 player.setFace({ jaw: 0.4 })
 
 // 不用的时候
-function close() {
+export function close() {
   cancelAnimationFrame(frame)
   player.dispose()
 }
