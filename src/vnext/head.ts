@@ -280,8 +280,8 @@ interface HeadState {
   pose: Anime25DPose
   turn: HeadTurn
   held: Held[]
-  /** Where it was on the package's canvas, and what was kept of the canvas, laid out so wide and high: kept so again, it is the same to the last pixel. */
-  drawn?: { box: Box, part: Part, wide: number, high: number }
+  /** Where it was on the package's canvas. */
+  box?: Box
 }
 
 /** A part of a canvas, in its pixels. */
@@ -497,16 +497,14 @@ class StagePainter implements HeadPainter {
     // The stage does not tell where a stored one is.
     const layers = this.stage.poseStage()?.layers as readonly StagedLayer[] | undefined
     this.boxes = layers ? layers.map(layer => [layer.packageName ?? layer.source.name, boxOf(layer, glint)] as const).filter(([name]) => this.drawn.has(name)) : null
-    const again = this.stored?.drawn
-    this.box = this.boxes ? boxAbout(this.boxes.map(([, box]) => box)) : again?.box ?? null
+    this.box = this.boxes ? boxAbout(this.boxes.map(([, box]) => box)) : this.stored?.box ?? null
     const box = this.box ?? [-Infinity, -Infinity, Infinity, Infinity] as const
-    const now = again && again.wide === laid.wholeWidth && again.high === laid.wholeHeight ? again.part : part
     const [left, width] = keptOf([laid.left, laid.right],
       Math.max(laid.left + (seen.x - covered.x) * across, box[0] * laid.across),
-      Math.min(laid.left + (seen.x + seen.w - covered.x) * across, box[2] * laid.across), [now.left, now.width])
+      Math.min(laid.left + (seen.x + seen.w - covered.x) * across, box[2] * laid.across))
     const [top, height] = keptOf([laid.top, laid.bottom],
       Math.max(laid.top + (seen.y - covered.y) * down, box[1] * laid.down),
-      Math.min(laid.top + (seen.y + seen.h - covered.y) * down, box[3] * laid.down), [now.top, now.height])
+      Math.min(laid.top + (seen.y + seen.h - covered.y) * down, box[3] * laid.down))
     if (left !== part.left || top !== part.top || width !== part.width || height !== part.height) this.keep({ left, top, width, height })
   }
 
@@ -604,9 +602,8 @@ class StagePainter implements HeadPainter {
   private stands(): HeadState | null {
     if (this.stored) return this.stored
     const pose = this.stage?.getPose()
-    const { box, part, laid } = this
-    const drawn = box && laid && { drawn: { box, part, wide: laid.wholeWidth, high: laid.wholeHeight } }
-    return pose ? { pose, turn: this.held.turn, held: this.held.ornaments, ...drawn } satisfies HeadState : null
+    const { box } = this
+    return pose ? { pose, turn: this.held.turn, held: this.held.ornaments, ...(box && { box }) } satisfies HeadState : null
   }
 
   /** Shows a stored state; false for one of another head. */
@@ -640,13 +637,6 @@ class StagePainter implements HeadPainter {
   }
 }
 
-/** Whether `drawn` tells a place on the package's canvas and a part of one of whole pixels. */
-function isDrawn(drawn: HeadState['drawn']): boolean {
-  const { box, part, wide, high } = drawn ?? {}
-  return Array.isArray(box) && box.length === 4 && box.every(Number.isFinite)
-    && [part?.left, part?.top, part?.width, part?.height, wide, high].every(Number.isInteger) && part!.width > 0 && part!.height > 0
-}
-
 /** What state() gave, its pose read again; null for one that is none. */
 function readState(given: unknown): unknown {
   const { pose } = (given ?? {}) as { pose?: unknown }
@@ -661,8 +651,8 @@ function readState(given: unknown): unknown {
 
 /** Whether `state` is one state() gave of a head with these ornaments; its pose is told by the other player. */
 function isState(state: unknown, ornaments: readonly HeldOrnament[]): state is HeadState {
-  const { pose, turn, held, drawn } = (state ?? {}) as Partial<HeadState>
-  if (drawn !== undefined && !isDrawn(drawn)) return false
+  const { pose, turn, held, box } = (state ?? {}) as Partial<HeadState>
+  if (box !== undefined && !(Array.isArray(box) && box.length === 4 && box.every(Number.isFinite))) return false
   return !!pose && !!turn && [turn.yaw, turn.nod, turn.roll].every(Number.isFinite) && Array.isArray(held) && held.length === ornaments.length
     && held.every((each, i) => each?.key === ornaments[i]!.key && typeof each.past === 'boolean' && (each.fit === undefined || (each.fit === true && ornaments[i]!.at.length === 2)) && each.moved?.length === ornaments[i]!.at.length && each.moved.every(by => by?.length === 2 && by.every(Number.isFinite)))
 }

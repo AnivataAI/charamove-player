@@ -90,22 +90,27 @@ test('a head package is read whole or refused by the place that is wrong', () =>
   for (const value of [null, 'x', 3]) assert.throws(() => readVnextHeadManifest(value), { field: 'manifest' })
 })
 
-test('what is kept of a head\'s canvas has all that is seen, and stays while that moves a little', () => {
-  let now: readonly [number, number] = [100, 2000]
-  let made = 0
-  for (let i = 0; i < 400; i++) {
-    const from = 700 + 300 * Math.sin(i / 60) + 6 * Math.sin(i * 1.3)
-    const kept = keptOf([100, 2100], from, from + 500, now)
-    assert.ok(kept[0] >= 100 && kept[0] + kept[1] <= 2100 && kept[0] <= from && kept[0] + kept[1] >= from + 500)
-    assert.ok(kept[1] <= 800)
-    if (kept[0] !== now[0] || kept[1] !== now[1]) made++
-    now = kept
+test('what is kept of a head\'s canvas has all that is seen, and is never made anew for what only moves', () => {
+  const across = [100, 2100] as const
+  // Some of these are a hair from where the next step begins.
+  for (const wide of [500, 442, 443.5, 443.9, 570, 571.93, 698.0001]) {
+    let moved = 0
+    let before = keptOf(across, 700, 700 + wide)
+    for (let i = 0; i < 400; i++) {
+      const from = 700 + 300 * Math.sin(i / 60) + 6 * Math.sin(i * 1.3)
+      const kept = keptOf(across, from, from + wide)
+      assert.ok(kept[0] >= 100 && kept[0] + kept[1] <= 2100 && kept[0] <= from && kept[0] + kept[1] >= from + wide)
+      assert.equal(kept[1], before[1], `${wide}`)
+      assert.ok(kept[1] < wide + 200)
+      moved += Number(kept[0] !== before[0])
+      before = kept
+    }
+    assert.ok(moved < 60, `moved ${moved} times`)
   }
-  assert.ok(made < 60, `made ${made} times`)
   // All of a small one; and of one that is out of sight something, on the side it is.
-  assert.deepEqual(keptOf([20, 90], -500, 800, [20, 70]), [20, 70])
-  assert.deepEqual(keptOf([0, 2000], 5000, 6000, [0, 2000]), [1872, 128])
-  assert.deepEqual(keptOf([0, 2000], -6000, -5000, [0, 2000]), [0, 128])
+  assert.deepEqual(keptOf([20, 90], -500, 800), [20, 70])
+  assert.deepEqual(keptOf([0, 2000], 5000, 6000), [1872, 128])
+  assert.deepEqual(keptOf([0, 2000], -6000, -5000), [0, 128])
 })
 
 test('a picture is as large as its layers are as they stand', () => {

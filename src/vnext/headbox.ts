@@ -39,15 +39,21 @@ export function pixelsOf([left, top, right, bottom]: Readonly<Box>, { width, hei
   return [clamp(Math.floor(left) - ABOUT, 0, width), clamp(Math.floor(top) - ABOUT, 0, height), clamp(Math.ceil(right) + ABOUT, 0, width), clamp(Math.ceil(bottom) + ABOUT, 0, height)]
 }
 
-/** By how much what is kept of a head's canvas grows at once, and the least that is kept about what is seen, in pixels: a moving head does not have it made anew each frame. */
+/** By how much what is kept of a head's canvas grows at once, and by how much it moves, in pixels: a moving head has it neither made anew nor drawn again in each frame. */
 const KEPT_STEP = 128
-const KEPT_ABOUT = 16
+const KEPT_MOVE = 64
+/** Keeps a round size, such as a view's, off the edge between two steps, where the last digit would tell. */
+const KEPT_SPARE = 0.07
 
-/** From where on, and how much, of a canvas's pixels to keep one way: at least those from `from` to `to`; `now` as long as that does and is not much more. */
-export function keptOf([low, high]: readonly [number, number], from: number, to: number, now: readonly [number, number]): readonly [number, number] {
+/**
+ * From where on, and how much, of a canvas's pixels to keep one way: at least those from `from` to `to`. By these alone,
+ * and not by what was kept before: where a pixel lies on the canvas has a part in how it is rounded, and a head that
+ * stands so is to be the same picture whichever way it came there.
+ */
+export function keptOf([low, high]: readonly [number, number], from: number, to: number): readonly [number, number] {
   const first = clamp(Math.floor(from) - 2, low, high - 1)
-  const last = clamp(Math.ceil(to) + 2, first + 1, high)
-  const size = Math.min(high - low, Math.ceil((last - first + 2 * KEPT_ABOUT) / KEPT_STEP) * KEPT_STEP)
-  if (now[0] <= first && now[0] + now[1] >= last && now[1] <= size + KEPT_STEP) return now
-  return [clamp(Math.floor((first + last - size) / 2), low, high - size), size]
+  // As much as those can ever be once rounded, by how far apart they are and not by where: what only moves stays as large.
+  const most = Math.min(to, high) - Math.max(from, low) + 6 - KEPT_SPARE
+  const size = Math.min(high - low, Math.max(1, Math.ceil((most + KEPT_MOVE) / KEPT_STEP)) * KEPT_STEP)
+  return [Math.min(low + Math.floor((first - low) / KEPT_MOVE) * KEPT_MOVE, high - size), size]
 }
