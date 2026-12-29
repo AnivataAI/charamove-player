@@ -3,6 +3,7 @@
 // player's. Nothing that player itself draws is changed for it.
 
 import type { Anime25DBasicFigure } from '../motion/basicDriving'
+import type { Anime25DDirectedBodyControl } from '../motion/driving'
 import type { Anime25DPlayback, Anime25DPlaybackDocument, Anime25DPlaybackLayer } from '../package/types'
 import type { Anime25DPose } from '../pose/pose'
 import type { HeadPainter, HeadPicture, HeadTurn, Held, HeldOrnament, Region, VnextFace, VnextHead } from './face'
@@ -180,6 +181,8 @@ function numbers(seed: number): () => number {
 /** The other player's driving, but for the head's turn, which is the figure's, and a face written out frame by frame. */
 class HeadDriving extends Anime25DBasicDriving {
   readonly turn = { headYaw: 0, headPitch: 0, headRoll: 0 }
+  /** A bust's shoulders rise and lean with its nod, and its head on them; this one is on a figure's, which do not. */
+  override readonly directedBodyWeight = (control: Anime25DDirectedBodyControl): number => Number(control === 'torsoRise' || control === 'torsoPitch')
   /** What the face eases to, and, over it, what is to be drawn as it is. */
   asked: Partial<VnextFace> = {}
   written: Partial<VnextFace> | null = null
