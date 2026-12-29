@@ -12,6 +12,7 @@ import type { Lens } from '../src/vnext/lens'
 import type { VnextSurface } from '../src/vnext/load'
 import type { Pixels, Place } from './vnext-align'
 import type { ArmTip } from './vnext-armtips'
+import { isDeepStrictEqual } from 'node:util'
 import { drawingOf } from '../src/package/drawing'
 import { HAIR, headLayers, MOST_OVER } from '../src/vnext/head'
 import { SHOWN } from './vnext-align'
@@ -205,8 +206,9 @@ export function ornamentPictures({ parts, drawing }: VnextManifest, atlas: Pixel
     }) as [string[] | null, string[] | null]
     const armTips = [0, 1].map((side) => {
       const tips = its.flatMap(each => each.armTips?.[side] ? [each.armTips[side]] : [])
-      if (tips.length > 1) throw new Error(`${key}: more than one of its parts has the ear without the end of one arm`)
-      return tips[0] ? { x: tips[0].x, y: tips[0].y, fine: tips[0].fine, pixels: cutOut(atlas, tips[0]) } : null
+      const [tip, ...more] = tips.map(tip => ({ x: tip.x, y: tip.y, fine: tip.fine, pixels: cutOut(atlas, tip) }))
+      if (more.some(other => !isDeepStrictEqual(other, tip))) throw new Error(`${key}: its parts say different things of the ear without the end of one arm`)
+      return tip ?? null
     }) as [ArmTip | null, ArmTip | null]
     const near = distance / (distance - z)
     const seat: [number, number] = [(x - cx) * near + cx - offsetX, (-y - cy) * near + cy]
@@ -688,6 +690,7 @@ export function takeOff(playback: Pick<Anime25DPlayback, 'layers'>, source: Pixe
     if (!armTips || !each.by) continue
     const tips = armTips.map((tip, i) => {
       if (!tip) return null
+      if (!each.arms?.[i] && !each.armsUnder?.[i]) report.push(`${each.key}: its ${i === 0 ? 'left' : 'right'} arm never comes before the hair, so the end painted on the ear stays`)
       const its = tipsOnEars(layers.map(({ layer }) => layer), atlas, place, tip)
       report.push(`${each.key}: ${its.length === 0 ? 'no ear is painted' : `${its.map(({ layer }) => layer).join(', ')} is without the end of its arm`} on the ${i === 0 ? 'left' : 'right'}${its.length === 0 ? ' where the end of its arm was' : ', once the head is turned to show that'}`)
       return its.length > 0 ? its : null

@@ -430,7 +430,10 @@ test('the ear without the end of an arm goes from the figure’s atlas to the he
   assert.deepEqual(told(), [null, { x: 7, y: 8, fine: 4, pixels: { width: 2, height: 2, rgba: Uint8Array.from([...at(3, 2), ...at(4, 2), ...at(3, 3), ...at(4, 3)]) } }])
   pin.armTips = [tip, null]
   assert.equal(told()!.filter(Boolean).length, 2)
-  pin.armTips = [null, tip]
+  // Two parts may say the same, and not different things.
+  pin.armTips = [null, { ...tip }]
+  assert.equal(told()!.filter(Boolean).length, 1)
+  pin.armTips = [null, { ...tip, u: 9 }]
   assert.throws(told, /pin/)
 })
 

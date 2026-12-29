@@ -21,7 +21,7 @@ import { readAnime25DPlayback } from '../package/packageFormat'
 import { poseFromJSON, poseToJSON } from '../pose/pose'
 import { Anime25DStage } from '../stage/stage'
 import { VnextPackageError } from './format'
-import { armsSeen } from './glasses'
+import { tipsGone } from './glasses'
 import { boxAbout, boxOf, keptOf, pixelsOf } from './headbox'
 import { HEAD_CANVASES } from './headcanvases'
 import { Holding } from './holding'
@@ -71,7 +71,7 @@ export interface VnextHeadOrnament {
   arms?: [boolean, boolean]
   /** With `by`: for the left arm in the picture, and the right, the layers of hair it goes under, before all others, the more of it the more the head is turned to show it, in place of `over` and `arms`; null for one that goes by those. */
   armsUnder?: [string[] | null, string[] | null]
-  /** With `by`: where the left arm's end in the picture, and the right one's, was painted on an ear, that without it. Straight on it is as painted; the more the head is turned to show the arm, the more it is as here. */
+  /** With `by`: where the left arm's end in the picture, and the right one's, was painted on an ear, that without it. Straight on it is as painted; the more of the arm itself the turned head shows, the more it is as here. */
   armTips?: [VnextHeadTip[] | null, VnextHeadTip[] | null]
 }
 
@@ -125,7 +125,7 @@ const TURNED: ReadonlySet<string> = new Set(['headYaw', 'headPitch', 'headRoll']
 function isTip(tip: Partial<VnextHeadTip> | null): boolean {
   const { layer, u, v, w, h, rgba } = tip ?? {}
   return typeof layer === 'string' && [u, v].every(n => Number.isInteger(n) && n! >= 0) && [w, h].every(n => Number.isInteger(n) && n! > 0 && n! <= MOST_TIP)
-    && typeof rgba === 'string' && /^[\w+/]*={0,2}$/.test(rgba) && rgba.length === Math.ceil(w! * h! * 4 / 3) * 4 && texelsOf(rgba).length === w! * h! * 4
+    && typeof rgba === 'string' && /^[A-Z\d+/]*={0,2}$/i.test(rgba) && rgba.length === Math.ceil(w! * h! * 4 / 3) * 4 && texelsOf(rgba).length === w! * h! * 4
 }
 
 function texelsOf(base64: string): Uint8ClampedArray {
@@ -160,6 +160,7 @@ export function readVnextHeadManifest(value: unknown): VnextHeadManifest {
   if (m.ornaments !== undefined) {
     if (!Array.isArray(m.ornaments)) wrong('ornaments')
     const keys = new Set<unknown>()
+    const laid: VnextHeadTip[] = []
     for (const [i, ornament] of (m.ornaments as Partial<VnextHeadOrnament>[]).entries()) {
       const point = (at: unknown) => Array.isArray(at) && at.length === 2 && at.every(n => Number.isFinite(n) && Math.abs(n as number) <= 1e6)
       const names = (list: unknown) => Array.isArray(list) && list.every(name => typeof name === 'string')
@@ -170,7 +171,13 @@ export function readVnextHeadManifest(value: unknown): VnextHeadManifest {
       if (arms !== undefined && !(by && Array.isArray(arms) && arms.length === 2 && arms.every(arm => typeof arm === 'boolean'))) wrong(`ornaments[${i}]`)
       if (armsUnder !== undefined && !(by && Array.isArray(armsUnder) && armsUnder.length === 2 && armsUnder.every(under => under === null || names(under)))) wrong(`ornaments[${i}]`)
       const { armTips } = ornament as VnextHeadOrnament
+      const apart = (a: VnextHeadTip, b: VnextHeadTip) => a.layer !== b.layer || a.u + a.w <= b.u || b.u + b.w <= a.u || a.v + a.h <= b.v || b.v + b.h <= a.v
       if (armTips !== undefined && !(by && Array.isArray(armTips) && armTips.length === 2 && armTips.every(tips => tips === null || (Array.isArray(tips) && tips.every(isTip))))) wrong(`ornaments[${i}]`)
+      // Each is laid on the layer as that came, so none may take another's texels back.
+      for (const tip of (armTips ?? []).flatMap(tips => tips ?? [])) {
+        if (!laid.every(other => apart(tip, other))) wrong(`ornaments[${i}].armTips`)
+        laid.push(tip)
+      }
       keys.add(ornament!.key)
     }
     if (hairOver(m.ornaments as VnextHeadOrnament[]).length > MOST_OVER) wrong('ornaments')
@@ -350,8 +357,8 @@ class StagePainter implements HeadPainter {
   readonly ornaments: readonly HeldOrnament[]
   private readonly fullTurn: number
   private places: Holding | null = null
-  /** The ends of the arms of glasses that were painted on the ears, going, and of which arm each is, 0 or 1; null for a head with none. */
-  private tips: { blend: AtlasBlend, sides: number[] } | null = null
+  /** The ends of the arms of glasses that were painted on the ears, going, and how far each is with the head turned so; null for a head with none. */
+  private tips: { blend: AtlasBlend, gone: ((yaw: number) => number)[] } | null = null
   /** What holding() tells: read off the stage once a frame, since it has none of it to tell while it shows a stored one. */
   private held: { turn: HeadTurn, ornaments: Held[] }
 
@@ -404,17 +411,16 @@ class StagePainter implements HeadPainter {
   }
 
   private tipsOf(stage: Anime25DStage<Anime25DBasicFigure>): StagePainter['tips'] {
-    const all = (this.manifest.ornaments ?? []).flatMap(({ armTips = [] }) => armTips.flatMap((tips, side) => (tips ?? []).map(tip => ({ tip, side }))))
+    const all = (this.manifest.ornaments ?? []).flatMap(({ armTips = [], arms, armsUnder }) => armTips.flatMap((tips, side) => (tips ?? []).map(tip => ({ tip, gone: (yaw: number) => tipsGone(arms, armsUnder, yaw)[side]! }))))
     if (all.length === 0) return null
     const layers = new Map(this.playback.layers.map(layer => [layer.name, layer]))
     const blend = stage.blendAtlas((width, height) => all.map(({ tip }) => tipOnAtlas(tip, layers.get(tip.layer)!, width, height)))
-    return blend && { blend, sides: all.map(({ side }) => side) }
+    return blend && { blend, gone: all.map(({ gone }) => gone) }
   }
 
   /** Has the ears be with as much of the arms' painted ends as the head turned so shows; before it is drawn so. */
   private turnTips(yaw: number): void {
-    const seen = armsSeen(yaw)
-    this.tips?.blend.set(this.tips.sides.map(side => seen[side]!))
+    this.tips?.blend.set(this.tips.gone.map(gone => gone(yaw)))
   }
 
   /** Lets go of the stage, and of one still being made, which would go on drawing on the same canvas. */

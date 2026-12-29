@@ -348,11 +348,15 @@ drawn as ever, and a page that does not import `src/vnext/head.ts` does not carr
   Its list counts toward the four, and its bent end still goes under all that `over` names.
   `armTips`, optional with `by`, is two more, each `null` or a list of what an ear looks like without the end of that arm that
   was painted on it: `layer`, the ear's name, `u`, `v`, `w`, `h`, whole texels of the atlas from the left and the top of
-  that layer's own part of it, at most 512 a side, and `rgba`, base64 of a byte a channel, straight colours, a row after
-  another from the top. Straight on, and turned the other way, the layer is as the atlas has it, to the bit. As the head
-  turns to show the arm, each texel goes over to the colour here, by its alpha here times `smoothstep(0, 0.18, yaw)`, the
-  yaw in radians, as the arm in `armsUnder` comes out. The layer's own alpha stays. The player writes that into its copy of
-  the atlas, before what is drawn smaller is made from it, so the ear bends, turns and is shaded as ever.
+  that layer's own part of it (whose corner and size are rounded to whole texels), at most 512 a side and no two on the
+  same texels, and `rgba`, base64 of a byte a channel, straight colours, a row after another from the top. Straight on, and
+  turned the other way, the layer is as the atlas has it, to the bit. As the head turns to show the arm, the ear goes over
+  to this just as far as the arm itself has come out of the hair: with θ the yaw the head is painted at, in radians, for
+  the left arm and less that for the right one, `smoothstep(0, 0.18, θ)` for an arm in `armsUnder`, `smoothstep(0.05,
+  0.25, θ)` for one of `arms` alone, and not at all for one of neither. That times a texel's alpha here is how much of the
+  colour here it has, mixed in straight byte colours. The layer's own alpha stays. The player writes that, in steps of
+  1/255, into its copy of the atlas and makes the smaller levels from it anew, before the head is drawn so turned: the
+  ear bends, turns and is shaded as ever.
   The front of an arm that `armFronts` tells of (§3.4) comes before the hair always, that in `armsUnder` too, with the hinge
   where that is of one piece with the arm, and what is behind that goes by all of this. A `window` leaves of it what it leaves of the rest.
   On the side that turns away an arm goes past its hinge, since that is behind the face and would show through the lens
@@ -372,7 +376,7 @@ not of one picture: more than half of the places look otherwise, or they are mor
 ornaments it looks for each of them among the head's layers, by colour, and takes it out: hair painted beneath comes to
 light, and where there is none the hair about it is drawn on; the face behind glasses
 or an ear-ring is left to show. Out of what is worn goes also what hung together with it there and is small beside it: the
-shadow painted about it, or the edge of a painted one that the modelled one does not cover. What is in a layer of the role `eyewear`, with the middles of both whites of the eyes within its `box`, is held by those (`by`). What is worn on an ear (`onEar`) is held by the ear painted nearest to its seat, whichever layer showed it: one layer may have the rings of both ears, or a ring may be painted into the hair. With `armTips` it lays each on every ear that has something there, and says which. With no ear within 0.15 of the face's width it goes with that layer, and so does one painted behind the figure; that is printed. With more than four different lists of hair over them the least of it is left out, but never what `armsUnder` names. It refuses names there of what is no layer of hair before the face, more than four such lists, and parts of one ornament that say different things of one arm. It prints which layers had each, and which it did not find.
+shadow painted about it, or the edge of a painted one that the modelled one does not cover. What is in a layer of the role `eyewear`, with the middles of both whites of the eyes within its `box`, is held by those (`by`). What is worn on an ear (`onEar`) is held by the ear painted nearest to its seat, whichever layer showed it: one layer may have the rings of both ears, or a ring may be painted into the hair. With no ear within 0.15 of the face's width it goes with that layer, and so does one painted behind the figure; that is printed. With more than four different lists of hair over them the least of it is left out, but never what `armsUnder` names. It refuses names there of what is no layer of hair before the face, more than four such lists, and parts of one ornament that say different things of one arm. It prints which layers had each, and which it did not find. The figure's `armTips` it lays on every ear that has something there, and says on which.
 The shadow a lock of hair casts on the face goes with the lock, not with the face, and shows nowhere but on the face. A
 rig has it as a layer of its own, `facedetail-N`, over the face and under the eyes and the hair, with a turn key of its
 own, `facedetail:N`: most often the lock's, nods and all, as what a key leaves out goes with the computed head. Such a

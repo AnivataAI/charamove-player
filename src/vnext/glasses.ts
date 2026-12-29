@@ -99,6 +99,12 @@ export function armsOut(fronts: readonly number[], told: readonly boolean[], yaw
   return armsSeen(yaw).map((seen, i) => told[i] ? fronts[i]! + (1 + COMING - fronts[i]!) * seen : fronts[i]!) as [number, number]
 }
 
+/** How far the ends of both arms that were painted on the ears are gone: as far as each arm itself has come out of the hair, and not where it never does. */
+export function tipsGone(arms: readonly boolean[] = [], under: readonly (readonly string[] | null)[] = [], yaw = 0): [number, number] {
+  const [seen, shown] = [armsSeen(yaw), armsShown(arms, { yaw, nod: 0 })]
+  return [0, 1].map(i => under[i] ? seen[i]! : shown[i]!) as [number, number]
+}
+
 /** How far each arm that is told what hair it goes under has come from as near as its front is drawn to as near as all of it is to be. */
 export function armsNear(told: readonly boolean[], yaw: number): [number, number] {
   return [1, -1].map((side, i) => told[i] ? smoothstep(...ARM_NEARS, yaw * side) : 0) as [number, number]

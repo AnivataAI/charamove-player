@@ -1,7 +1,7 @@
 import type { VnextOrnament } from './format'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { alongHead, armsAway, armsNear, armsOf, armsOut, armsSeen, armsShown, beforeHead, COMING, frontsOf, upTo, wayBack } from './glasses'
+import { alongHead, armsAway, armsNear, armsOf, armsOut, armsSeen, armsShown, beforeHead, COMING, frontsOf, tipsGone, upTo, wayBack } from './glasses'
 
 const DEG = Math.PI / 180
 
@@ -103,6 +103,15 @@ test('one so told is as near as its front straight on, and all the way near befo
   assert.deepEqual([armsNear(told, 2 * DEG), armsNear(told, -2 * DEG), armsNear([false, false], 2 * DEG)], [[1, 0], [0, 1], [0, 0]])
   assert.ok(armsSeen(2 * DEG)[0] < 0.12)
   assert.deepEqual([0, 11, -11].map(yaw => armsSeen(yaw * DEG)), [[0, 0], [1, 0], [0, 1]])
+})
+
+test('the end of an arm painted on an ear goes as the arm itself comes out, and stays where that never does', () => {
+  for (const yaw of [-20, -5, 0, 5, 20].map(yaw => yaw * DEG)) {
+    assert.deepEqual(tipsGone([false, true], [[], ['a lock']], yaw), armsSeen(yaw))
+    assert.deepEqual(tipsGone([true, true], [null, null], yaw), armsShown([true, true], { yaw, nod: 0 }).slice(0, 2))
+    assert.deepEqual(tipsGone([true, true], undefined, yaw), tipsGone([true, true], [null, null], yaw))
+    assert.deepEqual(tipsGone(undefined, undefined, yaw), [0, 0])
+  }
 })
 
 test('an arm goes behind the face on the side turned away', () => {
