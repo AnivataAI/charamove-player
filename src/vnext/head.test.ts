@@ -8,7 +8,7 @@ import { headTurnRadians } from '../head/headTurn'
 import { bindTurnKeyform } from '../head/turnKeyforms'
 import { BROAD, madeFigure, madeHand, SKIRTED, SLIGHT } from './figure.test-support'
 import { isOfHead } from './format'
-import { headLayers, headRegion, layersBehind, playedAs, readVnextHeadManifest, stagedLayers, VNEXT_HEAD_FORMAT, VNEXT_HEAD_VERSION } from './head'
+import { headLayers, headRegion, keptOf, layersBehind, playedAs, readVnextHeadManifest, stagedLayers, VNEXT_HEAD_FORMAT, VNEXT_HEAD_VERSION } from './head'
 import { Holding } from './holding'
 import { readHandMesh, readSurfaces } from './load'
 import { mix } from './math'
@@ -76,6 +76,24 @@ test('a head package is read whole or refused by the place that is wrong', () =>
   assert.doesNotThrow(() => readVnextHeadManifest({ ...MANIFEST, ornaments: Array.from({ length: 9 }, (_, i) => ({ ...pin, key: `${i}`, over: ['a', 'b'] })) }))
   for (const [field, patch] of wrong) assert.throws(() => readVnextHeadManifest({ ...MANIFEST, ...patch }), { field }, JSON.stringify(patch))
   for (const value of [null, 'x', 3]) assert.throws(() => readVnextHeadManifest(value), { field: 'manifest' })
+})
+
+test('what is kept of a head\'s canvas has all that is seen, and stays while that moves a little', () => {
+  let now: readonly [number, number] = [100, 2000]
+  let made = 0
+  for (let i = 0; i < 400; i++) {
+    const from = 700 + 300 * Math.sin(i / 60) + 6 * Math.sin(i * 1.3)
+    const kept = keptOf([100, 2100], from, from + 500, now)
+    assert.ok(kept[0] >= 100 && kept[0] + kept[1] <= 2100 && kept[0] <= from && kept[0] + kept[1] >= from + 500)
+    assert.ok(kept[1] <= 800)
+    if (kept[0] !== now[0] || kept[1] !== now[1]) made++
+    now = kept
+  }
+  assert.ok(made < 60, `made ${made} times`)
+  // All of a small one; and of one that is out of sight something, on the side it is.
+  assert.deepEqual(keptOf([20, 90], -500, 800, [20, 70]), [20, 70])
+  assert.deepEqual(keptOf([0, 2000], 5000, 6000, [0, 2000]), [1872, 128])
+  assert.deepEqual(keptOf([0, 2000], -6000, -5000, [0, 2000]), [0, 128])
 })
 
 test('a raised jaw is evened as in the other player unless the package says it is a clean fit', () => {

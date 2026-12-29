@@ -57,6 +57,8 @@ export interface Region { x: number, y: number, w: number, h: number }
 export interface HeadPainter {
   /** Sets how many pixels a drawing pixel gets, about; the pictures are to be asked for again. */
   resize: (scale: number) => void
+  /** Tells what part of the drawing can be seen, by where its pictures lie: they need not cover more. */
+  frame: (seen: Readonly<Region>) => void
   /**
    * Moves the head on by `seconds`. `face` is written as it is; without, the face eases to what setFace asked. `cut`
    * lets the head and its hair come to rest first, out of the wind, and ends a blink. `wind` is the pose's.
@@ -74,8 +76,10 @@ export interface HeadPainter {
   pivot: readonly [number, number]
   /** The colour its face is outlined with, 0…255, if that is known: the line round the neck has it too. */
   ink?: readonly [number, number, number]
-  /** The part of the drawing its pictures cover. */
+  /** The part of the drawing it can come to be in. */
   region: () => Region
+  /** The part of the drawing its pictures cover: of its region at least what frame() told. */
+  pictured: () => Region
   /** The ornaments it holds. */
   ornaments: readonly HeldOrnament[]
   /** How far the head is turned as it now stands, which may be less than it was asked, and where it has taken its ornaments. */

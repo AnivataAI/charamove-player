@@ -40,9 +40,10 @@ export class HeadRelief {
   private laid = new Float32Array(0)
   private readonly corners = new Float32Array((RELIEF_COLUMNS + 1) * (RELIEF_ROWS + 1))
   private readonly point = new Float64Array(3)
-  private readonly at = new Float32Array(3)
   /** Where each surface's vertices are that can come near the head. */
   private readonly near = new Map<VnextSurface, Uint32Array>()
+  /** Where those of what is worn on the trunk lie before it carries them, and where it last has. */
+  private readonly worn = new Map<VnextSurface, { from: Float32Array, carried: Float32Array }>()
 
   constructor(private readonly manifest: VnextManifest, surfaces: readonly VnextSurface[], readonly region: Readonly<Region>) {
     const { offsetX } = manifest.drawing
@@ -88,7 +89,8 @@ export class HeadRelief {
    */
   carry(trunk: TrunkMotion, place: Readonly<Region>, standing: readonly Standing[]): void {
     const { rest, depths, region, point, manifest: { drawing: { center: [cx, cy], distance, offsetX }, landmarks: { chin } } } = this
-    const { nearest, deepest, at } = this
+    const { nearest, deepest } = this
+    const { middle, whole: [cos, sin] } = trunk
     nearest.fill(-Infinity)
     deepest.fill(Infinity)
     for (const { surface, points } of standing) {
@@ -96,18 +98,17 @@ export class HeadRelief {
       const skin = part.role === 'body'
       const worn = part.role === 'trunk'
       if (!skin && !worn && part.role !== 'charm') continue
-      const from = worn ? positions : points
-      for (const o of this.about(surface)) {
-        at[0] = from[o]!
-        at[1] = from[o + 1]!
-        at[2] = from[o + 2]!
-        // What is worn may be left to the card (motion.ts), so the little of it that is here is carried again.
-        if (worn) trunk.carry(at, 0)
-        trunk.turnWhole(at, 0)
-        const z = at[2]!
+      const about = this.about(surface)
+      // What is worn may be left to the card (motion.ts), so the little of it that is here is carried again.
+      const from = worn ? this.carried(trunk, surface, about) : points
+      for (let i = 0; i < about.length; i++) {
+        const o = about[i]!
+        const p = worn ? i * 3 : o
+        const x = from[p]! - middle
+        const z = from[p + 2]! * cos - x * sin
         const near = distance / (distance - z)
-        const column = Math.floor(((at[0]! - cx) * near + cx - place.x) / place.w * RELIEF_COLUMNS)
-        const row = Math.floor(((-at[1]! - cy) * near + cy - place.y) / place.h * RELIEF_ROWS)
+        const column = Math.floor(((middle + x * cos + from[p + 2]! * sin - cx) * near + cx - place.x) / place.w * RELIEF_COLUMNS)
+        const row = Math.floor(((-from[p + 1]! - cy) * near + cy - place.y) / place.h * RELIEF_ROWS)
         if (!(column >= -1 && column <= RELIEF_COLUMNS && row >= -1 && row <= RELIEF_ROWS)) continue
         const cell = (row + 1) * RIMMED + column + 1
         const depth = z + part.bias
@@ -193,6 +194,17 @@ export class HeadRelief {
     const { center: [cx, cy], distance } = this.manifest.drawing
     const near = distance / (distance - points[o + 2]!)
     return { x: (points[o]! - cx) * near + cx, y: (-points[o + 1]! - cy) * near + cy }
+  }
+
+  private carried(trunk: TrunkMotion, surface: VnextSurface, about: Uint32Array): Float32Array {
+    let worn = this.worn.get(surface)
+    if (!worn) {
+      const from = Float32Array.from({ length: about.length * 3 }, (_, i) => surface.positions[about[Math.floor(i / 3)]! + i % 3]!)
+      this.worn.set(surface, worn = { from, carried: from.slice() })
+    }
+    worn.carried.set(worn.from)
+    trunk.carryAll(worn.carried)
+    return worn.carried
   }
 
   private about(surface: VnextSurface): Uint32Array {

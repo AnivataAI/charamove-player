@@ -352,9 +352,10 @@ void main() {
 /** A painted head's picture on a sheet as deep as the head is; what it covers is told by depth alone. */
 export const HEAD_VERTEX = /* glsl */`#version 300 es
 precision highp float;
-layout(location = 0) in vec2 a_at;      // across and down the picture
+layout(location = 0) in vec2 a_at;      // across and down the head
 layout(location = 1) in vec2 a_depths;  // of the front picture, and of the back one
-uniform vec4 u_place;    // the picture's left, top, width and height as the viewer sees it
+uniform vec4 u_place;    // the head's left, top, width and height as the viewer sees it
+uniform vec4 u_pictured; // and those of what of it the pictures cover
 uniform vec4 u_view;
 uniform vec2 u_size;
 uniform float u_back;    // 1 for the back picture
@@ -362,8 +363,9 @@ out vec2 v_at;
 out float v_depth;
 void main() {
   float z = mix(a_depths.x, a_depths.y, u_back);
-  gl_Position = vec4((u_place.xy + a_at * u_place.zw - u_view.xy) * u_view.zw / u_size * 2.0 - 1.0, -z / ${DEPTH_RANGE}.0, 1.0);
-  v_at = a_at;
+  vec2 seen = u_place.xy + a_at * u_place.zw;
+  gl_Position = vec4((seen - u_view.xy) * u_view.zw / u_size * 2.0 - 1.0, -z / ${DEPTH_RANGE}.0, 1.0);
+  v_at = (seen - u_pictured.xy) / u_pictured.zw;
   v_depth = z;
 }
 `
@@ -555,10 +557,29 @@ void main() {
 }
 `}`
 
+/** How many samples across and down go to one of the squares that tell whether there is any line in them. */
+export const SQUARE = 8
+
+/** Marks each square of samples with a line in it, so that where there is none near, none is looked for. */
+export const squaresFragment = `${HEAD}${/* glsl */`
+uniform sampler2D u_lines;
+layout(location = 0) out vec4 o_any;
+void main() {
+  ivec2 from = ivec2(gl_FragCoord.xy) * ${SQUARE};
+  ivec2 to = min(from + ${SQUARE}, textureSize(u_lines, 0));
+  float most = 0.0;
+  for (int y = from.y; y < to.y; y++) {
+    for (int x = from.x; x < to.x; x++) most = max(most, texelFetch(u_lines, ivec2(x, y), 0).r);
+  }
+  o_any = vec4(most);
+}
+`}`
+
 /** Brings the samples down to the canvas: the lines inked, a little shade beside what lies on skin, cloth or bands. */
 export const finishFragment = `${HEAD}${TAG}${TRAITS}${/* glsl */`
 uniform sampler2D u_colors;
 uniform sampler2D u_lines;
+uniform sampler2D u_squares;  // where there are any lines
 uniform usampler2D u_tags;
 uniform int u_samples;   // to a pixel, each way
 uniform int u_pen;       // half a line's width, in samples
@@ -592,15 +613,27 @@ vec4 inked(ivec2 at, ivec2 last) {
   }
   return vec4(0.0);
 }
+/** Whether any of a pixel's samples can have a line on it. */
+bool lined(ivec2 first, ivec2 last) {
+  ivec2 from = max(first - u_pen, 0) / ${SQUARE};
+  ivec2 to = min(first + u_samples - 1 + u_pen, last) / ${SQUARE};
+  for (int y = from.y; y <= to.y; y++) {
+    for (int x = from.x; x <= to.x; x++) {
+      if (texelFetch(u_squares, ivec2(x, y), 0).r > 0.5) return true;
+    }
+  }
+  return false;
+}
 void main() {
   ivec2 last = textureSize(u_tags, 0) - 1;
   ivec2 pixel = ivec2(gl_FragCoord.xy);
   pixel.y = (last.y + 1) / u_samples - 1 - pixel.y;
+  bool near = lined(pixel * u_samples, last);
   vec4 sum = vec4(0.0);
   for (int y = 0; y < u_samples; y++) {
     for (int x = 0; x < u_samples; x++) {
       ivec2 at = pixel * u_samples + ivec2(x, y);
-      vec4 line = inked(at, last);
+      vec4 line = near ? inked(at, last) : vec4(0.0);
       if (line.a > 0.0) {
         sum += line;
         continue;

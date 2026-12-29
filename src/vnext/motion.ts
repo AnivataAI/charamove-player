@@ -90,6 +90,8 @@ interface Moving extends PosedSurface {
   still?: boolean
   /** What goes with an arm, in the shared arm's space, and the arm it was last posed on. */
   onArm?: Float32Array
+  /** Its normals there. */
+  armNormal?: Float32Array
   posedOn?: PosedArm
 }
 
@@ -296,9 +298,14 @@ export class FigureMotion {
 
   private shade(): void {
     const light = lightOn(this.trunk.whole)
+    const lightArm = this.trunk.lightAt(ARM_LEVEL, light)
     for (const m of this.moving) {
       // A strand turns every way as it swings: it keeps the light it was drawn in.
       if (m.strand || m.ornament || m.still || this.skipped(m)) continue
+      if (m.armNormal) {
+        lightArm(m.onArm!, m.armNormal, this.placement[m.part.side!], m.facing, m.light)
+        continue
+      }
       normals(m.points, m.triangles, this.normal)
       facingLight(this.normal, m.facing, m.light, light)
     }
@@ -414,6 +421,7 @@ export class FigureMotion {
               bentFor = arm
               this.placeHand(m, arm, onArm)
             }
+            normals(onArm, m.triangles, m.armNormal ??= new Float32Array(points.length))
             m.posedOn = arm
           }
           points.set(onArm)

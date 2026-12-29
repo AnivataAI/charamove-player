@@ -9,6 +9,7 @@ import { BROAD, madeFigure, madeHand, SKIRTED, SLIGHT, TROUSERED } from './figur
 import { LegsMotion } from './legs'
 import { Lens } from './lens'
 import { readHandMesh, readSurfaces } from './load'
+import { facingLight, lightOn, normals } from './mesh'
 import { FigureMotion } from './motion'
 import { patchPose, standingPose, VNEXT_HAND_SHAPES } from './pose'
 import { StrandMotion } from './strand'
@@ -249,6 +250,28 @@ test('a whole mesh is carried as each of its points is, at every height and past
       const at = points.slice(o, o + 3)
       trunk.carrierAt(trunk.level(-at[1]!))(at)
       assert.ok(furthest(at, all.subarray(o, o + 3)) < 0.1, `at ${-points[o + 1]!}: ${furthest(at, all.subarray(o, o + 3))}`)
+    }
+  }
+})
+
+test('what goes with an arm is lit as its normals there say, breathing or not, on either side', () => {
+  for (const build of [BROAD, SLIGHT]) {
+    const { motion } = made(build)
+    for (const patch of [{ yaw: 22, side: 5, forward: -6, turn: 30 }, { yaw: -14, breath: 1 }]) {
+      motion.update(patchPose(standingPose(), { ...patch, left: RAISED }), 0)
+      let seen = 0
+      for (const { surface: { part }, points, triangles, light } of motion.surfaces) {
+        if (!['arm', 'hand', 'sleeve', 'cape', 'band'].includes(part.role)) continue
+        const [normal, now] = [new Float32Array(points.length), new Float32Array(light.length)]
+        normals(points, triangles, normal)
+        facingLight(normal, 1, now, lightOn(motion.trunk.whole))
+        const sign = Math.sign(now.reduce((sum, l, v) => sum + l * light[v]!, 0))
+        const off = Array.from(light, (l, v) => Math.abs(l - now[v]! * sign)).sort((a, b) => a - b)
+        // The breath steps where the figure's middle plane goes through it: that is no shape of its own to be lit.
+        assert.ok(off[Math.floor(off.length * 0.5)]! < 1e-5 && off[Math.floor(off.length * 0.95)]! < 0.02 && off.at(-1)! < ('breath' in patch ? 0.08 : 1e-4), `${part.name} is ${off.at(-1)} off`)
+        seen++
+      }
+      assert.ok(seen >= 4)
     }
   }
 })

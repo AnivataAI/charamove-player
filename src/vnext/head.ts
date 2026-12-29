@@ -255,6 +255,22 @@ function hiding({ back, hidden = [], ornaments = [] }: VnextHeadManifest, playba
   }
 }
 
+/** How the other player's canvas is laid out for a size, pixels to a unit of the package, and where on it the head can be. */
+interface Laid { across: number, down: number, left: number, top: number, right: number, bottom: number, wholeWidth: number, wholeHeight: number }
+
+/** By how much what is kept of a head's canvas grows at once, and the least that is kept about what is seen, in pixels: a moving head does not have it made anew each frame. */
+const KEPT_STEP = 128
+const KEPT_ABOUT = 16
+
+/** From where on, and how much, of a canvas's pixels to keep one way: at least those from `from` to `to`; `now` as long as that does and is not much more. */
+export function keptOf([low, high]: readonly [number, number], from: number, to: number, now: readonly [number, number]): readonly [number, number] {
+  const first = clamp(Math.floor(from) - 2, low, high - 1)
+  const last = clamp(Math.ceil(to) + 2, first + 1, high)
+  const size = Math.min(high - low, Math.ceil((last - first + 2 * KEPT_ABOUT) / KEPT_STEP) * KEPT_STEP)
+  if (now[0] <= first && now[0] + now[1] >= last && now[1] <= size + KEPT_STEP) return now
+  return [clamp(Math.floor((first + last - size) / 2), low, high - size), size]
+}
+
 /** The roles of a head's layers that are hair. */
 export const HAIR = /hair/
 
@@ -268,6 +284,9 @@ class StagePainter implements HeadPainter {
   private stored: HeadState | null = null
   private scale = 1
   private covered: Region
+  /** What of the canvas as it is laid out for the whole region is kept, in its pixels from its left and top: the region, and the part of it that can be seen. */
+  private laid: Laid | null = null
+  private part = { left: 0, top: 0, width: 0, height: 0 }
   /** The stage still being made. */
   private making: Anime25DStage<Anime25DBasicFigure> | null = null
   /** What is hidden for each of its pictures. */
@@ -374,21 +393,44 @@ class StagePainter implements HeadPainter {
     const top = Math.floor((region.y - place.y) / place.scale * down)
     const right = Math.ceil((region.x + region.w - place.x) / place.scale * across)
     const bottom = Math.ceil((region.y + region.h - place.y) / place.scale * down)
-    const [wholeWidth, wholeHeight] = [this.canvas.width, this.canvas.height]
-    this.canvas.width = right - left
-    this.canvas.height = bottom - top
-    this.canvas.getContext('webgl2')!.viewport(-left, bottom - wholeHeight, wholeWidth, wholeHeight)
-    this.fresh = false
-    this.covered = {
-      x: left / across * place.scale + place.x,
-      y: (top / down + HELD_BREATH * this.playback.anchors.faceScale) * place.scale + place.y,
-      w: (right - left) / across * place.scale,
-      h: (bottom - top) / down * place.scale,
-    }
+    this.laid = { across, down, left, top, right, bottom, wholeWidth: this.canvas.width, wholeHeight: this.canvas.height }
+    this.keep({ left, top, width: right - left, height: bottom - top })
+    this.covered = this.pictured()
   }
 
   region(): Region {
     return this.covered
+  }
+
+  /** Has the canvas hold that part of the layout, each of whose pixels stays what it is there. */
+  private keep(part: StagePainter['part']): void {
+    const { canvas, laid } = this
+    const { wholeWidth, wholeHeight } = laid!
+    if (canvas.width !== part.width) canvas.width = part.width
+    if (canvas.height !== part.height) canvas.height = part.height
+    canvas.getContext('webgl2')!.viewport(-part.left, part.top + part.height - wholeHeight, wholeWidth, wholeHeight)
+    this.part = part
+    this.fresh = false
+  }
+
+  frame(seen: Readonly<Region>): void {
+    if (!this.stage || !this.laid) return
+    const { covered, laid, part } = this
+    const [across, down] = [(laid.right - laid.left) / covered.w, (laid.bottom - laid.top) / covered.h]
+    const [left, width] = keptOf([laid.left, laid.right], laid.left + (seen.x - covered.x) * across, laid.left + (seen.x + seen.w - covered.x) * across, [part.left, part.width])
+    const [top, height] = keptOf([laid.top, laid.bottom], laid.top + (seen.y - covered.y) * down, laid.top + (seen.y + seen.h - covered.y) * down, [part.top, part.height])
+    if (left !== part.left || top !== part.top || width !== part.width || height !== part.height) this.keep({ left, top, width, height })
+  }
+
+  pictured(): Region {
+    if (!this.laid) return this.covered
+    const { part: { left, top, width, height }, laid: { across, down }, manifest: { place } } = this
+    return {
+      x: left / across * place.scale + place.x,
+      y: (top / down + HELD_BREATH * this.playback.anchors.faceScale) * place.scale + place.y,
+      w: width / across * place.scale,
+      h: height / down * place.scale,
+    }
   }
 
   update({ yaw, nod, roll }: HeadTurn, seconds: number, { cut, face, wind = 0 }: { cut?: boolean, face?: Partial<VnextFace>, wind?: number }): void {

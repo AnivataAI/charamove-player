@@ -288,7 +288,11 @@ export class VnextPlayer {
     const relief = head.relief ??= new HeadRelief(manifest, surfaces, painter.region())
     const place = headPlace(trunk, manifest.drawing, painter, relief.region)
     relief.carry(trunk, place, motion.surfaces)
-    return { painter, relief, place }
+    const { region } = relief
+    const times = place.w / region.w
+    const [across, down] = [this.canvas.width / view.scale, this.canvas.height / view.scale]
+    painter.frame({ x: (view.x - across / 2 - place.x) / times + region.x, y: (view.y - down / 2 - place.y) / times + region.y, w: across / times, h: down / times })
+    return { painter, relief, place, pictured: headPlace(trunk, manifest.drawing, painter, painter.pictured()) }
   }
 
   private viewNow(): VnextView {

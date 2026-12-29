@@ -11,6 +11,8 @@ export interface HeadSheet {
   painter: HeadPainter
   relief: HeadRelief
   place: Readonly<Region>
+  /** And where the part of it lies that they cover. */
+  pictured: Readonly<Region>
 }
 
 export class HeadCard {
@@ -87,12 +89,13 @@ export class HeadCard {
   }
 
   /** Lays what hangs behind the figure, or the rest, over what is there where it is nearer. */
-  lay(half: 'back' | 'front', { relief, place }: HeadSheet, view: readonly [number, number, number, number], size: { width: number, height: number }): void {
+  lay(half: 'back' | 'front', { relief, place, pictured }: HeadSheet, view: readonly [number, number, number, number], size: { width: number, height: number }): void {
     const { gl, program: { program, at } } = this
     const picture = this.picture(half)
     if (!picture) return
     gl.useProgram(program)
     gl.uniform4f(at.u_place!, place.x, place.y, place.w, place.h)
+    gl.uniform4f(at.u_pictured!, pictured.x, pictured.y, pictured.w, pictured.h)
     gl.uniform4f(at.u_view!, ...view)
     gl.uniform2f(at.u_size!, size.width, size.height)
     gl.bindVertexArray(this.vao)

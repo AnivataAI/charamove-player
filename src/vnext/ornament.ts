@@ -370,16 +370,28 @@ export class OrnamentMotion implements OrnamentShown {
       const at = piece ? Math.min(pieces.length - 1, piece[v]!) : 0
       const i = Math.floor(at)
       const t = at - i
-      const next = t > 0 ? i + 1 : i
-      const [m, n] = [pieces[i]!, pieces[next]!]
-      const [x, y, z] = [positions[o]!, positions[o + 1]!, positions[o + 2]!]
-      for (let r = 0; r < 3; r++) {
-        const a = m[r * 4]! * x + m[r * 4 + 1]! * y + m[r * 4 + 2]! * z + m[r * 4 + 3]!
-        points[o + r] = t > 0 ? a + (n[r * 4]! * x + n[r * 4 + 1]! * y + n[r * 4 + 2]! * z + n[r * 4 + 3]! - a) * t : a
+      const m = pieces[i]!
+      const l = lights[i]!
+      const x = positions[o]!
+      const y = positions[o + 1]!
+      const z = positions[o + 2]!
+      const px = m[0]! * x + m[1]! * y + m[2]! * z + m[3]!
+      const py = m[4]! * x + m[5]! * y + m[6]! * z + m[7]!
+      const pz = m[8]! * x + m[9]! * y + m[10]! * z + m[11]!
+      const lit = normal[o]! * l[0]! + normal[o + 1]! * l[1]! + normal[o + 2]! * l[2]!
+      if (t === 0) {
+        points[o] = px
+        points[o + 1] = py
+        points[o + 2] = pz
+        light[v] = lit
+        continue
       }
-      const [a, b] = [lights[i]!, lights[next]!]
-      const lit = (l: number[]) => normal[o]! * l[0]! + normal[o + 1]! * l[1]! + normal[o + 2]! * l[2]!
-      light[v] = t > 0 ? lit(a) + (lit(b) - lit(a)) * t : lit(a)
+      const n = pieces[i + 1]!
+      const k = lights[i + 1]!
+      points[o] = px + (n[0]! * x + n[1]! * y + n[2]! * z + n[3]! - px) * t
+      points[o + 1] = py + (n[4]! * x + n[5]! * y + n[6]! * z + n[7]! - py) * t
+      points[o + 2] = pz + (n[8]! * x + n[9]! * y + n[10]! * z + n[11]! - pz) * t
+      light[v] = lit + (normal[o]! * k[0]! + normal[o + 1]! * k[1]! + normal[o + 2]! * k[2]! - lit) * t
     }
   }
 }

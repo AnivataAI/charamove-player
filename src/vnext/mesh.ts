@@ -1,5 +1,7 @@
 // What a surface that moves on the processor needs each frame: its normals, and how far it faces the light it was drawn in.
 
+import type { Vec3 } from './math'
+
 /** Where the drawing's light comes from. */
 export const LIGHT = [-0.38, 0.52, 0.765] as const
 
@@ -35,12 +37,12 @@ export function normals(points: Float32Array, triangles: Uint16Array, out: Float
 }
 
 /** Where the light comes from for a figure that has turned by `whole`, a cosine and sine, as it was before it turned. */
-export function lightOn([c, s]: readonly [number, number]): readonly [number, number, number] {
+export function lightOn([c, s]: readonly [number, number]): Readonly<Vec3> {
   return [LIGHT[0] * c - LIGHT[2] * s, LIGHT[1], LIGHT[0] * s + LIGHT[2] * c]
 }
 
 /** How far each vertex faces the light, −1…1, from normals(); `facing` is −1 for a mesh wound inside out. */
-export function facingLight(normal: Float32Array, facing: number, out: Float32Array, light: readonly [number, number, number] = LIGHT): void {
+export function facingLight(normal: Float32Array, facing: number, out: Float32Array, light: Readonly<Vec3> = LIGHT): void {
   const [lx, ly, lz] = light
   for (let v = 0, i = 0; v < out.length; v++, i += 3) {
     const x = normal[i]!

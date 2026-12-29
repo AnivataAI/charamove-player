@@ -16,7 +16,7 @@ import { Lens } from './lens'
 import { clamp, onLine, smoothstep, transform } from './math'
 import { holderOf, overDrawing } from './neck'
 import { axisOf, onNearHalf, takenAlong } from './round'
-import { BEHIND_ALL, finishFragment, handFragment, KIND, linesFragment, ornamentFragment, SURFACE_VERTEX, surfaceFragment, TRAIT, WHOLE_VERTEX } from './shaders'
+import { BEHIND_ALL, finishFragment, handFragment, KIND, linesFragment, ornamentFragment, SQUARE, squaresFragment, SURFACE_VERTEX, surfaceFragment, TRAIT, WHOLE_VERTEX } from './shaders'
 
 /** Where the canvas looks: the drawing's point at its middle (figure x, drawing y), and canvas pixels to a drawing unit. */
 export interface VnextView { x: number, y: number, scale: number }
@@ -58,7 +58,7 @@ interface Drawn {
   /** Of one half hidden in hair, which places of the drawing its vertices are over, and the card's buffer of them. */
   over?: { buffer: WebGLBuffer, places: Float32Array }
 }
-interface Target { width: number, height: number, color: WebGLTexture, tags: WebGLTexture, lines: WebGLTexture, depth: WebGLRenderbuffer, frame: WebGLFramebuffer, lineFrame: WebGLFramebuffer }
+interface Target { width: number, height: number, color: WebGLTexture, tags: WebGLTexture, lines: WebGLTexture, squares: WebGLTexture, depth: WebGLRenderbuffer, frame: WebGLFramebuffer, lineFrame: WebGLFramebuffer, squareFrame: WebGLFramebuffer }
 
 export class VnextRenderer {
   private readonly surface: Program
@@ -68,6 +68,7 @@ export class VnextRenderer {
   /** What a painted head is drawn with, once there is one. */
   private sheet: HeadCard | null = null
   private readonly lines: Program
+  private readonly squares: Program
   private readonly finish: Program
   private readonly textures: WebGLTexture[] = []
   private readonly atlas: WebGLTexture
@@ -95,6 +96,7 @@ export class VnextRenderer {
       this.hand = makeProgram(gl, SURFACE_VERTEX, handFragment)
       if (motion.surfaces.some(s => s.ornament)) this.ornament = makeProgram(gl, SURFACE_VERTEX, ornamentFragment)
       this.lines = makeProgram(gl, WHOLE_VERTEX, linesFragment)
+      this.squares = makeProgram(gl, WHOLE_VERTEX, squaresFragment)
       this.finish = makeProgram(gl, WHOLE_VERTEX, finishFragment)
       this.whole = gl.createVertexArray()!
       this.atlas = this.texture(figure.atlas)
@@ -201,16 +203,17 @@ export class VnextRenderer {
     const { gl } = this
     if (this.target?.width === width && this.target.height === height) return this.target
     this.dropTarget()
-    const texture = (format: number) => {
+    const texture = (format: number, [across, down] = [width, height]) => {
       const made = gl.createTexture()
       gl.bindTexture(gl.TEXTURE_2D, made)
-      gl.texStorage2D(gl.TEXTURE_2D, 1, format, width, height)
+      gl.texStorage2D(gl.TEXTURE_2D, 1, format, across!, down!)
       sampling(gl, gl.NEAREST)
       return made
     }
     const color = texture(gl.RGBA8)
     const tags = texture(gl.R32UI)
     const lines = texture(gl.R8)
+    const squares = texture(gl.R8, [Math.ceil(width / SQUARE), Math.ceil(height / SQUARE)])
     const depth = gl.createRenderbuffer()
     gl.bindRenderbuffer(gl.RENDERBUFFER, depth)
     gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, width, height)
@@ -223,7 +226,10 @@ export class VnextRenderer {
     const lineFrame = gl.createFramebuffer()
     gl.bindFramebuffer(gl.FRAMEBUFFER, lineFrame)
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, lines, 0)
-    this.target = { width, height, color, tags, lines, depth, frame, lineFrame }
+    const squareFrame = gl.createFramebuffer()
+    gl.bindFramebuffer(gl.FRAMEBUFFER, squareFrame)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, squares, 0)
+    this.target = { width, height, color, tags, lines, squares, depth, frame, lineFrame, squareFrame }
     return this.target
   }
 
@@ -301,12 +307,19 @@ export class VnextRenderer {
     gl.uniform4uiv(this.lines.at['u_traits[0]']!, this.traits)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
 
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.squareFrame)
+    gl.viewport(0, 0, Math.ceil(target.width / SQUARE), Math.ceil(target.height / SQUARE))
+    gl.useProgram(this.squares.program)
+    this.bind(0, target.lines, this.squares.at.u_lines!)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     gl.viewport(0, 0, width, height)
     gl.useProgram(this.finish.program)
     this.bind(0, target.tags, this.finish.at.u_tags!)
     this.bind(1, target.color, this.finish.at.u_colors!)
     this.bind(2, target.lines, this.finish.at.u_lines!)
+    this.bind(3, target.squares, this.finish.at.u_squares!)
     gl.uniform4uiv(this.finish.at['u_traits[0]']!, this.traits)
     gl.uniform1i(this.finish.at.u_samples!, samples)
     gl.uniform1i(this.finish.at.u_pen!, Math.min(WIDEST_PEN, Math.max(1, Math.round(0.62 * scale))))
@@ -368,7 +381,7 @@ export class VnextRenderer {
       if (!ornament || !posed.ornament!.shown) continue
       const held = head?.painter.ornaments.find(({ key }) => key === ornament.key)
       if ((held?.behind ?? false) !== behind) continue
-      const { x, y, w, h } = head?.place ?? { x: 0, y: 0, w: 1, h: 1 }
+      const { x, y, w, h } = head?.pictured ?? { x: 0, y: 0, w: 1, h: 1 }
       const over = held?.over ? this.sheet?.picture(held.over) : null
       const face = !behind && head?.painter.holding().ornaments[holderOf(head.painter.ornaments, ornament)]?.past ? this.sheet?.picture('face') : null
       const ears = held?.ears ? this.sheet?.picture('ears') : null
@@ -522,10 +535,11 @@ export class VnextRenderer {
   private dropTarget(): void {
     const { gl, target } = this
     if (!target) return
-    for (const texture of [target.color, target.tags, target.lines]) gl.deleteTexture(texture)
+    for (const texture of [target.color, target.tags, target.lines, target.squares]) gl.deleteTexture(texture)
     gl.deleteRenderbuffer(target.depth)
     gl.deleteFramebuffer(target.frame)
     gl.deleteFramebuffer(target.lineFrame)
+    gl.deleteFramebuffer(target.squareFrame)
     this.target = null
   }
 
@@ -540,7 +554,7 @@ export class VnextRenderer {
     this.drawn.length = 0
     for (const texture of this.textures) gl.deleteTexture(texture)
     this.textures.length = 0
-    for (const made of [this.surface, this.hand, this.ornament, this.lines, this.finish]) {
+    for (const made of [this.surface, this.hand, this.ornament, this.lines, this.squares, this.finish]) {
       if (made) gl.deleteProgram(made.program)
     }
     if (this.whole) gl.deleteVertexArray(this.whole)

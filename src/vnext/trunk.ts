@@ -244,6 +244,39 @@ export class TrunkMotion {
     }
   }
 
+  /**
+   * How far what carrierAt() carries faces the light there, from its normals before that: `points` and `normal`, of any
+   * length, are as they were given to it with `before`. What stays as it is on an arm needs no new normals so.
+   */
+  lightAt(level: number, light: Readonly<Vec3>): (points: Float32Array, normal: Float32Array, before: Affine, facing: number, out: Float32Array) => void {
+    const [up, yawShare, breathShare, , hipsLean] = this.sharesAt(level)
+    // The light as it is seen from before the trunk turned it.
+    const m = this.turn(up, yawShare, hipsLean)
+    const [lx, ly, lz] = [0, 1, 2].map(i => m[i]! * light[0] + m[4 + i]! * light[1] + m[8 + i]! * light[2]) as Vec3
+    // The breath makes it a little broader and, up to where it is deepest, a little deeper.
+    const breath = this.pose.breath * breathShare
+    const broader = 1 + breath * 0.012
+    const deeper = 1 + breath * 0.1
+    return (points, normal, before, facing, out) => {
+      const [a, b, c, , e, f, g, , i, j, k, l] = Array.from(before) as [number, number, number, number, number, number, number, number, number, number, number, number]
+      // Normals go by the cofactors, which also turn them over where a side is the other mirrored.
+      const [na, nb, nc] = [f * k - g * j, g * i - e * k, e * j - f * i]
+      const [ne, nf, ng] = [c * j - b * k, a * k - c * i, b * i - a * j]
+      const [ni, nj, nk] = [b * g - c * f, c * e - a * g, a * f - b * e]
+      for (let v = 0, o = 0; v < out.length; v++, o += 3) {
+        const px = normal[o]!
+        const py = normal[o + 1]!
+        const pz = normal[o + 2]!
+        const depth = i * points[o]! + j * points[o + 1]! + k * points[o + 2]! + l
+        const deep = depth > 0 && depth < 63 ? deeper : 1
+        const x = (na * px + nb * py + nc * pz) * deep
+        const y = (ne * px + nf * py + ng * pz) * deep * broader
+        const z = (ni * px + nj * py + nk * pz) * broader
+        out[v] = facing * (x * lx + y * ly + z * lz) / (Math.sqrt(x * x + y * y + z * z) || 1)
+      }
+    }
+  }
+
   /** Turns the point at `out[o]` with the head, `share` of the way, before the trunk carries it. */
   turnHead(out: Float32Array | Float64Array, o: number, share: number): void {
     const m = this.headTurn
