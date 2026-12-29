@@ -3,6 +3,7 @@ import type { LooseState } from './motion'
 import type { VnextPose } from './pose'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { HEAD_NOD_RADIANS } from '../head/headTurn'
 import { offOutline } from './bodies'
 import { ADORNED, BROAD, madeFigure, madeHand } from './figure.test-support'
 import { readHandMesh, readSurfaces } from './load'
@@ -279,6 +280,27 @@ test('a painted head takes them where it has taken the place each was painted at
   assert.ok(Math.abs((-y - cy) * size - (-seat.at[1] - cy) * own - 5) < 1e-6)
 })
 
+test('glasses told how far they are nodded are so with the head up and down, and half as far with it half way', () => {
+  const { motion, manifest } = made()
+  motion.update(standingPose(), 0)
+  const { ornament } = manifest.parts.find(p => p.name === 'pin')!
+  const worn: VnextOrnament = { ...ornament!, seat: { at: [manifest.drawing.center[0], -200, 60], out: [0, 0, 1], up: [0, 1, 0] } }
+  const at: [number, number][] = [[manifest.drawing.center[0] - 30, 200], [manifest.drawing.center[0] + 30, 200]]
+  /** How far what faces the viewer is nodded then, the way down more than none. */
+  const nodded = (nod: number, fit: boolean, nods?: [number, number]) => {
+    const holder = { ...painter(manifest), ornaments: [{ key: worn.key, at, behind: false, over: null, ears: false, arms: [false, false] as const }], holding: () => ({ turn: { yaw: 0, nod, roll: 0 }, ornaments: [{ key: worn.key, moved: [[0, 0], [0, 0]] as [number, number][], past: false, fit }] }) }
+    const hold = headHold(motion.trunk, manifest.drawing, holder)({ ...worn, ...(nods && { nods }) })!
+    return Math.atan2(-hold[1 * 4 + 2]!, hold[2 * 4 + 2]!)
+  }
+  const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} not ${b}`)
+  for (const nod of [-HEAD_NOD_RADIANS, -0.07, 0, 0.1, HEAD_NOD_RADIANS]) {
+    near(nodded(nod, true), nod)
+    near(nodded(nod, true, [0.5, 0.6]), nod / HEAD_NOD_RADIANS * (nod < 0 ? 0.5 : 0.6))
+    // What is held by one layer goes as the head.
+    near(nodded(nod, false, [0.5, 0.6]), nod)
+  }
+})
+
 test('glasses are as far across as the eyes are painted, and lean as they do', () => {
   const { motion, manifest } = made()
   motion.update(standingPose(), 0)
@@ -314,6 +336,12 @@ test('glasses are as far across as the eyes are painted, and lean as they do', (
   for (const c of [0, 1, 2]) assert.ok(Math.abs(Math.hypot(chain[c]!, chain[4 + c]!, chain[8 + c]!) - 1) < 1e-9)
   transform(chain, ...pin).forEach((v, c) => assert.ok(Math.abs(v - transform(hold, ...pin)[c]!) < 1e-9))
   hung(moves).forEach((v, i) => assert.ok(Math.abs(v - hold[i]!) < 1e-9))
+  // It is nodded as far as what it hangs from, which alone tells how far.
+  const nodding = { ...holder(moves), holding: () => ({ turn: { yaw: 25 * DEG, nod: -HEAD_NOD_RADIANS, roll: 0 }, ornaments: [{ key: worn.key, moved: moves, past: false, fit: true }] }) }
+  const glasses = { ...worn, nods: [0.5, 0.6] as [number, number] }
+  const nodded = headHold(motion.trunk, manifest.drawing, nodding, [glasses])
+  const [frame, hanging] = [nodded(glasses)!, nodded({ ...worn, key: 'chain', from: worn.key, swing: { ...swing!, joints: [pin, [cx + 85, -260, 30]] } })!]
+  transform(hanging, ...pin).forEach((v, c) => assert.ok(Math.abs(v - transform(frame, ...pin)[c]!) < 1e-9))
   // Eyes told to be nowhere near where they can be do not crush it, nor pull it out.
   const wide = (apart: number) => {
     const m = hung([[0, 0], [apart - (at[1]![0] - at[0]![0]), 0]])

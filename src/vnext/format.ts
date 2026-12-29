@@ -137,6 +137,10 @@ export interface VnextOrnament {
   armsUnder?: [string[] | null, string[] | null]
   /** Of glasses: what the ear looks like without the end of the arm that was painted on it, for the left arm and the right one; null for none. A head is packed with them (head.ts). */
   armTips?: [VnextArmTip | null, VnextArmTip | null]
+  /** Of glasses: how far they are nodded, in radians, with the head all the way up, and all the way down. Without it, as far as the head is. */
+  nods?: [number, number]
+  /** Of one with a picture of its own: so many drawing pixels below that is the same as it looks once the head is turned aside. */
+  turned?: number
   /** For one half hidden in the hair, as fine as its picture unless `windowFine` says otherwise: opaque where the hair leaves it to be seen. It stays on the head while the ornament swings. */
   window?: VnextPicture
   /** Texels of `window` to a drawing pixel. */
@@ -391,7 +395,7 @@ function readOutline(outline: Json, pieces: number, field: string): void {
 }
 
 /** What the player relies on of an ornament. */
-function readOrnament(value: unknown, atlas: Json, drawn: VnextAccessor, bytes: number, field: string): Json {
+function readOrnament(value: unknown, atlas: Json, drawn: VnextAccessor, bytes: number, field: string, own: unknown): Json {
   const { count } = drawn
   const o = object(value, field)
   if (typeof o.key !== 'string' || o.key === '') throw new VnextPackageError(`${field}.key`, 'This figure package has an ornament without a key')
@@ -430,6 +434,15 @@ function readOrnament(value: unknown, atlas: Json, drawn: VnextAccessor, bytes: 
       numbers([(tip as Json).fine], 1, `${field}.armTips[${i}].fine`)
       above((tip as Json).fine, 0, `${field}.armTips[${i}].fine`)
     })
+  }
+  if (o.nods !== undefined) {
+    numbers(o.nods, 2, `${field}.nods`)
+    if ((o.nods as number[]).some(nod => nod < 0 || nod > 1)) throw new VnextPackageError(`${field}.nods`, 'This figure package has glasses nodded further than a head goes')
+  }
+  if (o.turned !== undefined) {
+    numbers([o.turned], 1, `${field}.turned`)
+    above(o.turned, 0, `${field}.turned`)
+    if (!o.ownPicture || (o.turned as number) * (o.fine as number) >= (object(own, `${field}.turned`).h as number)) throw new VnextPackageError(`${field}.turned`, 'This figure package has a second picture of an ornament where there is none')
   }
   if (o.swing === undefined) {
     if (o.sides !== undefined) throw new VnextPackageError(`${field}.sides`, 'This figure package has sides on an ornament that does not hang')
@@ -579,7 +592,7 @@ export function readVnextManifest(value: unknown): VnextManifest {
       rising(p.neck as [number, ...number[]][], `${field}.neck`)
     }
     if ((role === 'ornament') !== (p.ornament !== undefined)) throw new VnextPackageError(`${field}.ornament`, 'This figure package has an ornament that is not one')
-    if (role === 'ornament') readOrnament(p.ornament, atlas, p.drawn as VnextAccessor, bytes, `${field}.ornament`)
+    if (role === 'ornament') readOrnament(p.ornament, atlas, p.drawn as VnextAccessor, bytes, `${field}.ornament`, p.picture)
     if (role === 'charm') numbers(p.pin, 3, `${field}.pin`)
     if (strand) {
       if (!['trunk', 'head', 'arm'].includes(strand.from as string) || ![strand.rows, strand.columns].every(n => Number.isInteger(n) && (n as number) > 0) || (strand.rows as number) * (strand.columns as number) !== count) throw new VnextPackageError(`${field}.strand`, 'This figure package has a broken strand')

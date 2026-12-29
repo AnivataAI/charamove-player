@@ -215,6 +215,13 @@ test('an ornament that could not be held or swung is refused', () => {
   for (const wrong of [[null], 'none', {}]) assert.equal(refused('pin', o => o.armTips = wrong), `${pin}.armTips`)
   assert.equal(refused('pin', (o, m) => o.armTips = [{ ...part(m, 'pin').picture, u: m.atlas.width, fine: 4 }, null]), `${pin}.armTips[0]`)
   for (const fine of [undefined, 0]) assert.equal(refused('pin', (o, m) => o.armTips = [null, { ...part(m, 'pin').picture, fine }]), `${pin}.armTips[1].fine`)
+  // How far they are nodded, and how they look once turned.
+  assert.equal(refused('pin', o => o.nods = [0.5, 0.6]), 'nothing')
+  for (const wrong of [[0.5], [-0.1, 0.5], [0.5, 1.1], 0.5, [0.5, null]]) assert.equal(refused('pin', o => o.nods = wrong), `${pin}.nods`)
+  assert.equal(refused('pin', o => Object.assign(o, { ownPicture: true, turned: 4 })), 'nothing')
+  // That is within its picture, or all of it would come out as the last row.
+  assert.equal(refused('pin', (o, m) => Object.assign(o, { ownPicture: true, turned: part(m, 'pin').picture!.h / o.fine })), `${pin}.turned`)
+  for (const wrong of [{ turned: 4 }, { ownPicture: true, turned: 0 }, { ownPicture: true, turned: 'x' }]) assert.equal(refused('pin', o => Object.assign(o, wrong)), `${pin}.turned`)
   assert.equal(refused('drop', o => o.from = 'another'), 'parts')
   assert.equal(refused('drop', o => o.from = 'drop'), 'parts')
   assert.equal(refused('drop', o => o.sides.count--), `${drop}.sides`)

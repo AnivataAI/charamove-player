@@ -53,6 +53,10 @@ export interface SceneOrnament {
    * it, told as `window` is: `x` and `y` in the drawing, `f` texels to a pixel of that, opaque where the end is.
    */
   arms?: { x: number, front?: number, under?: string[], tip?: ArmImage }[]
+  /** Of glasses: degrees they are nodded with the head all the way up, and down. */
+  nods?: [number, number]
+  /** Rows of `tex` below which it is as the head turned aside has it. */
+  asideRows?: number
   /** Where the hair leaves one that is half hidden in it to be seen: told as `tex` is, but always by the drawing. */
   window?: { x: number, y: number, w: number, h: number, f?: number }
 }
@@ -125,6 +129,7 @@ export function ornamentOf(p: SceneOrnament, all: readonly SceneOrnament[], vert
     // The atlas keeps the same object, to say later where in it the picture is.
     tips[side] = Object.assign(pack(tip), { fine: tip.f! })
   }
+  if (p.asideRows !== undefined && !own) throw new Error(`${p.key}: how it looks once turned, in a picture that is not its own`)
   const ornament: VnextOrnament = {
     key: p.key,
     seat: { at: high(seat.at), out: seat.out, up: seat.up },
@@ -138,6 +143,8 @@ export function ornamentOf(p: SceneOrnament, all: readonly SceneOrnament[], vert
     ...(fronts.some(share => share > 0) && { armFronts: fronts }),
     ...(unders.some(Boolean) && { armsUnder: unders }),
     ...(tips.some(Boolean) && { armTips: tips }),
+    ...(p.nods && { nods: p.nods.map(nod => nod * Math.PI / 180) as [number, number] }),
+    ...(p.asideRows !== undefined && { turned: p.asideRows }),
     ...(p.window?.f !== undefined && p.window.f !== fine && { windowFine: p.window.f }),
     ...(joints && {
       swing: {

@@ -412,6 +412,7 @@ export class VnextRenderer {
         gl.uniform1f(at.u_windowFine!, windowFine)
       }
       gl.uniform1f(at.u_sided!, posed.ornament!.sided)
+      gl.uniform2f(at.u_turned!, ornament.turned ?? 0, ornament.turned && head ? smoothstep(0, 0.18, Math.abs(head.painter.holding().turn.yaw)) : 0)
       gl.uniform2i(at.u_tag!, ...drawn.tag)
       // What is on a thing that goes round the head goes behind that where the thing does, and is as much nearer before it.
       const ring = behind ? undefined : this.drawn.find(({ round, part, posed }) => round && posed.ornament!.shown && (part.ornament!.key === ornament.key || part.ornament!.key === ornament.from))

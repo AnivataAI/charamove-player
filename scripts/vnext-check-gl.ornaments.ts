@@ -63,6 +63,23 @@ async function worn(figure: VnextFigure, alpha: number, without: readonly string
   return { ...figure, atlas: await atlasBitmap(new ImageData(data, width, height)), blood: null, surfaces } as VnextFigure
 }
 
+/** `figure`, all worn on its head in one colour (`worn`), with a second picture of `name` in red right below its own, for a turned head. */
+async function turnedAside(figure: VnextFigure, name: string): Promise<VnextFigure> {
+  const { width, height } = figure.manifest.atlas
+  const canvas = new OffscreenCanvas(width, height)
+  const context = canvas.getContext('2d')!
+  context.drawImage(figure.atlas, 0, 0)
+  const surfaces = figure.surfaces.map((surface) => {
+    if (surface.part.name !== name) return surface
+    const { ornament, picture } = surface.part
+    const { u, v, w, h } = picture!
+    context.fillStyle = 'rgb(230 20 40)'
+    context.fillRect(u, v + h, w, h)
+    return { ...surface, part: { ...surface.part, picture: { ...picture!, h: 2 * h }, ornament: { ...ornament!, ownPicture: true, turned: h / ornament!.fine } } }
+  })
+  return { ...figure, atlas: await createImageBitmap(canvas), surfaces }
+}
+
 /** The made-up head with an ear-ring beside its face, to the picture's right; or with an ear there under the face as well, and a lock over all of it. */
 function ringed(head: Anime25DPlaybackDocument, eared = false): Anime25DPlaybackDocument {
   const made = structuredClone(head)
@@ -185,6 +202,23 @@ export async function ornaments(figure: VnextFigure, hand: VnextHand, plainHead:
     const [x, y] = middleOf(without, turned)
     tell(`ornaments on a painted head turned ${what}`, seen, seen > count * 0.5 && Math.hypot(x - b[0], y - b[1]) > 4)
   }
+  // One with a second picture below its own has that once the head is turned, to either side, and nothing of it before.
+  const aside = await turnedAside(full!, 'pin')
+  const red = async (yaw: number) => {
+    const [as, to] = [await draw(full!, { head: { yaw } }, before), await draw(aside, { head: { yaw } }, before)]
+    let [most, less, clear] = [0, 0, 0]
+    for (let i = 0; i < to.length; i += 4) {
+      most += Number(to[i]! - as[i]! > 120)
+      less += Number(to[i]! - as[i]! > 30 && to[i]! - as[i]! <= 120)
+      clear += Number(to[i + 3] !== as[i + 3])
+    }
+    return [most, less, clear, differing(as, to, 0)] as const
+  }
+  const [ahead, half_, right, left] = [await red(0), await red(5), await red(20), await red(-20)]
+  tell('the picture of a turned head, straight on', ahead[3], ahead[3] === 0)
+  tell('on its way there', half_[1], half_[1] > 200 && half_[0] === 0 && half_[2] === 0)
+  tell('turned to the right', right[0], right[0] > 200 && right[2] === 0)
+  tell('turned to the left', left[0], left[0] > 200 && left[2] === 0)
   // What hangs on an ear goes behind the face as that ear turns away, and only then.
   // One layer may show the rings of both ears: which ear it is, is told by the place.
   const { face } = playback.anchors

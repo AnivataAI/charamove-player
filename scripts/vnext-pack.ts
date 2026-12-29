@@ -523,7 +523,7 @@ function packFigure(from: string, out: string, webp: number | null): void {
       // A head has no blood on it, and what hangs there does not say so.
       for (const image of [p.tex!, p.window]) { if (image) image.b = -1
 }
-      const picture = atlas.add(p.tex!, ...(p.stride ? [whole(p.tex!)] : []))
+      const picture = atlas.add(p.tex!, ...(p.stride || made.part.ornament?.turned ? [whole(p.tex!)] : []))
       // The atlas keeps the same object, to say later where in it the picture is.
       Object.assign(picture, made.place(picture))
       if (p.window) {

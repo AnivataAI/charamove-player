@@ -401,6 +401,7 @@ in float v_way;          // how far back along its arm: 1 to 2, less than none o
 uniform Picture u_picture;
 uniform float u_fine;    // texels to a drawing pixel
 uniform float u_sided;   // how far it has turned to a side
+uniform vec2 u_turned;   // how far below its picture the one for a turned head is, and how much of that is seen
 uniform ivec2 u_tag;
 uniform vec4 u_view;
 uniform sampler2D u_over;    // the hair that lies over it
@@ -421,21 +422,29 @@ uniform bool u_windowed;     // whether it has such a window
 uniform float u_windowFine;  // the window's texels to a drawing pixel
 layout(location = 0) out vec4 o_color;
 layout(location = 1) out uint o_tag;
-vec4 painted(vec2 drawn) {
+// What is painted there, of the rows of the picture from one to another: what is on the others is no part of it.
+vec4 painted(vec2 drawn, float first, float end) {
   vec2 at = (drawn - u_picture.place.xy) * u_fine + 0.5 * u_fine;
-  return textureLod(u_atlas, (clamp(at, vec2(0.5), u_picture.place.zw - 0.5) + u_picture.at) / vec2(textureSize(u_atlas, 0)), 0.0);
+  return textureLod(u_atlas, (clamp(at, vec2(0.5, first + 0.5), vec2(u_picture.place.z, end) - 0.5) + u_picture.at) / vec2(textureSize(u_atlas, 0)), 0.0);
+}
+// From one colour to another, each by as much as there is of it: what is clear has none to give.
+vec4 between(vec4 from, vec4 to, float share) {
+  float alpha = mix(from.a, to.a, share);
+  return alpha > 0.0 ? vec4(mix(from.rgb * from.a, to.rgb * to.a, share) / alpha, alpha) : from;
+}
+// The same of the whole picture, gone over into how it looks with the head turned as far as that is.
+vec4 shown(vec2 drawn) {
+  float half_ = u_turned.x * u_fine;
+  vec4 color = painted(drawn, 0.0, half_ > 0.0 ? half_ : u_picture.place.w);
+  return u_turned.y > 0.0 ? between(color, painted(drawn + vec2(0.0, u_turned.x), half_, u_picture.place.w), u_turned.y) : color;
 }
 void main() {
   // What is all at 1 may come out a little under it.
   bool apart = v_way < -0.999 ? -v_way < u_apart.x : v_way > 0.999 && v_way < u_apart.y;
   if (apart != (u_apart.z > 0.5)) discard;
-  vec4 color = painted(v_drawn.xy);
+  vec4 color = shown(v_drawn.xy);
   float share = v_repaint.y * u_sided;
-  if (share > 0.004) {
-    vec4 side = painted(vec2(v_repaint.x, v_drawn.y));
-    float alpha = mix(color.a, side.a, share);
-    if (alpha > 0.0) color = vec4(mix(color.rgb * color.a, side.rgb * side.a, share) / alpha, alpha);
-  }
+  if (share > 0.004) color = between(color, shown(vec2(v_repaint.x, v_drawn.y)), share);
   vec2 seen = gl_FragCoord.xy / u_view.zw + u_view.xy;
   if (u_windowed) {
     vec2 in_ = (v_over - u_window.place.xy) * u_windowFine;

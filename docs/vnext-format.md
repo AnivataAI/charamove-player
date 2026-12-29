@@ -190,6 +190,8 @@ space as it was drawn. It is taken along by the head as one stiff piece, by wher
 | `armFronts` | optional, of glasses: two numbers from 0 to 1, for the arm on the picture's left and the one on its right. So much of the arm, from its hinge on and by how far back it goes, lies before the hair on a painted head. 0 for none; without the field it is none of either |
 | `armsUnder` | optional, of glasses: two, for the arm on the picture's left and the one on its right, each the names of those layers of a painted head's hair that this arm goes under, before all the rest of it, once the head is turned to show it; an empty list for one before all of the hair, `null` for one that goes as without the field. `vnext-pack head` takes it into the head's package (§6); the player reads it there alone |
 | `armTips` | optional, of glasses whose arm was painted once more where it comes out of the hair, on the ear: two, for the arm on the picture's left and the one on its right, each `null` or a picture of the ear without that, as `picture` is told and with `fine` texels to a drawing pixel, as opaque as it is to go over what was painted. `vnext-pack head` lays it on the head's ears (§6); the player reads it there alone |
+| `nods` | optional, of glasses: two angles from 0 to 1 radian, how far they are nodded with a painted head all the way up, and all the way down; between those as much of it as the head is nodded then, and what hangs from them with them. It counts where that head holds them by both eyes (`by`, §6); else, and without the field, they are nodded as far as the head |
+| `turned` | optional, with `ownPicture`, for a painted head: a number above 0, less than that picture is high. So many pixels further down that picture has it once more, as it looks with the head turned aside, and nothing of that is above; it goes over into that from 0 to 10.3° of the head's turn to either side |
 | `window` | optional, a picture cut from the drawing, as fine as `picture` or with `windowFine` texels to a drawing pixel: opaque where hair leaves it to be seen, for one half hidden in hair that is in no layer of its own. It stays on the head while the ornament swings |
 | `swing` | for one that hangs, below |
 | `sides` | with `swing`, accessor, 2 to a vertex: the drawing x its colour is taken from once it is turned, further in than the edge it was drawn with, and how far it goes over to that, 0 to 1 |
@@ -333,7 +335,7 @@ drawn as ever, and a page that does not import `src/vnext/head.ts` does not carr
   head does not hold is not drawn: the head shows it painted. `over` says nothing of one that is `behind`.
   Glasses have two points in `at`, one at each eye, and `by`, the names of the two layers that show those eyes. The eyes of a
   turned head are painted by keys of their own, not as the skin about them goes, so glasses go by these: they turn as far as
-  the head, are then narrowed across until they are as far across as the eyes are painted, by no more than 1.4 times either
+  the head, nod as far as their `nods` say, are then narrowed across until they are as far across as the eyes are painted, by no more than 1.4 times either
   way, and lean as the line between the eyes does. Their height stays as it is, and what swings from them is not narrowed. A blink or a glance does not move them.
   Without such keys they go with `layer`.
   What of glasses goes on back along the head, their arms, goes behind the ears where those are layers under the face: the
