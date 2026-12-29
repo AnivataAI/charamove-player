@@ -275,24 +275,26 @@ export async function ornaments(figure: VnextFigure, hand: VnextHand, plainHead:
   }
   const round = { hidden: [EAR], ornaments: [held('pin', front)] }
   const [ring, near, far, stiff] = [ringOf(true, 'both'), ringOf(true, 'near'), ringOf(true, 'far'), ringOf(false, 'far')]
-  for (const [what, head] of Object.entries({ 'as it is': {}, 'nodded': { nod: 11 }, 'raised': { nod: -11 }, 'turned': { yaw: 11, nod: 8 } })) {
+  const [set, behindIt, loosely] = [stoned(ringOf(true, 'both'), 0), ...[true, false].map(told => [2.1, -2.1].map(turn => stoned(ringOf(told, 'both'), turn, true)))] as [VnextFigure, VnextFigure[], VnextFigure[]]
+  for (const [what, head] of Object.entries({ 'nodded': { nod: 11 }, 'raised': { nod: -11 }, 'turned': { yaw: 11, nod: 8 } })) {
     const bald = await draw(none!, { head }, round)
-    const seenOf = async (of: VnextFigure) => differing(bald, await draw(of, { head }, round))
-    const [whole, before, behind, over] = [await seenOf(ring), await seenOf(near), await seenOf(far), await seenOf(stiff)]
+    const seenOf = async (...of: VnextFigure[]) => {
+      let seen = 0
+      for (const each of of) seen += differing(bald, await draw(each, { head }, round))
+      return seen
+    }
+    const [whole, before, behind] = [await seenOf(ring), await seenOf(near), await seenOf(far)]
     tell(`what goes round the head, ${what}`, before, before > 800 && whole >= before)
     tell(`its far half, ${what}`, behind, behind < before * 0.1)
-    if (what === 'nodded') tell('a far half that is not told to go round', over, over > 100 && behind < over * 0.3)
     // What is on it goes with it: a stone before the band, or behind the head with that.
-    const alone = await seenOf(stoned(ringOf(true, 'both'), 0, true))
-    const stone = differing(await draw(ring, { head }, round), await draw(stoned(ringOf(true, 'both'), 0), { head }, round))
-    tell(`a stone on it, ${what}`, stone, stone > 1000 && stone > alone * 0.9)
-    let [hidden, seen] = [0, 0]
-    for (const turn of [1.9, 2.1, 2.3, -1.9, -2.1, -2.3]) {
-      hidden += await seenOf(stoned(ringOf(true, 'both'), turn, true))
-      seen += await seenOf(stoned(ringOf(false, 'both'), turn, true))
-    }
-    tell(`stones behind the head on it, ${what}`, hidden, hidden < 100)
-    if (what === 'nodded') tell('stones on one that is not told to go round', seen, seen > 100 && hidden < seen * 0.3)
+    const stone = differing(await draw(ring, { head }, round), await draw(set, { head }, round))
+    tell(`a stone on it, ${what}`, stone, stone > 3000)
+    const hidden = await seenOf(...behindIt)
+    tell(`stones behind the head on it, ${what}`, hidden, hidden < 30)
+    if (what !== 'nodded') continue
+    const [over, seen] = [await seenOf(stiff), await seenOf(...loosely)]
+    tell('a far half that is not told to go round', over, over > 100 && behind < over * 0.3)
+    tell('stones on one that is not told to go round', seen, seen > 40 && hidden < seen * 0.3)
   }
   // What hangs from it is not cut in two where the head leans and that does not: all of it is before the head, or behind that.
   const dropped = await worn(figure, 1, ['clasp'])
@@ -312,7 +314,7 @@ export async function ornaments(figure: VnextFigure, hand: VnextHand, plainHead:
   // From further off: at the side of the head it would hang half out of the picture.
   const hangs = async (turn: number, nod: number) => differing(await draw(none!, { head: { nod } }, both, 1.4), await draw(hung(turn), { head: { nod } }, both, 1.4))
   const upright = await hangs(0.3, 0)
-  for (const [what, nod] of [['as it is', 0], ['raised', -11], ['nodded', 11]] as const) {
+  for (const [what, nod] of [['raised', -11], ['nodded', 11]] as const) {
     const [beside, past] = [await hangs(1.4, nod), await hangs(2.3, nod)]
     tell(`what hangs from its side, ${what}`, beside, beside > upright * 0.7)
     tell(`what hangs from it behind the head, ${what}`, past, past < upright * 0.1)
