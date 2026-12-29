@@ -119,6 +119,7 @@ export function ornamentOf(p: SceneOrnament, all: readonly SceneOrnament[], vert
     ...(holder && { from: holder.key }),
     ...((holder ?? p).ride === 'hairback' && { onBackHair: true }),
     ...(p.where === 'ear' && { onEar: true }),
+    ...(p.shape === 'ring' && p.where !== 'ear' && { goesRound: true }),
     box,
     fine,
     ...(own && { ownPicture: true }),

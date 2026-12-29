@@ -4,16 +4,19 @@ import type { Program } from './card'
 import type { VnextManifest, VnextPart, VnextPicture } from './format'
 import type { HeadSheet } from './headcard'
 import type { VnextFigure, VnextHand } from './load'
+import type { Vec3 } from './math'
 import type { FigureMotion, PosedSurface } from './motion'
+import type { Axis } from './round'
 import { FigureError } from '../package/errors'
 import { bindPicture, makeProgram, sampling } from './card'
 import { isLow, isOfHead, isOnArm } from './format'
-import { alongHead, armsAway, armsOf, armsOut, armsShown, beforeHead, frontsOf, upTo, wayBack } from './glasses'
+import { alongHead, armsAway, armsOf, armsOut, armsShown, asked, beforeHead, frontsOf, upTo, wayBack } from './glasses'
 import { HeadCard } from './headcard'
 import { Lens } from './lens'
-import { clamp, onLine, smoothstep } from './math'
+import { clamp, onLine, smoothstep, transform } from './math'
 import { holderOf, overDrawing } from './neck'
-import { finishFragment, handFragment, KIND, linesFragment, ornamentFragment, SURFACE_VERTEX, surfaceFragment, TRAIT, WHOLE_VERTEX } from './shaders'
+import { axisOf, onNearHalf, takenAlong } from './round'
+import { BEHIND_ALL, finishFragment, handFragment, KIND, linesFragment, ornamentFragment, SURFACE_VERTEX, surfaceFragment, TRAIT, WHOLE_VERTEX } from './shaders'
 
 /** Where the canvas looks: the drawing's point at its middle (figure x, drawing y), and canvas pixels to a drawing unit. */
 export interface VnextView { x: number, y: number, scale: number }
@@ -46,6 +49,8 @@ interface Drawn {
   heights: [number, number]
   /** Of an ornament, where in its points the vertices are that are seen to lie before the head. */
   before?: Uint32Array
+  /** Of one that goes all round the head: what it goes round, and where in its points vertices all along it are. */
+  round?: { axis: Axis, of: Uint32Array }
   /** And those of what goes on back along it, on the left and on the right. */
   arms?: [Uint32Array, Uint32Array]
   /** How far back its vertices are along its arms, and those of so much of both as is drawn apart. */
@@ -189,7 +194,7 @@ export class VnextRenderer {
     gl.bindVertexArray(null)
     const above = this.figure.surfaces.slice(0, i).reduce((sum, s) => sum + (s.heights?.length ?? 0), 0)
     const kind = part.role === 'strand' && part.material !== 'lock' ? KIND.looseBand : KIND[part.material]
-    return { ...(along && { before: beforeHead(posed.surface.positions, part.ornament!), arms: armsOf(along) }), ...(way && { way: { of: way, shares: '', apart: frontsOf(way, posed.triangles, [0, 0]) } }), ...(over && { over }), posed, part, vao, points, light, buffers, tag: [i + 1, kind], heights: [above, posed.surface.heights?.[0]?.length ?? 0] }
+    return { ...(along && { before: beforeHead(posed.surface.positions, part.ornament!), arms: armsOf(along) }), ...(way && { way: { of: way, shares: '', apart: frontsOf(way, posed.triangles, [0, 0]) } }), ...(over && { over }), ...(part.ornament?.goesRound && { round: { axis: axisOf(posed.surface.positions, part.ornament), of: asked(posed.points.length / 3, () => true, ASKED_ROUND) } }), posed, part, vao, points, light, buffers, tag: [i + 1, kind], heights: [above, posed.surface.heights?.[0]?.length ?? 0] }
   }
 
   private sized(width: number, height: number): Target {
@@ -357,6 +362,7 @@ export class VnextRenderer {
     this.bind(0, this.atlas, at.u_atlas!)
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+    const lifts = new Map<Drawn, number>()
     for (const drawn of this.drawn) {
       const { part: { ornament, picture }, posed } = drawn
       if (!ornament || !posed.ornament!.shown) continue
@@ -394,8 +400,27 @@ export class VnextRenderer {
       }
       gl.uniform1f(at.u_sided!, posed.ornament!.sided)
       gl.uniform2i(at.u_tag!, ...drawn.tag)
-      const nearer = (of: Uint32Array) => head && !behind ? head.relief.lift(head.place, posed.points, of) * smoothstep(...AWAY, posed.ornament!.facing) : 0
-      const bias = nearer(drawn.before!)
+      // What is on a thing that goes round the head goes behind that where the thing does, and is as much nearer before it.
+      const ring = behind ? undefined : this.drawn.find(({ round, part, posed }) => round && posed.ornament!.shown && (part.ornament!.key === ornament.key || part.ornament!.key === ornament.from))
+      const round = ring ? takenAlong(ring.round!.axis, ring.posed.ornament!.hold) : null
+      const eye: Vec3 = [cx, -cy, distance]
+      const lift = (points: Float32Array, of: Uint32Array) => head && !behind ? head.relief.lift(head.place, points, of) : 0
+      const nearer = (of: Uint32Array) => lift(posed.points, of) * smoothstep(...AWAY, posed.ornament!.facing)
+      let bias = nearer(drawn.before!)
+      if (ring && round) {
+        // Of what goes round there is always a half before the head, wherever it was drawn.
+        if (!lifts.has(ring)) lifts.set(ring, lift(ring.posed.points, onNearHalf(ring.posed.points, ring.round!.of, round, eye)))
+        // What hangs from it hangs down on one side of the head, however that leans: all of it goes with its pin.
+        const pin = ornament.swing && Float32Array.from(transform(posed.ornament!.hold, ...ornament.swing.joints[0]!))
+        const over = pin ? drawn.before! : onNearHalf(posed.points, drawn.before!, round, eye)
+        bias = pin && onNearHalf(pin, Uint32Array.of(0), round, eye).length === 0 ? -BEHIND_ALL : Math.max(lifts.get(ring)!, ring === drawn ? 0 : lift(posed.points, over))
+      }
+      const halved = !ornament.swing && round
+      gl.uniform1i(at.u_round!, Number(!!halved))
+      if (halved) {
+        gl.uniform3f(at.u_roundMiddle!, ...halved.middle)
+        gl.uniform3f(at.u_roundUp!, ...halved.up)
+      }
       gl.uniform1f(at.u_bias!, bias)
       // An arm that comes before the hair is before the head there too: what of the ear it goes behind is painted over it.
       const [onLeft, onRight] = drawn.arms!.map((of, i) => [left, right][i]! > 0 ? Math.max(0, nearer(of) - bias) : 0) as [number, number]
@@ -522,6 +547,8 @@ export class VnextRenderer {
   }
 }
 
+/** Of how many vertices of what goes round the head it is asked how far each is behind the front there: those at its sides, where that changes fastest, are to be among them. */
+const ASKED_ROUND = 4000
 /** From facing the viewer this much to this much, what is worn on the head is behind it once it has turned away. */
 const AWAY = [-0.3, -0.1] as const
 

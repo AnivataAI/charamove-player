@@ -202,6 +202,9 @@ test('an ornament that could not be held or swung is refused', () => {
   assert.equal(refused('pin', o => Object.assign(o, { ownPicture: 1 })), `${pin}.ownPicture`)
   assert.equal(refused('pin', o => Object.assign(o, { onEar: true })), 'nothing')
   assert.equal(refused('pin', o => Object.assign(o, { onEar: 'left' })), `${pin}.onEar`)
+  assert.equal(refused('pin', o => Object.assign(o, { goesRound: true })), 'nothing')
+  assert.equal(refused('pin', o => Object.assign(o, { goesRound: 1 })), `${pin}.goesRound`)
+  assert.equal(refused('drop', o => Object.assign(o, { goesRound: true })), `${drop}.goesRound`)
   // Of glasses, how much of either arm comes before the hair.
   assert.equal(refused('pin', o => o.armFronts = [0, 1]), 'nothing')
   for (const wrong of [[0.5], [0.5, 1.1], [-0.1, 0.5], 0.5]) assert.equal(refused('pin', o => o.armFronts = wrong), `${pin}.armFronts`)

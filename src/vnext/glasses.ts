@@ -148,9 +148,9 @@ export function armsAway(yaw: number): [number, number, number, number] {
 }
 
 /** Where in an ornament's points the vertices are that `is` holds for: enough of them. */
-function asked(count: number, is: (v: number) => boolean): Uint32Array {
+export function asked(count: number, is: (v: number) => boolean, most = ASKED): Uint32Array {
   const all = Uint32Array.from({ length: count }, (_, v) => v * 3).filter((_, v) => is(v))
-  const each = Math.ceil(all.length / ASKED)
+  const each = Math.ceil(all.length / most)
   return all.filter((_, i) => i % each === 0)
 }
 

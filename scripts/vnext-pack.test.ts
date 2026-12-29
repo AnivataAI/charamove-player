@@ -268,7 +268,7 @@ function writeOrnaments(dir: string): void {
   const mesh = (vertices: number[][]) => ({ nv: vertices.length, nt: 1, v: bin.add(Float32Array.from(vertices.flat())), t: bin.add(Uint32Array.of(0, 1, 2)) })
   const seat = { at: [512, -100, 0], out: [0, 0, 1], up: [0, 1, 0] }
   // Vertices at the depth of the drawing, where a drawing's x is 12 less than the figure's.
-  const pin = { key: 'pin', kind: 'orn', cls: 6, on: 'head', shape: 'plate', where: 'hair', ride: 'head', seat, box: [495, 95, 505, 105], ...mesh([[508, -96, 0, 991.5, 191.5, 0], [516, -96, 0, 1007.5, 191.5, 0], [508, -104, 0, 991.5, 207.5, 0]]), tex: { x: 988, y: 188, ...picture(24, 24) } }
+  const pin = { key: 'pin', kind: 'orn', cls: 6, on: 'head', shape: 'ring', where: 'hair', ride: 'head', seat, box: [495, 95, 505, 105], ...mesh([[508, -96, 0, 991.5, 191.5, 0], [516, -96, 0, 1007.5, 191.5, 0], [508, -104, 0, 991.5, 207.5, 0]]), tex: { x: 988, y: 188, ...picture(24, 24) } }
   // Its rows go on far below what the drop comes to.
   const outline = { on: 'trunk', at: [500, -140, 0], top: 20, step: 5, rows: Array.from({ length: 200 }, (_, i) => [0, 20 + i, 10, 9]), gap: [[3, 3], [4, 2]] }
   const drop = { key: 'drop', kind: 'orn', cls: 6, on: 'head', shape: 'hang', where: 'hair', ride: 'hairback', next: 'pin', stride: 8, order: 12, round: [1, 0], under: [[512, -106, 1], [512, -116, 0], [512, -126, -1]].map(at => ({ at, out: [0, 0, 1], up: [0, 1, 0] })), pin: [0, 0, 0], seat: { ...seat, at: [0, 0, 0] }, joints: [[512, -106, 2], [512, -116, 2], [512, -126, 2]], mass: [1, 2], rad: [3, 4], solid: [{ on: 'head', at: [500, -100, -50], r: [40, 50, 60] }, outline], ...mesh([[512, -106, 0, 500.5, 106.5, 501.5, 0, 0], [512, -116, 0, 500.5, 116.5, 501.5, 1, 0.5], [512, -126, 0, 500.5, 126.5, 501.5, 0.5, 1]]), tex: { x: 498, y: 106, f: 2, ...picture(10, 42) }, window: { x: 497, y: 105, f: 2, ...picture(14, 46) } }
@@ -294,7 +294,7 @@ test('what is worn on the head is packed with its seat, what hangs with how it s
   const [stud, pin, drop, band] = surfaces.slice(-4)
   assert.deepEqual([pin!, drop!].map(({ part: { name, role, material, side, bias } }) => [name, role, material, side, bias]), [['pin', 'ornament', 'ornament', undefined, 0], ['drop', 'ornament', 'ornament', undefined, 0]])
   const seat = { at: [512, -100, 0], out: [0, 0, 1], up: [0, 1, 0] }
-  assert.deepEqual(pin!.part.ornament, { key: 'pin', seat, box: [495, 95, 505, 105], fine: 2 })
+  assert.deepEqual(pin!.part.ornament, { key: 'pin', seat, goesRound: true, box: [495, 95, 505, 105], fine: 2 })
   assert.deepEqual(stud!.part.ornament, { key: 'stud', seat, onEar: true, box: [494, 0, 506, 12], fine: 2 })
   const { window: sight, ...own } = band!.part.ornament!
   assert.deepEqual(own, { key: 'band', seat, box: [496, 96, 505, 105], fine: 1, ownPicture: true, armFronts: [0, 0.25], armsUnder: [['a lock'], null], windowFine: 4 })

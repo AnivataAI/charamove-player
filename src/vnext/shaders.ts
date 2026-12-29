@@ -8,6 +8,8 @@ import { TABLE_FROM, TABLE_STEP } from './trunk'
 
 /** Depths reach this far either side of the figure's middle. */
 export const DEPTH_RANGE = 2048
+/** What is behind the head is taken this much further back: behind the whole figure, however it stands. */
+export const BEHIND_ALL = 1000
 
 /** What a tag calls a surface: its material, with a loose end of a band told apart from a band. */
 export const KIND = { skin: 1, cloth: 2, band: 3, garment: 4, ornament: 5, head: 6, hand: 7, lock: 11, looseBand: 12 } as const
@@ -93,6 +95,9 @@ uniform vec2 u_size;    // samples across and down
 uniform float u_bias;
 uniform vec2 u_armBias;       // how much nearer than that what goes back along the head is, on the left and on the right
 uniform vec2 u_frontBias;     // the same of an arm and its hinge, for the front of it alone
+uniform bool u_round;         // whether it goes all round the head, about this axis: what of it is turned from the viewer is behind all there is
+uniform vec3 u_roundMiddle;
+uniform vec3 u_roundUp;
 uniform vec2 u_whole;   // the whole figure's turn, cosine and sine
 uniform vec2 u_lens;    // from which drawing y to which the perspective in height goes (lens.ts)
 out vec3 v_drawn;
@@ -117,9 +122,11 @@ void main() {
   float near = u_eye.z / (u_eye.z - point.z);
   float level = 1.0 - smoothstep(u_lens.x, u_lens.y, -point.y) * point.z / u_eye.z;
   vec2 at = vec2((point.x - u_eye.x) * near + u_eye.x, (-point.y - u_eye.y) * level * near + u_eye.y);
+  vec3 from = point - u_roundMiddle;
+  bool behind = u_round && dot(from - u_roundUp * dot(from, u_roundUp), vec3(u_eye.x, -u_eye.y, u_eye.z) - point) < 0.0;
   // Rows run down the picture here; the last pass turns them the canvas's way up. w stays 1: what is painted on was
   // read from the drawing flat, without perspective of its own.
-  gl_Position = vec4((at - u_view.xy) * u_view.zw / u_size * 2.0 - 1.0, -(point.z + u_bias + (a_along < -0.5 ? u_armBias.x : a_along > 0.5 ? u_armBias.y : 0.0) + (a_way < -0.5 ? u_frontBias.x : a_way > 0.5 ? u_frontBias.y : 0.0)) / ${DEPTH_RANGE}.0, 1.0);
+  gl_Position = vec4((at - u_view.xy) * u_view.zw / u_size * 2.0 - 1.0, -(point.z + (behind ? -${BEHIND_ALL}.0 : u_bias) + (a_along < -0.5 ? u_armBias.x : a_along > 0.5 ? u_armBias.y : 0.0) + (a_way < -0.5 ? u_frontBias.x : a_way > 0.5 ? u_frontBias.y : 0.0)) / ${DEPTH_RANGE}.0, 1.0);
   v_drawn = a_drawn;
   v_light = vec2(light, a_restLight);
   v_repaint = a_repaint;

@@ -120,6 +120,8 @@ export interface VnextOrnament {
   onBackHair?: boolean
   /** It is worn on an ear: a painted head is packed to hold it by that ear (head.ts). */
   onEar?: boolean
+  /** It goes all the way round the head: what of it is turned from the viewer is behind that. */
+  goesRound?: boolean
   /** Where it was drawn: left, top, right, bottom. */
   box: [number, number, number, number]
   /** Texels of its picture to a drawing pixel. */
@@ -406,9 +408,10 @@ function readOrnament(value: unknown, atlas: Json, drawn: VnextAccessor, bytes: 
     numbers([o.windowFine], 1, `${field}.windowFine`)
     above(o.windowFine, 0, `${field}.windowFine`)
   }
-  for (const is of ['ownPicture', 'onEar']) {
+  for (const is of ['ownPicture', 'onEar', 'goesRound']) {
     if (o[is] !== undefined && typeof o[is] !== 'boolean') throw new VnextPackageError(`${field}.${is}`, 'This figure package is malformed')
   }
+  if (o.goesRound && o.swing !== undefined) throw new VnextPackageError(`${field}.goesRound`, 'This figure package has an ornament that hangs and goes round the head')
   if (o.armFronts !== undefined) {
     numbers(o.armFronts, 2, `${field}.armFronts`)
     if ((o.armFronts as number[]).some(share => share < 0 || share > 1)) throw new VnextPackageError(`${field}.armFronts`, 'This figure package has glasses with more of an arm before the hair than there is')

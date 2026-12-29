@@ -246,6 +246,80 @@ export async function ornaments(figure: VnextFigure, hand: VnextHand, plainHead:
     const [into, cut] = [await arms([LOBE], yaw, { ...under, arms: [...before] }, DEEP), await arms([LOBE], yaw, { by }, DEEP)]
     tell('all of one that goes on back into the head', into, into > cut * 1.3)
   }
+  // What goes all round the head has its far half behind that, on whichever side of it the head is turned to be seen.
+  const ringOf = (goesRound: boolean, half: 'both' | 'near' | 'far', size = 1): VnextFigure => ({ ...alone, surfaces: alone.surfaces.map((s) => {
+    if (s.part.name !== 'pin') return s
+    const { ornament } = s.part
+    const [wide, deep, y] = [(face.x1 - face.x0) * 0.55 * scale * size, (face.x1 - face.x0) * 0.45 * scale * size, ornament!.seat.at[1]]
+    const [positions, drawn, triangles]: [number[], number[], number[]] = [[], [], []]
+    for (let i = 0; i <= 72; i++) {
+      const turn = 2 * Math.PI * i / 72
+      for (const up of [6, -6]) positions.push(middle + wide * Math.sin(turn), y + up, deep * Math.cos(turn))
+      drawn.push(...s.drawn.subarray(0, 3), ...s.drawn.subarray(0, 3))
+      if (i > 0 && (half === 'both' || (half === 'near') === (i <= 18 || i > 54))) triangles.push(...[-2, -1, 0, 0, -1, 1].map(v => i * 2 + v))
+    }
+    const seat = { at: [middle, y, deep], out: [0, 0, 1], up: [0, 1, 0] } as VnextOrnament['seat']
+    return { ...s, positions: Float32Array.from(positions), drawn: Float32Array.from(drawn), triangles: Uint16Array.from(triangles), part: { ...s.part, ornament: { ...ornament!, seat, goesRound } } }
+  }) })
+  /** The ring with a stone on it so far round from the middle of its front, a part of its own on the same key and in another colour; or that alone. */
+  const stoned = (ring: VnextFigure, turn: number, bare = false): VnextFigure => {
+    const band = ring.surfaces.find(s => s.part.name === 'pin')!
+    const { goesRound: _, ...ornament } = band.part.ornament!
+    const [wide, deep, y] = [(face.x1 - face.x0) * 0.55 * scale, ornament.seat.at[2], ornament.seat.at[1]]
+    const z = (deep + 3) * Math.cos(turn)
+    const positions = Float32Array.from([[-12, 14], [12, 14], [-12, -14], [12, -14]].flatMap(([a, b]) => [middle + wide * Math.sin(turn) + a!, y + b!, z]))
+    // Below all the pictures the atlas is of one grey.
+    const picture = { ...band.part.picture!, v: figure.manifest.atlas.height - band.part.picture!.h }
+    const stone = { ...band, positions, drawn: band.drawn.slice(0, 12), triangles: Uint16Array.of(0, 2, 1, 1, 2, 3), part: { ...band.part, name: 'stone', picture, ornament } }
+    return { ...ring, surfaces: [...ring.surfaces.map(s => s === band && bare ? { ...s, triangles: Uint16Array.from(s.triangles, () => 0) } : s), stone] }
+  }
+  const round = { hidden: [EAR], ornaments: [held('pin', front)] }
+  const [ring, near, far, stiff] = [ringOf(true, 'both'), ringOf(true, 'near'), ringOf(true, 'far'), ringOf(false, 'far')]
+  for (const [what, head] of Object.entries({ 'as it is': {}, 'nodded': { nod: 11 }, 'raised': { nod: -11 }, 'turned': { yaw: 11, nod: 8 } })) {
+    const bald = await draw(none!, { head }, round)
+    const seenOf = async (of: VnextFigure) => differing(bald, await draw(of, { head }, round))
+    const [whole, before, behind, over] = [await seenOf(ring), await seenOf(near), await seenOf(far), await seenOf(stiff)]
+    tell(`what goes round the head, ${what}`, before, before > 800 && whole >= before)
+    tell(`its far half, ${what}`, behind, behind < before * 0.1)
+    if (what === 'nodded') tell('a far half that is not told to go round', over, over > 100 && behind < over * 0.3)
+    // What is on it goes with it: a stone before the band, or behind the head with that.
+    const alone = await seenOf(stoned(ringOf(true, 'both'), 0, true))
+    const stone = differing(await draw(ring, { head }, round), await draw(stoned(ringOf(true, 'both'), 0), { head }, round))
+    tell(`a stone on it, ${what}`, stone, stone > 1000 && stone > alone * 0.9)
+    let [hidden, seen] = [0, 0]
+    for (const turn of [1.9, 2.1, 2.3, -1.9, -2.1, -2.3]) {
+      hidden += await seenOf(stoned(ringOf(true, 'both'), turn, true))
+      seen += await seenOf(stoned(ringOf(false, 'both'), turn, true))
+    }
+    tell(`stones behind the head on it, ${what}`, hidden, hidden < 100)
+    if (what === 'nodded') tell('stones on one that is not told to go round', seen, seen > 100 && hidden < seen * 0.3)
+  }
+  // What hangs from it is not cut in two where the head leans and that does not: all of it is before the head, or behind that.
+  const dropped = await worn(figure, 1, ['clasp'])
+  const hung = (turn: number): VnextFigure => ({ ...dropped, surfaces: dropped.surfaces.map((s) => {
+    const { ornament } = s.part
+    if (!ornament) return s
+    const band = ring.surfaces.find(each => each.part.name === 'pin')!
+    if (s.part.name === 'pin') return { ...band, triangles: Uint16Array.from(band.triangles, () => 0) }
+    const { seat } = band.part.ornament!
+    const { swing } = ornament
+    const [x, y, z] = swing!.joints[0]!
+    const by = [middle + (face.x1 - face.x0) * 0.55 * scale * Math.sin(turn) - x, seat.at[1] - y, seat.at[2] * Math.cos(turn) - z]
+    const joints = swing!.joints.map(joint => joint.map((v, i) => v + by[i]!) as [number, number, number])
+    return { ...s, positions: s.positions.map((v, o) => v + by[o % 3]!), part: { ...s.part, ornament: { ...ornament, seat, swing: { ...swing!, joints, solids: [] } } } }
+  }) })
+  const both = { hidden: [EAR], ornaments: [held('pin', front), held('drop', front)] }
+  // From further off: at the side of the head it would hang half out of the picture.
+  const hangs = async (turn: number, nod: number) => differing(await draw(none!, { head: { nod } }, both, 1.4), await draw(hung(turn), { head: { nod } }, both, 1.4))
+  const upright = await hangs(0.3, 0)
+  for (const [what, nod] of [['as it is', 0], ['raised', -11], ['nodded', 11]] as const) {
+    const [beside, past] = [await hangs(1.4, nod), await hangs(2.3, nod)]
+    tell(`what hangs from its side, ${what}`, beside, beside > upright * 0.7)
+    tell(`what hangs from it behind the head, ${what}`, past, past < upright * 0.1)
+  }
+  // One so wide that it stands off the head is seen beside that all the way round.
+  const loose = differing(await draw(none!, { head: { nod: 11 } }, round), await draw(ringOf(true, 'far', 3), { head: { nod: 11 } }, round))
+  tell('the far half of one that stands off the head', loose, loose > 100)
   // Its front comes before the lock without a turn, and what is behind that stays under it: one that slopes back in steps.
   const COLUMNS = 30
   const strip = (armFronts?: [number, number], deep = 0, across = false): VnextFigure => ({ ...alone, surfaces: alone.surfaces.map((s) => {
