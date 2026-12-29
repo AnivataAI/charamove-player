@@ -39,6 +39,8 @@ export interface HeldOrnament {
   arms: readonly [boolean, boolean]
   /** Whether it is glasses: worn before two eyes, with arms that go behind the face on the side turned away. */
   glasses: boolean
+  /** Where its left arm in the picture, and the right one, lies on an ear, in the drawing; null for one that is held by none. */
+  rests?: readonly [readonly [number, number] | null, readonly [number, number] | null]
   /** Of either arm that goes under some of the hair and over the rest with the head turned to show it, the picture of that some, null for none; `false` for one that goes by `over` and `arms`. */
   under: readonly [HeadPicture | null | false, HeadPicture | null | false]
 }
@@ -46,9 +48,9 @@ export interface HeldOrnament {
 /**
  * How far each of an ornament's points has been taken, in drawing pixels, right and down; and whether it has gone past the
  * face, which hides it there. One with `fit` is worn before both eyes: it is narrowed across till its two points are as
- * far from each other as told, and leans as they do.
+ * far from each other as told, and leans as they do; and `rests` tells how far the ears have taken what lies on them.
  */
-export interface Held { key: string, moved: [number, number][], past: boolean, fit?: true }
+export interface Held { key: string, moved: [number, number][], past: boolean, fit?: true, rests?: [[number, number] | null, [number, number] | null] }
 
 /** A part of the drawing, in drawing pixels. */
 export interface Region { x: number, y: number, w: number, h: number }

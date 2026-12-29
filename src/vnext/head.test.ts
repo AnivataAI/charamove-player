@@ -75,6 +75,10 @@ test('a head package is read whole or refused by the place that is wrong', () =>
   assert.doesNotThrow(() => readVnextHeadManifest({ ...MANIFEST, ornaments: [{ ...worn, armTips: [null, [tip, { ...tip, u: 2 }]] }] }))
   for (const armTips of ['a tip', [null], [null, tip], ...[{ layer: 1 }, { u: -1 }, { v: 0.5 }, { w: 0 }, { w: 1 }, { h: 2 }, { rgba: 'AAAAAAAAAA==' }, { rgba: 'AAAAAAAAAA!=' }, { rgba: 'AAAAAAAAAA_=' }, { rgba: undefined }, { w: 513 }].map(patch => [null, [{ ...tip, ...patch }]])]) wrong.push(['ornaments[0]', { ornaments: [{ ...worn, armTips }] }])
   wrong.push(['ornaments[0]', { ornaments: [{ ...pin, armTips: [null, null] }] }])
+  const rest = { layer: 'ears', at: [1, 2] }
+  for (const rests of [[rest, null], [null, null], [rest, rest]]) assert.doesNotThrow(() => readVnextHeadManifest({ ...MANIFEST, ornaments: [{ ...worn, rests }] }))
+  for (const rests of ['ears', [rest], [null, 1], [{ ...rest, layer: 1 }, null], [{ ...rest, at: [1] }, null], [{ layer: 'ears' }, null]]) wrong.push(['ornaments[0]', { ornaments: [{ ...worn, rests }] }])
+  wrong.push(['ornaments[0]', { ornaments: [{ ...pin, rests: [null, null] }] }])
   // No two on the same texels, of one arm, of both or of two ornaments.
   for (const armTips of [[null, [tip, { ...tip, u: 1 }]], [[tip], [tip]]]) wrong.push(['ornaments[0].armTips', { ornaments: [{ ...worn, armTips }] }])
   wrong.push(['ornaments[1].armTips', { ornaments: [{ ...worn, armTips: [[tip], null] }, { ...worn, key: 'more', armTips: [null, [tip]] }] }])

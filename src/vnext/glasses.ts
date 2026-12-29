@@ -1,7 +1,7 @@
 // The arms of glasses: which of an ornament they are, and what of them comes before the hair.
 
 import type { VnextOrnament } from './format'
-import { cross, dot, smoothstep } from './math'
+import { clamp, cross, dot, smoothstep } from './math'
 
 /** How far behind its seat, of its size, a vertex of an ornament lies at most to count as before the head: the arms of glasses go on back along it. */
 const BACK = 0.15
@@ -158,6 +158,48 @@ export function wayBack(positions: Float32Array, triangles: ArrayLike<number>, a
     for (const v of its) way[v] = side * (1 + (front - far[v]!) / Math.max(1e-6, front - tip))
   }
   return way
+}
+
+/** How far on the way from its arm's front, 0, to where that lies on the ear, 1, something is; less than none on the picture's left. */
+export interface Rests {
+  /** Each vertex: 0 for what is of no arm. */
+  shares: Float32Array
+  /** What is fixed at a point, to the vertex nearest to that; found once for each array it is asked with. */
+  at: (point: readonly number[]) => number
+}
+
+/** The arms of glasses that are told where they lie. The way is told by depth, and what lies further back is all the way: so an arm that is moved by it stays straight. */
+export function restsOf(positions: Float32Array, triangles: ArrayLike<number>, ornament: VnextOrnament): Rests {
+  const way = wayBack(positions, triangles, alongHead(positions, ornament), ornament)
+  const depth = (v: number) => positions[v * 3 + 2]!
+  const ways = ornament.armRests!.map((rest, i) => {
+    const its = Array.from(way.keys()).filter(v => way[v]! * (i === 0 ? -1 : 1) >= 1)
+    if (!rest || its.length === 0) return null
+    const front = Math.max(...its.map(depth))
+    // One said to lie on the ear right at its hinge would come off that.
+    return { front, long: Math.max((front - Math.min(...its.map(depth))) / 4, front - rest[2]) }
+  })
+  const shareOf = (v: number, z: number) => {
+    const arm = Math.abs(way[v]!) >= 1 ? ways[way[v]! < 0 ? 0 : 1] : null
+    return arm ? Math.sign(way[v]!) * clamp((arm.front - z) / arm.long, 0, 1) : 0
+  }
+  const found = new WeakMap<readonly number[], number>()
+  return {
+    shares: Float32Array.from(way, (_, v) => shareOf(v, depth(v))),
+    at: (point) => {
+      const known = found.get(point)
+      if (known !== undefined) return known
+      const [x, y, z] = point
+      let [nearest, least] = [0, Infinity]
+      for (let v = 0; v < way.length; v++) {
+        const far = (positions[v * 3]! - x!) ** 2 + (positions[v * 3 + 1]! - y!) ** 2 + (depth(v) - z!) ** 2
+        if (far < least) [nearest, least] = [v, far]
+      }
+      const share = shareOf(nearest, z!)
+      found.set(point, share)
+      return share
+    },
+  }
 }
 
 /** How far the fronts of the arms on the picture's left and right have gone behind the face with the head turned so, and how far the rest of them. */

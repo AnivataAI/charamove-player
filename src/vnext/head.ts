@@ -73,7 +73,12 @@ export interface VnextHeadOrnament {
   armsUnder?: [string[] | null, string[] | null]
   /** With `by`: where the left arm's end in the picture, and the right one's, was painted on an ear, that without it. Straight on it is as painted; the more of the arm itself the turned head shows, the more it is as here. */
   armTips?: [VnextHeadTip[] | null, VnextHeadTip[] | null]
+  /** With `by`: where the left arm in the picture, and the right one, lies on an ear, a point of the canvas, and that ear's layer; null for one that lies on none. */
+  rests?: [VnextHeadRest | null, VnextHeadRest | null]
 }
+
+/** A place on a layer that something lies on. */
+export interface VnextHeadRest { layer: string, at: [number, number] }
 
 /** Other colours for a part of a layer's picture. */
 export interface VnextHeadTip {
@@ -170,7 +175,8 @@ export function readVnextHeadManifest(value: unknown): VnextHeadManifest {
       if (by !== undefined && !(names(by) && by.length === 2 && at.length === 2)) wrong(`ornaments[${i}]`)
       if (arms !== undefined && !(by && Array.isArray(arms) && arms.length === 2 && arms.every(arm => typeof arm === 'boolean'))) wrong(`ornaments[${i}]`)
       if (armsUnder !== undefined && !(by && Array.isArray(armsUnder) && armsUnder.length === 2 && armsUnder.every(under => under === null || names(under)))) wrong(`ornaments[${i}]`)
-      const { armTips } = ornament as VnextHeadOrnament
+      const { armTips, rests } = ornament as VnextHeadOrnament
+      if (rests !== undefined && !(by && Array.isArray(rests) && rests.length === 2 && rests.every(rest => rest === null || (typeof rest?.layer === 'string' && point(rest.at))))) wrong(`ornaments[${i}]`)
       const apart = (a: VnextHeadTip, b: VnextHeadTip) => a.layer !== b.layer || a.u + a.w <= b.u || b.u + b.w <= a.u || a.v + a.h <= b.v || b.v + b.h <= a.v
       if (armTips !== undefined && !(by && Array.isArray(armTips) && armTips.length === 2 && armTips.every(tips => tips === null || (Array.isArray(tips) && tips.every(isTip))))) wrong(`ornaments[${i}]`)
       // Each is laid on the layer as that came, so none may take another's texels back.
@@ -371,7 +377,8 @@ class StagePainter implements HeadPainter {
     const hair = hairOver(ornaments)
     const pictureOf = (over: string | null) => over === null ? null : `over${hair.indexOf(over)}` as const
     const underOf = (under: string[] | null) => under !== null && pictureOf(overOf({ over: under }))
-    this.ornaments = ornaments.map(ornament => ({ key: ornament.key, behind: ornament.behind ?? false, over: pictureOf(overOf(ornament)), ears: earsOver(ornament, headLayers(playback)).length > 0, arms: ornament.arms ?? [false, false], glasses: !!ornament.by && !ornament.behind, under: (ornament.armsUnder ?? [null, null]).map(underOf) as [HeadPicture | null | false, HeadPicture | null | false], at: ornament.at.map(([x, y]) => [x * place.scale + place.x, y * place.scale + place.y] as const) }))
+    const seen = ([x, y]: readonly [number, number]) => [x * place.scale + place.x, y * place.scale + place.y] as const
+    this.ornaments = ornaments.map(ornament => ({ key: ornament.key, behind: ornament.behind ?? false, over: pictureOf(overOf(ornament)), ears: earsOver(ornament, headLayers(playback)).length > 0, arms: ornament.arms ?? [false, false], glasses: !!ornament.by && !ornament.behind, under: (ornament.armsUnder ?? [null, null]).map(underOf) as [HeadPicture | null | false, HeadPicture | null | false], at: ornament.at.map(seen), ...(ornament.rests && { rests: ornament.rests.map(rest => rest && seen(rest.at)) as [readonly [number, number] | null, readonly [number, number] | null] }) }))
     this.held = { turn: { yaw: 0, nod: 0, roll: 0 }, ornaments: ornaments.map(({ key, at }) => ({ key, moved: at.map(() => [0, 0]), past: false })) }
     const { neckPivot } = playback.anchors
     this.pivot = [neckPivot.x * manifest.place.scale + manifest.place.x, neckPivot.y * manifest.place.scale + manifest.place.y]
@@ -649,12 +656,16 @@ function readState(given: unknown): unknown {
   }
 }
 
+const isMove = (by: unknown) => Array.isArray(by) && by.length === 2 && by.every(Number.isFinite)
+
 /** Whether `state` is one state() gave of a head with these ornaments; its pose is told by the other player. */
 function isState(state: unknown, ornaments: readonly HeldOrnament[]): state is HeadState {
   const { pose, turn, held, box } = (state ?? {}) as Partial<HeadState>
   if (box !== undefined && !(Array.isArray(box) && box.length === 4 && box.every(Number.isFinite))) return false
   return !!pose && !!turn && [turn.yaw, turn.nod, turn.roll].every(Number.isFinite) && Array.isArray(held) && held.length === ornaments.length
-    && held.every((each, i) => each?.key === ornaments[i]!.key && typeof each.past === 'boolean' && (each.fit === undefined || (each.fit === true && ornaments[i]!.at.length === 2)) && each.moved?.length === ornaments[i]!.at.length && each.moved.every(by => by?.length === 2 && by.every(Number.isFinite)))
+    && held.every((each, i) => each?.key === ornaments[i]!.key && typeof each.past === 'boolean' && (each.fit === undefined || (each.fit === true && ornaments[i]!.at.length === 2)) && Array.isArray(each.moved) && each.moved.length === ornaments[i]!.at.length && each.moved.every(isMove)
+      // Where the arms of glasses lie goes with the eyes: without it they would stand off the ears.
+      && (each.fit && ornaments[i]!.rests ? Array.isArray(each.rests) && each.rests.length === 2 && each.rests.every((by, k) => ornaments[i]!.rests![k] ? isMove(by) : by === null) : each.rests === undefined))
 }
 
 /** A face's values, each in its range, and nothing that is the figure's. */
@@ -674,11 +685,12 @@ export function makeVnextHead(manifest: VnextHeadManifest, document: Anime25DPla
   const playback = playedAs(manifest, document)
   if (!playback.layers.some(layer => layer.role === 'face')) throw new VnextPackageError('playback', 'This head package has no face')
   const names = new Set(headLayers(playback).map(({ name }) => name))
-  for (const [i, { layer, over = [], by = [], armsUnder = [], armTips = [] }] of (manifest.ornaments ?? []).entries()) {
+  for (const [i, { layer, over = [], by = [], armsUnder = [], armTips = [], rests = [] }] of (manifest.ornaments ?? []).entries()) {
     if (!names.has(layer)) throw new VnextPackageError(`ornaments[${i}].layer`, 'This head package has an ornament on a layer it does not have')
     if (!over.every(name => names.has(name))) throw new VnextPackageError(`ornaments[${i}].over`, 'This head package has an ornament under a layer it does not have')
     if (!armsUnder.every(under => !under || under.every(name => names.has(name)))) throw new VnextPackageError(`ornaments[${i}].armsUnder`, 'This head package has an ornament under a layer it does not have')
     if (!armTips.every(tips => !tips || tips.every(tip => names.has(tip.layer)))) throw new VnextPackageError(`ornaments[${i}].armTips`, 'This head package has the tip of an arm on a layer it does not have')
+    if (!rests.every(rest => !rest || names.has(rest.layer))) throw new VnextPackageError(`ornaments[${i}].rests`, 'This head package has an arm lie on a layer it does not have')
     if (!by.every(name => names.has(name))) throw new VnextPackageError(`ornaments[${i}].by`, 'This head package has an ornament go by a layer it does not have')
   }
   return {

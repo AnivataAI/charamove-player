@@ -52,7 +52,7 @@ export interface SceneOrnament {
    * layers of the rig's hair it goes under, before the others. And where its end was painted on the ear, the ear without
    * it, told as `window` is: `x` and `y` in the drawing, `f` texels to a pixel of that, opaque where the end is.
    */
-  arms?: { x: number, front?: number, under?: string[], tip?: ArmImage }[]
+  arms?: { x: number, front?: number, under?: string[], tip?: ArmImage, ear?: Point | null }[]
   /** Of glasses: degrees they are nodded with the head all the way up, and down. */
   nods?: [number, number]
   /** Rows of `tex` below which it is as the head turned aside has it. */
@@ -116,14 +116,16 @@ export function ornamentOf(p: SceneOrnament, all: readonly SceneOrnament[], vert
   const fronts: [number, number] = [0, 0]
   const unders: [string[] | null, string[] | null] = [null, null]
   const tips: [VnextArmTip | null, VnextArmTip | null] = [null, null]
+  const rests: [Point | null, Point | null] = [null, null]
   const told = [false, false]
-  for (const { x, front = 0, under, tip } of p.arms ?? []) {
-    if (front === 0 && !under && !tip) continue
+  for (const { x, front = 0, under, tip, ear } of p.arms ?? []) {
+    if (front === 0 && !under && !tip && !ear) continue
     const side = (Math.sign(x - (box[0] + box[2]) / 2) + 1) / 2
     if (!(front >= 0 && front <= 1) || told[side] !== false) throw new Error(`${p.key}: the front of an arm at ${x}, ${front} of it, is of neither arm or not from 0 to 1`)
     told[side] = true
     fronts[side] = front
     unders[side] = under ?? null
+    rests[side] = ear ?? null
     if (!tip || !pack) continue
     if (!(tip.f! > 0)) throw new Error(`${p.key}: the ear without the end of an arm, and not how fine`)
     // The atlas keeps the same object, to say later where in it the picture is.
@@ -143,6 +145,7 @@ export function ornamentOf(p: SceneOrnament, all: readonly SceneOrnament[], vert
     ...(fronts.some(share => share > 0) && { armFronts: fronts }),
     ...(unders.some(Boolean) && { armsUnder: unders }),
     ...(tips.some(Boolean) && { armTips: tips }),
+    ...(p.arms?.some(({ ear }) => ear !== undefined) && { armRests: rests }),
     ...(p.nods && { nods: p.nods.map(nod => nod * Math.PI / 180) as [number, number] }),
     ...(p.asideRows !== undefined && { turned: p.asideRows }),
     ...(p.window?.f !== undefined && p.window.f !== fine && { windowFine: p.window.f }),
@@ -217,10 +220,11 @@ export function ornamentPictures({ parts, drawing }: VnextManifest, atlas: Pixel
       if (more.some(other => !isDeepStrictEqual(other, tip))) throw new Error(`${key}: its parts say different things of the ear without the end of one arm`)
       return tip ?? null
     }) as [ArmTip | null, ArmTip | null]
+    const rests = its.find(each => each.armRests)?.armRests?.map(rest => rest && [rest[0], rest[1]]) as OrnamentPicture['armRests']
     const near = distance / (distance - z)
     const seat: [number, number] = [(x - cx) * near + cx - offsetX, (-y - cy) * near + cy]
     // A stiff one is held by its ends too: what it was painted on may not go quite as one.
-    return { key, box: [x0, y0, x1, y1], pixels: { width, height, rgba }, at: [seat, ...(swing ? [] : ends.filter(end => end.least < Infinity).map(end => end.at))], ...(its.some(({ onEar }) => onEar) && { onEar: true }), ...(armsUnder.some(Boolean) && { armsUnder }), ...(armTips.some(Boolean) && { armTips }) }
+    return { key, box: [x0, y0, x1, y1], pixels: { width, height, rgba }, at: [seat, ...(swing ? [] : ends.filter(end => end.least < Infinity).map(end => end.at))], ...(its.some(({ onEar }) => onEar) && { onEar: true }), ...(armsUnder.some(Boolean) && { armsUnder }), ...(armTips.some(Boolean) && { armTips }), ...(rests?.some(Boolean) && { armRests: rests }) }
   })
 }
 
@@ -245,6 +249,8 @@ export interface OrnamentPicture {
   armsUnder?: [string[] | null, string[] | null]
   /** The ear without the end of the left arm, and of the right one. */
   armTips?: [ArmTip | null, ArmTip | null]
+  /** Where in the drawing its left arm lies on an ear, and its right one. */
+  armRests?: [[number, number] | null, [number, number] | null]
 }
 
 export interface TakenOff {
@@ -670,6 +676,13 @@ export function takeOff(playback: Pick<Anime25DPlayback, 'layers'>, source: Pixe
     // It goes with the ear itself: its layer may show the rings of both, or it was painted into the hair.
     const ear = ornament.onEar && !behind ? earAt(layers, source, ...points[0]!) : null
     if (ornament.onEar && !ear) report.push(`${key}: it is worn on an ear, but ${behind ? 'painted behind the figure, and goes with the hair there' : 'the head has none there to hold it by'}`)
+    const rests = eyes && ornament.armRests?.map((rest, i) => {
+      if (!rest) return null
+      const at = canvas(...rest)
+      const layer = earAt(layers, source, ...at)
+      if (!layer) report.push(`${key}: the head has no ear there for its ${i === 0 ? 'left' : 'right'} arm to lie on`)
+      return layer && { layer, at: at.map(v => Math.round(v * 100) / 100) }
+    }) as VnextHeadOrnament['rests']
     held.push({
       key,
       layer: ear ?? own.layer.name,
@@ -677,6 +690,7 @@ export function takeOff(playback: Pick<Anime25DPlayback, 'layers'>, source: Pixe
       ...(eyes && { by: eyes.map(({ name }) => name) }),
       ...(arms?.some(Boolean) && { arms }),
       ...(eyes && armsUnder && { armsUnder }),
+      ...(rests?.some(Boolean) && { rests }),
       ...(behind && { behind }),
     })
     report.push(`${key}: ${[...drawing, ...scrap].map(({ layer, share }) => `${layer.name} ${Math.round(share * 100)}%`).join(', ')}${behind ? ', behind the figure' : ''}${eyes ? ', held by both eyes' : ear ? `, held by ${ear}` : ''}${arms?.some(Boolean) ? `, ${arms.every(Boolean) ? 'both arms' : `its ${arms[0] ? 'left' : 'right'} arm`} before the hair once turned` : ''}${under ? ', under hair' : ''}${filled > 0 ? `, ${filled} texels filled` : ''}`)

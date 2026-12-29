@@ -393,7 +393,9 @@ export class VnextRenderer {
       const under = held && !behind ? held.under : [false, false] as const
       const told = under.map(which => which !== false)
       const [left, right, ends] = held ? armsShown(held.arms.map((shown, i) => shown && !told[i]), head!.painter.holding().turn) : [0, 0, 0]
-      gl.uniform3f(at.u_arms!, left, right, ends)
+      const onEars = !!posed.ornament!.hold.arms?.every(Boolean)
+      // Of ends that lie on the ears the bend alone goes: the rest does not hang free.
+      gl.uniform4f(at.u_arms!, left, right, ends, onEars ? 1.8 : 1)
       const away = armsAway(held?.glasses ? head!.painter.holding().turn.yaw : 0)
       gl.uniform4f(at.u_away!, ...away)
       gl.uniform4f(at.u_headPlace!, x, y, w, h)
@@ -404,7 +406,7 @@ export class VnextRenderer {
       gl.uniform1i(at.u_windowed!, Number(!!window))
       if (window) {
         const { buffer, places } = drawn.over!
-        overDrawing(posed.ornament!.hold, posed.points, this.figure.manifest.drawing, places)
+        overDrawing(posed.ornament!.hold, posed.points, this.figure.manifest.drawing, places, posed.ornament!.rests?.shares)
         gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, places)
         gl.uniform4f(at['u_window.place']!, window.x, window.y, window.w, window.h)
@@ -413,7 +415,7 @@ export class VnextRenderer {
       }
       gl.uniform1f(at.u_sided!, posed.ornament!.sided)
       gl.uniform2f(at.u_turned!, ornament.turned ?? 0, ornament.turned && head ? smoothstep(0, 0.18, Math.abs(head.painter.holding().turn.yaw)) : 0)
-      gl.uniform2i(at.u_tag!, ...drawn.tag)
+      gl.uniform2i(at.u_tag!, drawn.tag[0], onEars ? KIND.resting : drawn.tag[1])
       // What is on a thing that goes round the head goes behind that where the thing does, and is as much nearer before it.
       const ring = behind ? undefined : this.drawn.find(({ round, part, posed }) => round && posed.ornament!.shown && (part.ornament!.key === ornament.key || part.ornament!.key === ornament.from))
       const round = ring ? takenAlong(ring.round!.axis, ring.posed.ornament!.hold) : null

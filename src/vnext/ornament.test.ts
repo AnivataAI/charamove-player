@@ -339,7 +339,7 @@ test('glasses are as far across as the eyes are painted, and lean as they do', (
   // It is nodded as far as what it hangs from, which alone tells how far.
   const nodding = { ...holder(moves), holding: () => ({ turn: { yaw: 25 * DEG, nod: -HEAD_NOD_RADIANS, roll: 0 }, ornaments: [{ key: worn.key, moved: moves, past: false, fit: true }] }) }
   const glasses = { ...worn, nods: [0.5, 0.6] as [number, number] }
-  const nodded = headHold(motion.trunk, manifest.drawing, nodding, [glasses])
+  const nodded = headHold(motion.trunk, manifest.drawing, nodding, [{ ornament: glasses, middle: [0, 0, 0], rests: null }])
   const [frame, hanging] = [nodded(glasses)!, nodded({ ...worn, key: 'chain', from: worn.key, swing: { ...swing!, joints: [pin, [cx + 85, -260, 30]] } })!]
   transform(hanging, ...pin).forEach((v, c) => assert.ok(Math.abs(v - transform(frame, ...pin)[c]!) < 1e-9))
   // Eyes told to be nowhere near where they can be do not crush it, nor pull it out.
@@ -348,6 +348,67 @@ test('glasses are as far across as the eyes are painted, and lean as they do', (
     return Math.hypot(m[0]!, m[4]!) / Math.cos(25 * DEG)
   }
   assert.ok(Math.abs(wide(1) - 1 / 1.4) < 0.01 && Math.abs(wide(400) - 1.4) < 0.01, `${wide(1)} ${wide(400)}`)
+})
+
+test('glasses told where their arms lie on the ears stand as upright as the head, and have them there', () => {
+  const { motion, manifest } = made()
+  motion.update(standingPose(), 0)
+  const { drawing: { center: [cx, cy], distance, offsetX } } = manifest
+  const seen = (p: readonly number[]): [number, number] => [(p[0]! - cx) * distance / (distance - p[2]!) + cx - offsetX, (-p[1]! - cy) * distance / (distance - p[2]!) + cy]
+  const { ornament } = manifest.parts.find(p => p.name === 'pin')!
+  const ends = [[cx - 80, -190, -40], [cx + 80, -195, -40]] as [number, number, number][]
+  const eyes = [[cx - 30, -200, 60], [cx + 30, -200, 60]].map(seen)
+  const rests = ends.map(seen) as [[number, number], [number, number]]
+  const worn: VnextOrnament = { ...ornament!, box: [eyes[0]![0] - 50, 180, eyes[1]![0] + 50, 220], seat: { at: [cx, -200, 60], out: [0, 0, 1], up: [0, 1, 0] }, armRests: rests.map((rest, i) => [...rest, ends[i]![2]]) as VnextOrnament['armRests'] }
+  const held = (turn: { yaw: number, nod: number, roll: number }, moved: [number, number][], gone?: ([number, number] | null)[]) => ({ ...painter(manifest), ornaments: [{ key: worn.key, at: eyes, rests, behind: false, over: null, ears: false, arms: [false, false] as const }, { key: 'chain', at: [eyes[0]!], behind: false, over: null, ears: false, arms: [false, false] as const }], holding: () => ({ turn, ornaments: [{ key: worn.key, moved, past: false, fit: true as const, ...(gone && { rests: gone as [[number, number] | null, [number, number] | null] }) }, { key: 'chain', moved: [[0, 0]] as [number, number][], past: false }] }) })
+  // An arm is all that is as far to the side as its end, and starts 10 behind the seat.
+  const arm = ([x, , z]: readonly number[]) => Math.abs(x! - cx) < 70 ? 0 : Math.sign(x! - cx) * Math.min(1, Math.max(0, (50 - z!) / 90))
+  const on = { ornament: worn, middle: worn.seat.at, rests: { shares: new Float32Array(0), at: arm } }
+  const { swing } = manifest.parts.find(p => p.name === 'drop')!.ornament!
+  const chainAt = (joint: [number, number, number]): VnextOrnament => ({ ...ornament!, seat: worn.seat, key: 'chain', from: worn.key, swing: { ...swing!, joints: [joint, [joint[0], joint[1] - 50, joint[2]]] } })
+  for (const turn of [{ yaw: 0.5, nod: 0.2, roll: 0 }, { yaw: -0.5, nod: 0.2, roll: 0.3 }, { yaw: 0.3, nod: -0.2, roll: -0.2 }]) {
+    const moved: [number, number][] = [[12, 3], [2, 9]]
+    // Both ears taken further from the face than the lenses would have the arms.
+    const gone: [number, number][] = [[-60, 25], [60, -14]]
+    const hold = headHold(motion.trunk, manifest.drawing, held(turn, moved, gone))
+    const m = hold(worn)!
+    assert.ok(Math.abs(Math.atan2(-m[1]!, m[5]!) - turn.roll) < 1e-9, 'as upright as the head')
+    eyes.forEach((eye, i) => {
+      const lens = seen(transform(m, ...[[cx - 30, -200, 60], [cx + 30, -200, 60]][i] as [number, number, number]))
+      assert.ok(Math.hypot(lens[0] - eye[0] - moved[i]![0], lens[1] - eye[1] - moved[i]![1]) < 0.8, `${lens}`)
+    })
+    ends.forEach((end, i) => {
+      const [x, y, z] = transform(m, ...end)
+      const lies = seen([x + m.arms![i]![0], y + m.arms![i]![1], z])
+      assert.ok(Math.hypot(lies[0] - rests[i]![0] - gone[i]![0], lies[1] - rests[i]![1] - gone[i]![1]) < 1e-6, `${lies}`)
+      // What hangs there hangs there still, and what hangs from the lenses goes as those do.
+      const chain = headHold(motion.trunk, manifest.drawing, held(turn, moved, gone), [on])(chainAt(end))!
+      transform(chain, ...end).forEach((v, c) => assert.ok(Math.abs(v - [x + m.arms![i]![0], y + m.arms![i]![1], z][c]!) < 1e-6))
+    })
+    // Fixed to a rim it goes as that does, however far back; half way along an arm half as far with it, whether it swings or not.
+    for (const [place, share] of [[[cx + 50, -200, 40], 0], [[cx + 80, -200, 5], 0.5]] as [[number, number, number], number][]) {
+      const to = transform(m, ...place).map((v, c) => v + (m.arms![1]![c] ?? 0) * share)
+      const charm: VnextOrnament = { ...ornament!, seat: worn.seat, key: 'chain', from: worn.key }
+      for (const [hung, middle] of [[chainAt(place), worn.seat.at], [charm, place]] as const) {
+        const taken = headHold(motion.trunk, manifest.drawing, held(turn, moved, gone), [on, { ornament: hung, middle, rests: null }])(hung)!
+        transform(taken, ...place).forEach((v, c) => assert.ok(Math.abs(v - to[c]!) < 1e-6, `${share}: ${v} not ${to[c]}`))
+        assert.equal(taken.arms, undefined)
+      }
+    }
+    // The hair over an arm is asked for at the place that was drawn at.
+    const place = new Float32Array(2)
+    const [x, y, z] = transform(m, ...ends[0]!)
+    overDrawing(m, Float32Array.of(x + m.arms![0]![0], y + m.arms![0]![1], z), manifest.drawing, place, Float32Array.of(-1))
+    assert.ok(Math.hypot(place[0]! - rests[0]![0], place[1]! - rests[0]![1]) < 0.01)
+    // One that lies on no ear goes on back as the lenses have it, and so do both where the head tells of none.
+    assert.equal(headHold(motion.trunk, manifest.drawing, held(turn, moved, [null, gone[1]!]))(worn)!.arms![0], null)
+    assert.equal(headHold(motion.trunk, manifest.drawing, held(turn, moved))(worn)!.arms, undefined)
+  }
+  // Where the ear stays nearer the face than that, the end goes on behind it, but no further than so much.
+  const { arms } = headHold(motion.trunk, manifest.drawing, held({ yaw: 0, nod: 0, roll: 0 }, [[0, 0], [0, 0]], [[2, 0], [-40, 0]]))(worn)!
+  assert.ok(Math.abs(arms![0]![0]) < 1e-9)
+  const all = headHold(motion.trunk, manifest.drawing, held({ yaw: 0, nod: 0, roll: 0 }, [[0, 0], [0, 0]], [[0, 0], [40, 0]]))(worn)!.arms![1]![0]
+  assert.ok(Math.abs(-arms![1]![0] - (all - 0.035 * (worn.box[2] - worn.box[0]))) < 1e-6)
 })
 
 test('what hangs on the head is over the place of the drawing it would be over with the head as drawn', () => {

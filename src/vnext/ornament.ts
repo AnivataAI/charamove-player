@@ -4,11 +4,22 @@
 
 import type { Body } from './bodies'
 import type { VnextOrnament, VnextSwing } from './format'
+import type { Rests } from './glasses'
 import type { VnextSurface } from './load'
 import type { Affine, Vec3 } from './math'
 import { outOf } from './bodies'
+import { restsOf } from './glasses'
 import { cross, dot, minus, plus, smoothstep, transform, turnAbout, turnAffine, turnFromTo, turnThen, unit } from './math'
 import { LIGHT, normals } from './mesh'
+
+/** What takes an ornament along, as one stiff move; and for glasses how much further, right and up, its left arm and its right one go where they lie on the ears, null for one that does not. */
+export type Hold = Affine & { arms?: readonly [readonly [number, number] | null, readonly [number, number] | null] }
+
+/** How much further than as one stiff move what is `share` of the way along an arm goes (Rests). */
+export function alongArm({ arms }: Pick<Hold, 'arms'>, share: number): readonly [number, number] {
+  const by = share === 0 ? null : arms?.[share < 0 ? 0 : 1]
+  return by ? [by[0] * Math.abs(share), by[1] * Math.abs(share)] : [0, 0]
+}
 
 /** A place on the head: a point, the way out of it, and the way up along it. */
 export interface Seat { at: Vec3, out: Vec3, up: Vec3 }
@@ -278,6 +289,11 @@ class Chain {
 
 /** What is told of an ornament besides its vertices. */
 export interface OrnamentShown {
+  readonly ornament: VnextOrnament
+  /** The middle of its vertices, as drawn. */
+  readonly middle: Vec3
+  /** Of glasses told where their arms lie on the ears, how far along these all of it is; null for all else. */
+  readonly rests: Rests | null
   /** False for one the painted head shows itself, or that has nothing to be held by. */
   readonly shown: boolean
   /** How far its place faces the viewer: 1 right at them, below 0 away. */
@@ -285,19 +301,21 @@ export interface OrnamentShown {
   /** How far its sides are painted from further in. */
   readonly sided: number
   /** What takes the place it has on the head at rest to where the viewer sees that. */
-  readonly hold: Affine
+  readonly hold: Hold
 }
 
 export class OrnamentMotion implements OrnamentShown {
   shown = false
   facing = 1
   sided = 0
-  hold: Affine = new Float64Array(12)
+  hold: Hold = new Float64Array(12)
   private readonly chain: Chain | null
   private readonly normal: Float32Array
   private readonly solids: readonly Body['solid'][]
   /** For each vertex its piece, and between two how far on the way to the next. */
   private readonly piece: Float32Array | null
+  readonly middle: Vec3
+  readonly rests: Rests | null
 
   /** `restLight` is filled in: how far each vertex faces the light as drawn. */
   constructor(readonly ornament: VnextOrnament, private readonly surface: VnextSurface, restLight: Float32Array) {
@@ -305,6 +323,8 @@ export class OrnamentMotion implements OrnamentShown {
     this.chain = ornament.swing ? new Chain(ornament.swing, ornament.seat) : null
     this.solids = ornament.swing?.solids ?? []
     this.piece = ornament.swing ? Float32Array.from({ length: positions.length / 3 }, (_, v) => drawn[v * 3 + 2]!) : null
+    this.rests = ornament.armRests?.some(Boolean) ? restsOf(positions, triangles, ornament) : null
+    this.middle = [0, 1, 2].map(k => positions.reduce((sum, v, i) => i % 3 === k ? sum + v : sum, 0) / (positions.length / 3)) as Vec3
     this.normal = new Float32Array(positions.length)
     normals(positions, triangles, this.normal)
     // They are closed: wound with the outside out, they hold more than nothing.
@@ -347,7 +367,7 @@ export class OrnamentMotion implements OrnamentShown {
    * Its vertices and their light where `head` takes what is stiff on the head there, `trunk` what is by the trunk; what
    * swings `seconds` further on, or as it was in `stored`.
    */
-  pose(head: Affine, trunk: (seat: Seat) => Affine, seconds: number, stored: readonly number[] | undefined, points: Float32Array, light: Float32Array): void {
+  pose(head: Hold, trunk: (seat: Seat) => Affine, seconds: number, stored: readonly number[] | undefined, points: Float32Array, light: Float32Array): void {
     this.shown = true
     this.hold = head
     this.facing = turnedBy(head, this.ornament.seat.out)[2]
@@ -392,6 +412,15 @@ export class OrnamentMotion implements OrnamentShown {
       points[o + 1] = py + (n[4]! * x + n[5]! * y + n[6]! * z + n[7]! - py) * t
       points[o + 2] = pz + (n[8]! * x + n[9]! * y + n[10]! * z + n[11]! - pz) * t
       light[v] = lit + (normal[o]! * k[0]! + normal[o + 1]! * k[1]! + normal[o + 2]! * k[2]! - lit) * t
+    }
+    if (!this.rests || !head.arms) return
+    const { shares } = this.rests
+    for (let v = 0; v < shares.length; v++) {
+      const share = shares[v]!
+      const by = share === 0 ? null : head.arms[share < 0 ? 0 : 1]
+      if (!by) continue
+      points[v * 3]! += by[0] * Math.abs(share)
+      points[v * 3 + 1]! += by[1] * Math.abs(share)
     }
   }
 }

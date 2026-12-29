@@ -38,7 +38,7 @@ const PLACE = { scale: 1, x: 0, y: 0 }
 
 test('an arm of glasses comes before the hair where the ear it goes to is to be seen', () => {
   // An ear at either side, under the face as far as that goes, and hair over as much of each as is told.
-  const heldWith = (left: number, right: number, earsLast = false, armsUnder?: OrnamentPicture['armsUnder'], armTips?: OrnamentPicture['armTips']) => {
+  const heldWith = (left: number, right: number, earsLast = false, armsUnder?: OrnamentPicture['armsUnder'], armTips?: OrnamentPicture['armTips'], armRests?: OrnamentPicture['armRests']) => {
     const ears = { name: 'ears', role: 'ears', at: (x: number, y: number): Color => y >= 40 && y < 60 && (x < 15 || x >= 85) ? SKIN : CLEAR }
     const { playback, atlas } = head([
       ...(earsLast ? [] : [{ ...ears, name: 'one ear' }, { ...ears, name: 'other ear' }]),
@@ -56,7 +56,7 @@ test('an arm of glasses comes before the hair where the ear it goes to is to be 
       // A layer that is narrower than the canvas shows that part of it.
       return layer.role === 'ears' ? { ...to, atlas: { ...layer.atlas, x: layer.atlas.x + to.x / 100 * layer.atlas.w, w: layer.atlas.w * 0.15 } } : to
     })
-    return takeOff({ layers } as typeof playback, atlas, PLACE, [], [{ ...gold(), ...(armsUnder && { armsUnder }), ...(armTips && { armTips }) }]).ornaments[0]!
+    return takeOff({ layers } as typeof playback, atlas, PLACE, [], [{ ...gold(), ...(armsUnder && { armsUnder }), ...(armTips && { armTips }), ...(armRests && { armRests }) }]).ornaments[0]!
   }
   const armsWith = (...told: Parameters<typeof heldWith>) => heldWith(...told).arms
   assert.deepEqual(armsWith(0, 0), [true, true])
@@ -75,6 +75,10 @@ test('an arm of glasses comes before the hair where the ear it goes to is to be 
   assert.equal(armTips![0], null)
   assert.deepEqual(armTips![1]!.map(({ rgba: _, ...where }) => where), [{ layer: 'other ear', u: 3, v: 48, w: 4, h: 3 }])
   assert.equal('armTips' in heldWith(0, 0, false, undefined, [tip(30.5), null]), false)
+  // Where an arm lies is told by the ear that is there; one with none there lies on none.
+  assert.deepEqual(heldWith(0, 0, false, undefined, undefined, [[12, 50], [88, 50]]).rests, [{ layer: 'one ear', at: [12, 50] }, { layer: 'other ear', at: [88, 50] }])
+  assert.deepEqual(heldWith(0, 0, false, undefined, undefined, [[50, 50], [88, 50]]).rests, [null, { layer: 'other ear', at: [88, 50] }])
+  assert.equal('rests' in heldWith(0, 0, false, undefined, undefined, [null, null]), false)
 })
 
 test('an ornament with a layer of its own has it hidden, and the hair behind is left as it was painted', () => {

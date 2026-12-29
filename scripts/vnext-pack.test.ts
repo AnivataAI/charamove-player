@@ -276,7 +276,7 @@ function writeOrnaments(dir: string): void {
   // At the drawing's top, where half a pixel tells how fine it is; and it does not say how far it reaches.
   const stud = { key: 'stud', kind: 'orn', cls: 6, on: 'head', shape: 'plate', where: 'ear', ride: 'head', seat, ...mesh([[508, -1, 0, 991.5, 2.5, 0], [516, -1, 0, 1007.5, 2.5, 0], [508, -9, 0, 991.5, 18.5, 0]]), tex: { x: 988, y: 0, ...picture(24, 24) } }
   // With a picture of its own, 8 by 8, the first rows clear, and once more below that as it is turned, told by places in it; and a window that is told by the drawing, and finer.
-  const band = { key: 'band', kind: 'orn', cls: 6, on: 'head', shape: 'plate', where: 'hair', ride: 'head', seat, ...mesh([[508, -96, 0, 0, 0, 0], [516, -96, 0, 8, 0, 0], [508, -104, 0, 0, 8, 0]]), arms: [{ x: 504, front: 0.25, tip: { x: 507, y: 97, f: 4, ...picture(10, 10) } }, { x: 497, under: ['a lock'] }], nods: [30, 45], asideRows: 8, tex: { x: 0, y: 0, f: 1, ...picture(8, 16, 4) }, window: { x: 495, y: 95, f: 4, ...picture(40, 40) } }
+  const band = { key: 'band', kind: 'orn', cls: 6, on: 'head', shape: 'plate', where: 'hair', ride: 'head', seat, ...mesh([[508, -96, 0, 0, 0, 0], [516, -96, 0, 8, 0, 0], [508, -104, 0, 0, 8, 0]]), arms: [{ x: 504, front: 0.25, tip: { x: 507, y: 97, f: 4, ...picture(10, 10) }, ear: [508, 98, -70] }, { x: 497, under: ['a lock'], ear: null }], nods: [30, 45], asideRows: 8, tex: { x: 0, y: 0, f: 1, ...picture(8, 16, 4) }, window: { x: 495, y: 95, f: 4, ...picture(40, 40) } }
   scene.parts.push(stud, pin, drop, band)
   writeFileSync(join(dir, 'scene.json'), JSON.stringify({ ...scene, metre: 900 }))
   writeFileSync(join(dir, 'scene.bin'), bin.bytes())
@@ -300,7 +300,7 @@ test('what is worn on the head is packed with its seat, what hangs with how it s
   const { window: sight, armTips, ...own } = band!.part.ornament!
   const { u, v, ...tip } = armTips![1]!
   assert.deepEqual([armTips![0], tip], [null, { x: 507, y: 97, w: 10, h: 10, fine: 4 }])
-  assert.deepEqual(own, { key: 'band', seat, box: [496, 96, 505, 105], fine: 1, ownPicture: true, armFronts: [0, 0.25], armsUnder: [['a lock'], null], nods: [Math.PI / 6, Math.PI / 4], turned: 8, windowFine: 4 })
+  assert.deepEqual(own, { key: 'band', seat, box: [496, 96, 505, 105], fine: 1, ownPicture: true, armFronts: [0, 0.25], armsUnder: [['a lock'], null], armRests: [null, [508, 98, -70]], nods: [Math.PI / 6, Math.PI / 4], turned: 8, windowFine: 4 })
   assert.deepEqual([sight!.x, sight!.y, sight!.w], [495, 95, 40])
   // Where the one ends and the other begins is told from the top, so none of its clear rows are left out.
   assert.deepEqual([band!.part.picture!.y, band!.part.picture!.h], [0, 16])

@@ -137,6 +137,8 @@ export interface VnextOrnament {
   armsUnder?: [string[] | null, string[] | null]
   /** Of glasses: what the ear looks like without the end of the arm that was painted on it, for the left arm and the right one; null for none. A head is packed with them (head.ts). */
   armTips?: [VnextArmTip | null, VnextArmTip | null]
+  /** Of glasses: where the middle of the left arm, and of the right one, lies on the ear: seen there in the drawing, and how deep in the figure's space. Null for one that lies on none. With it, on a painted head, they stand as upright as that, and their arms run to its ears. */
+  armRests?: [[number, number, number] | null, [number, number, number] | null]
   /** Of glasses: how far they are nodded, in radians, with the head all the way up, and all the way down. Without it, as far as the head is. */
   nods?: [number, number]
   /** Of one with a picture of its own: so many drawing pixels below that is the same as it looks once the head is turned aside. */
@@ -433,6 +435,14 @@ function readOrnament(value: unknown, atlas: Json, drawn: VnextAccessor, bytes: 
       picture(tip, atlas, `${field}.armTips[${i}]`)
       numbers([(tip as Json).fine], 1, `${field}.armTips[${i}].fine`)
       above((tip as Json).fine, 0, `${field}.armTips[${i}].fine`)
+    })
+  }
+  if (o.armRests !== undefined) {
+    if (!Array.isArray(o.armRests) || o.armRests.length !== 2) throw new VnextPackageError(`${field}.armRests`, 'This figure package is malformed')
+    o.armRests.forEach((rest, i) => {
+      if (rest === null) return
+      numbers(rest, 3, `${field}.armRests[${i}]`)
+      if ((rest as number[])[2]! >= (seat.at as number[])[2]!) throw new VnextPackageError(`${field}.armRests[${i}]`, 'This figure package has the arm of glasses lie on an ear before them')
     })
   }
   if (o.nods !== undefined) {

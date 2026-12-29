@@ -1,7 +1,7 @@
 import type { VnextOrnament } from './format'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { alongHead, armsAway, armsNear, armsOf, armsOut, armsSeen, armsShown, beforeHead, COMING, frontsOf, tipsGone, upTo, wayBack } from './glasses'
+import { alongHead, armsAway, armsNear, armsOf, armsOut, armsSeen, armsShown, beforeHead, COMING, frontsOf, restsOf, tipsGone, upTo, wayBack } from './glasses'
 
 const DEG = Math.PI / 180
 
@@ -48,6 +48,21 @@ test('how far back a vertex of an arm lies is told from its hinge on, whether th
   assert.deepEqual([its[0], its[2], its.at(-1)], [1, 1, 2], 'its hinge is the front of it')
   assert.ok(its.every((v, i) => i === 0 || v >= its[i - 1]!), String(its))
   assert.ok(Math.abs(its[2 * 7]! - (1 + (20 + 5 * 8 - 12) / 88)) < 1e-6)
+  // Moved by its rest an arm stays straight: as much of that as it is on the way there, and all of it from there on.
+  const rests = (z: number) => restsOf(positions, own, { ...glasses, armRests: [null, [100, 0, z]] })
+  const far = (z: number) => Array.from(rests(z).shares)
+  const shares = far(-68)
+  assert.ok(shares.slice(0, rims.length * 2).every(v => v === 0), 'none of the rims')
+  const back = shares.slice(rims.length * 2)
+  arm.forEach(([, z], i) => assert.ok(Math.abs(back[i * 2]! - Math.min(1, (-12 - z!) / 56)) < 1e-6, String(back)))
+  // What is fixed to it goes just as far, between its vertices too; and what is fixed to a rim does not, however far back.
+  const { at } = rests(-68)
+  for (const z of [-12, -31, -50, -68, -90]) assert.ok(Math.abs(at([101, 2, z]) - Math.min(1, (-12 - z) / 56)) < 1e-6, String(at([101, 2, z])))
+  assert.equal(at([-100, 1, -16]), 0)
+  assert.ok(Math.abs(at([90, 1, -13.5])) < 1e-9)
+  // One said to lie on the ear at its hinge does not come off that; one of the other side alone moves nothing here.
+  assert.ok(Math.abs(far(-13)[rims.length * 2 + 4]! - 8 / 22) < 1e-6)
+  assert.ok(restsOf(positions, own, { ...glasses, armRests: [[-100, 0, -68], null] }).shares.every(v => v === 0))
   // Joined to the rims it is told by itself, and starts where it is seen to.
   const joined = wayBack(positions, [...own, rims.length * 2 - 1, rims.length * 2 - 2, rims.length * 2], along, glasses)
   assert.ok(Array.from(joined).every((v, i) => v === 0 ? along[i] === 0 : along[i] !== 0))

@@ -161,10 +161,10 @@ export class VnextPlayer {
 
   /** Bends the neck to the painted head in `pose`, and tells how that holds what the figure has modelled of its ornaments; null while the figure shows its own head. */
   private headHold(pose: Readonly<VnextPose>): HeadHold | null {
-    const { head, motion: { trunk }, figure: { manifest: { drawing, parts } } } = this
+    const { head, motion: { trunk, surfaces }, figure: { manifest: { drawing } } } = this
     if (!head?.painter.ready()) return null
     bendNeck(trunk, pose, head.painter)
-    return headHold(trunk, drawing, head.painter, parts.flatMap(({ ornament }) => ornament ?? []))
+    return headHold(trunk, drawing, head.painter, surfaces.flatMap(({ ornament }) => ornament ?? []))
   }
 
   /** Whether the figure breathes by itself (as at first); off, `breath` is what set() asks. */

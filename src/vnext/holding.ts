@@ -118,19 +118,21 @@ interface Holder {
   at: VnextHeadOrnament['at']
   points: (Point | null)[]
   worn: Worn[] | null
+  rests?: (Point | null)[]
   /** The side of the head the ear is on that it hangs from, 1 for the right of the picture; 0 for all else. */
   side: number
   past: boolean
 }
 
 function holderOf(ornament: VnextHeadOrnament, layers: readonly StagedLayer[], playback: Package): Holder {
-  const { key, layer, at, by, behind } = ornament
+  const { key, layer, at, by, behind, rests } = ornament
   const rings = !by && ON_EARS.test(playback.layers.find(({ name }) => name === layer)?.role ?? '')
   return {
     key,
     at,
     points: at.map(([x, y]) => pointIn(layers, layer, x, y)),
     worn: wornOf(ornament, layers, playback),
+    ...(rests && { rests: rests.map(rest => rest && pointIn(layers, rest.layer, ...rest.at)) }),
     // What hangs behind the figure is behind the face as it is.
     side: rings && !behind ? earSideOf(at[0]![0], playback.anchors.face) : 0,
     past: false,
@@ -157,24 +159,27 @@ export class Holding {
    */
   read(scale: number, up: number, yaw: number, pitch: number): Held[] {
     for (const holder of this.holders) holder.past = holder.side !== 0 && earBehindFace(holder.side, Math.sin(yaw * this.fullTurn), Number(holder.past)) > 0
-    return this.holders.map(({ key, past, at, points, worn }) => ({
+    const taken = (point: Point) => this.taken(point, scale, up)
+    return this.holders.map(({ key, past, at, points, worn, rests }) => ({
       key,
       past,
-      ...(worn && { fit: true }),
+      ...(worn && { fit: true, ...(rests && { rests: rests.map(rest => rest && taken(rest)) as [[number, number] | null, [number, number] | null] }) }),
       moved: worn
         ? worn.map((each, k): [number, number] => this.before(each, at[k]!, yaw, pitch).map((v, c) => (v - at[k]![c]! + c * up) * scale) as [number, number])
-        : points.map((point): [number, number] => {
-            if (!point) return [0, 0]
-            const { rest, deformed, layerTransform: t } = this.layers[point.layer]!
-            let [across, down] = [0, 0]
-            point.corners.forEach((v, i) => {
-              const [x, y] = [deformed[v * 2]!, deformed[v * 2 + 1]!]
-              across += (t[0]! * x + t[3]! * y + t[6]! - rest[v * 2]!) * point.shares[i]!
-              down += (t[1]! * x + t[4]! * y + t[7]! - rest[v * 2 + 1]!) * point.shares[i]!
-            })
-            return [across * scale, (down + up) * scale]
-          }),
+        : points.map(point => point ? taken(point) : [0, 0]),
     }))
+  }
+
+  /** How far a point of a layer has been taken. */
+  private taken({ layer, corners, shares }: Point, scale: number, up: number): [number, number] {
+    const { rest, deformed, layerTransform: t } = this.layers[layer]!
+    let [across, down] = [0, 0]
+    corners.forEach((v, i) => {
+      const [x, y] = [deformed[v * 2]!, deformed[v * 2 + 1]!]
+      across += (t[0]! * x + t[3]! * y + t[6]! - rest[v * 2]!) * shares[i]!
+      down += (t[1]! * x + t[4]! * y + t[7]! - rest[v * 2 + 1]!) * shares[i]!
+    })
+    return [across * scale, (down + up) * scale]
   }
 
   /** Where the place `at` before an eye is: turned as the eye, and then moved as the face there is by all else. A blink or a glance moves the eye and not what is worn before it. */

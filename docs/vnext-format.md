@@ -174,7 +174,16 @@ than the drawing shows, and are not to be cut down to it. On a `skirt`, which mu
 ### 3.4 What is worn on the head
 
 A pin, glasses, a ring round the hair, a drop from an ear: a part with the role `ornament`, a closed surface in figure
-space as it was drawn. It is taken along by the head as one stiff piece, by where its seat goes. `ornament` has:
+space as it was drawn. It is taken along by the head as one stiff piece, by where its seat goes.
+
+> **A scene of glasses packed again may look different.** `vnext-pack figure` writes `armRests` for every scene whose
+> glasses have an `ear` in `arms`, also for one made before there was such a field. With the head turned, raised or
+> bowed, those glasses are then drawn otherwise than from the package made before: their arms run to the ears and
+> their rims do not lean. Straight on nothing changes. A package that was made before, and is not packed again, is drawn as it was;
+> to keep that for one packed anew, leave `ear` out of both its `arms`. Pack its head again as well: `rests` (§6) is
+> made there, and without it only the rims change.
+
+`ornament` has:
 
 | Field | Meaning |
 |---|---|
@@ -191,6 +200,7 @@ space as it was drawn. It is taken along by the head as one stiff piece, by wher
 | `armsUnder` | optional, of glasses: two, for the arm on the picture's left and the one on its right, each the names of those layers of a painted head's hair that this arm goes under, before all the rest of it, once the head is turned to show it; an empty list for one before all of the hair, `null` for one that goes as without the field. `vnext-pack head` takes it into the head's package (§6); the player reads it there alone |
 | `armTips` | optional, of glasses whose arm was painted once more where it comes out of the hair, on the ear: two, for the arm on the picture's left and the one on its right, each `null` or a picture of the ear without that, as `picture` is told and with `fine` texels to a drawing pixel, as opaque as it is to go over what was painted. `vnext-pack head` lays it on the head's ears (§6); the player reads it there alone |
 | `nods` | optional, of glasses: two angles from 0 to 1 radian, how far they are nodded with a painted head all the way up, and all the way down; between those as much of it as the head is nodded then, and what hangs from them with them. It counts where that head holds them by both eyes (`by`, §6); else, and without the field, they are nodded as far as the head |
+| `armRests` | optional, of glasses: two, for the arm on the picture's left and the one on its right, each `null` or `[x, y, z]`, where the middle of that arm lies on the ear: `x` and `y` in pixels of the drawing, where it is seen there, as `box` is told, and `z` its depth in the figure's own space, as `seat.at` is. It is where the arm meets the ear and before its bend goes down behind that, so further back than its hinge. `null` for an arm that is not there or has no ear to lie on: that one goes on back as the lenses do. On a painted head that holds them by both eyes (`by`, §6) each arm runs straight from its hinge to where the head has taken that place of the ear, and the rims stand as upright as the head does; without the field neither is so, `[null, null]` has the rims so alone. Of glasses in several parts each that has an arm tells it: one that does not goes as one stiff piece |
 | `turned` | optional, with `ownPicture`, for a painted head: a number above 0, less than that picture is high. So many pixels further down that picture has it once more, as it looks with the head turned aside, and nothing of that is above; it goes over into that from 0 to 10.3° of the head's turn to either side |
 | `window` | optional, a picture cut from the drawing, as fine as `picture` or with `windowFine` texels to a drawing pixel: opaque where hair leaves it to be seen, for one half hidden in hair that is in no layer of its own. It stays on the head while the ornament swings |
 | `swing` | for one that hangs, below |
@@ -336,7 +346,7 @@ drawn as ever, and a page that does not import `src/vnext/head.ts` does not carr
   Glasses have two points in `at`, one at each eye, and `by`, the names of the two layers that show those eyes. The eyes of a
   turned head are painted by keys of their own, not as the skin about them goes, so glasses go by these: they turn as far as
   the head, nod as far as their `nods` say, are then narrowed across until they are as far across as the eyes are painted, by no more than 1.4 times either
-  way, and lean as the line between the eyes does. Their height stays as it is, and what swings from them is not narrowed. A blink or a glance does not move them.
+  way, and lean as the line between the eyes does; those with `armRests` stand as the head does instead, and are sheared to that line. Their height stays as it is, and what swings from them is not narrowed. A blink or a glance does not move them.
   Without such keys they go with `layer`.
   What of glasses goes on back along the head, their arms, goes behind the ears where those are layers under the face: the
   ears and the bare face are each drawn once more in every frame for that. `arms`, optional with `by`, is two booleans, for
@@ -348,6 +358,13 @@ drawn as ever, and a page that does not import `src/vnext/head.ts` does not carr
   `armFronts` tells of: the drawing has it so. From there on back it comes out ever further the more the head is turned, all of it by 10.3°,
   and where it ends till then it goes over into the hair.
   Its list counts toward the four, and its bent end still goes under all that `over` names.
+  `rests`, optional with `by`, is two more, each `null` or where that arm lies on an ear: `layer`, the ear's name, and `at`, a
+  point of the canvas. `vnext-pack head` makes it of the figure's `armRests`. Each vertex of that arm goes on from where the lenses
+  have it, right and up in the figure's space, as far as its share of the way back from the arm's front to the depth of
+  `armRests` says, 1 there and beyond, of what it takes the arm to be seen at that point where the ear's layer has taken it.
+  So the arm stays straight, and grows a little longer or shorter. An ear told to lie right at the hinge counts as a quarter of the arm further back. Where a turned ear lies nearer the face than the arm is long, the arm goes on
+  behind it, by up to 0.035 of the glasses' width. What is `from` the glasses goes as what of them is nearest to where it is fixed, its first joint, or the middle of one that does not swing: on an arm as far with that as it is
+  back along it, as one piece. All this needs the keys of the head's turn that hold glasses by the eyes; without them they go as if nothing were told. With both arms on ears, their ends are not gone from sight as the head is raised, only the bend at each is, and the neck's skin has no line round them.
   `armTips`, optional with `by`, is two more, each `null` or a list of what an ear looks like without the end of that arm that
   was painted on it: `layer`, the ear's name, `u`, `v`, `w`, `h`, whole texels of the atlas from the left and the top of
   that layer's own part of it (whose corner and size are rounded to whole texels), at most 512 a side and no two on the

@@ -12,7 +12,7 @@ export const DEPTH_RANGE = 2048
 export const BEHIND_ALL = 1000
 
 /** What a tag calls a surface: its material, with a loose end of a band told apart from a band. */
-export const KIND = { skin: 1, cloth: 2, band: 3, garment: 4, ornament: 5, head: 6, hand: 7, lock: 11, looseBand: 12 } as const
+export const KIND = { skin: 1, cloth: 2, band: 3, garment: 4, ornament: 5, head: 6, hand: 7, lock: 11, looseBand: 12, resting: 13 } as const
 
 /**
  * What the search for lines and shade is told of a part besides its kind: that it is the trunk's skin, or worn on the
@@ -408,7 +408,7 @@ uniform sampler2D u_over;    // the hair that lies over it
 uniform sampler2D u_face;    // the bare face
 uniform sampler2D u_ears;    // the ears, some of which that is painted over
 uniform bvec3 u_covered;     // whether there is such hair, whether it has gone past the face, and whether its arms go behind the ears
-uniform vec3 u_arms;         // how far what goes back on the left, and on the right, has come before that hair, and how far their ends are gone
+uniform vec4 u_arms;         // how far what goes back on the left, and on the right, has come before that hair, and how far their ends are gone, and from where along them
 uniform vec4 u_away;         // how far the front of the arm on the left, and on the right, has gone behind the face, and how far the rest of either
 uniform vec3 u_apart;        // up to where of that the left and the right are drawn apart from the rest, and whether those are drawn now
 uniform vec2 u_fronts;       // and up to where those come before all of the hair
@@ -470,7 +470,7 @@ void main() {
     if (color.a < 8.0 / 255.0) discard;
   }
   if (u_covered.z && abs(v_along) > 0.5) {
-    color *= 1.0 - u_arms.z * clamp(abs(v_along) - 1.0, 0.0, 1.0);
+    color *= 1.0 - u_arms.z * clamp((abs(v_along) - u_arms.w) / (2.0 - u_arms.w), 0.0, 1.0);
     color *= 1.0 - textureLod(u_ears, at, 0.0).a * (1.0 - textureLod(u_face, at, 0.0).a);
     if (color.a < 8.0 / 255.0) discard;
   }
@@ -544,6 +544,8 @@ bool lineBetween(uint first, uint second, bool onFirst, ivec2 atFirst, ivec2 atS
   // Where the trunk's skin comes before what the trunk wears, as inside a collar, the drawing has its line at the
   // cloth's edge; the skin's own edge was cut out under it, and is ragged.
   if (onSomething && is(onFirst ? a : b, ${TRAIT.body}u) && is(onFirst ? b : a, ${TRAIT.worn}u)) return false;
+  // The arms of glasses that lie on the ears are laid over the neck, whose skin there is as near as the face.
+  if (behind == ${KIND.resting} && is(onFirst ? a : b, ${TRAIT.body}u)) return false;
   if (front == ${KIND.band} && onSomething && gap < 45.0) return false;
   if (front == ${KIND.cloth} && onSomething && behind == ${KIND.garment} && gap < 45.0) return false;
   return true;
