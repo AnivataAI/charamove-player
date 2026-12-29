@@ -33,7 +33,7 @@ function secondsOf(delta: number): number {
   return Number.isFinite(delta) ? Math.min(LONGEST_GAP, Math.max(0, delta)) : 0
 }
 
-/** A frame as data: what renderPose() draws again exactly, on the same figure. */
+/** A frame as data, which JSON keeps: what renderPose() draws again exactly, on the same figure. */
 export interface VnextFrame {
   version: 1
   pose: VnextPose
@@ -49,9 +49,10 @@ export interface VnextPlayerOptions {
 }
 
 /**
- * Nothing is drawn until resize() has given the canvas its size. Each animation frame the page calls tick() with the
- * seconds since the last one. The canvas is clear where the figure is not, its colours premultiplied. dispose() lets the
- * graphics card's part go; the figure and hand stay whole for other players (closeVnext lets their pictures go).
+ * resize() gives the canvas its pixels, and how large it is on the page is the page's to say. Each animation frame
+ * the page calls tick() with the seconds since the last one. The canvas is clear where the figure is not, its colours
+ * premultiplied. dispose() lets the graphics card's part go; the figure and hand stay whole for other players
+ * (closeVnext lets their pictures go).
  */
 export class VnextPlayer {
   private readonly gl: WebGL2RenderingContext
@@ -249,20 +250,22 @@ export class VnextPlayer {
 
   /**
    * Draws a stored frame again; false for one of a figure with other loose parts, or of another painted head, or broken.
-   * The next tick goes on from there. One stored without a painted head is drawn with the head turned as it says.
+   * The next tick goes on from there with the body, but with a painted head's face and hair from where they were before. One stored without a painted head is drawn with the head turned as it says.
    */
   renderPose(frame: Readonly<VnextFrame>): boolean {
     if (this.disposed || frame.version !== 1 || !this.motion.fits(frame.loose)) return false
     checkPose(frame.pose)
     const painter = this.head?.painter
-    if (painter?.ready() && frame.head !== undefined && !painter.restore(frame.head)) return false
+    // Kept by the head from here on: not the caller's own.
+    const head = structuredClone(frame.head)
+    if (painter?.ready() && head !== undefined && !painter.restore(head)) return false
     this.current = structuredClone(frame.pose)
     this.motion.restore(this.current, frame.loose, () => {
-      if (painter && (frame.head === undefined || !painter.ready())) painter.update(this.headTurn(this.current), 0, { cut: true })
+      if (painter && (head === undefined || !painter.ready())) painter.update(this.headTurn(this.current), 0, { cut: true })
       return this.headHold(this.current)
     })
     // One that cannot be drawn now shows it when it is back.
-    if (painter && frame.head !== undefined && !painter.ready()) painter.restore(frame.head)
+    if (painter && head !== undefined && !painter.ready()) painter.restore(head)
     this.drawn = structuredClone({ version: 1, pose: frame.pose, loose: frame.loose })
     this.paint()
     return true

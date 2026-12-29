@@ -17,6 +17,7 @@ import { HEAD_TILT_RADIANS, headRollForRadians, headRollRadians } from '../head/
 import { Anime25DBasicDriving } from '../motion/basicDriving'
 import { sanitizeDriverPatch } from '../motion/driver'
 import { readAnime25DPlayback } from '../package/packageFormat'
+import { poseFromJSON, poseToJSON } from '../pose/pose'
 import { Anime25DStage } from '../stage/stage'
 import { VnextPackageError } from './format'
 import { boxAbout, boxOf, keptOf, pixelsOf } from './headbox'
@@ -226,7 +227,7 @@ class HeadDriving extends Anime25DBasicDriving {
   }
 }
 
-/** What state() gives: the other player's pose, and what of it only its living stage tells. */
+/** What state() gives, there with the pose as JSON: the other player's pose, and what of it only its living stage tells. */
 interface HeadState {
   pose: Anime25DPose
   turn: HeadTurn
@@ -368,7 +369,7 @@ class StagePainter implements HeadPainter {
   private readonly lost = (event: Event): void => {
     event.preventDefault()
     const { stage } = this
-    const stood = this.state() as HeadState | null
+    const stood = this.stands()
     this.drop()
     this.stored = stood
     if (stage) this.changed()
@@ -529,6 +530,12 @@ class StagePainter implements HeadPainter {
   }
 
   state(): unknown {
+    const stood = this.stands()
+    // Its many numbers written out: a frame is put into JSON as it is.
+    return stood && { ...stood, pose: poseToJSON(stood.pose) }
+  }
+
+  private stands(): HeadState | null {
     if (this.stored) return this.stored
     const pose = this.stage?.getPose()
     const { box, part, laid } = this
@@ -543,7 +550,8 @@ class StagePainter implements HeadPainter {
     return true
   }
 
-  restore(state: unknown): boolean {
+  restore(given: unknown): boolean {
+    const state = readState(given)
     if (!isState(state, this.ornaments)) return false
     // Without a stage it is seen when there is one again whether it is of this head.
     if (this.stage && !this.show(state)) return false
@@ -567,6 +575,18 @@ function isDrawn(drawn: HeadState['drawn']): boolean {
   const { box, part, wide, high } = drawn ?? {}
   return Array.isArray(box) && box.length === 4 && box.every(Number.isFinite)
     && [part?.left, part?.top, part?.width, part?.height, wide, high].every(Number.isInteger) && part!.width > 0 && part!.height > 0
+}
+
+/** What state() gave, its pose read again; null for one that is none. */
+function readState(given: unknown): unknown {
+  const { pose } = (given ?? {}) as { pose?: unknown }
+  if (typeof pose !== 'string') return given
+  try {
+    return { ...given as object, pose: poseFromJSON(pose) }
+  }
+  catch {
+    return null
+  }
 }
 
 /** Whether `state` is one state() gave of a head with these ornaments; its pose is told by the other player. */

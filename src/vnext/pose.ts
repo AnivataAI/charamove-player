@@ -38,7 +38,7 @@ export interface VnextFootPose {
 export interface VnextPose {
   /** The whole figure's turn, feet and all, positive to the picture's right. */
   turn: number
-  /** The trunk's turn (positive to the picture's right), lean to the side and lean forward. */
+  /** The trunk's turn (positive to the picture's right), lean to the side (positive to its left) and lean forward. */
   yaw: number
   side: number
   forward: number
@@ -50,6 +50,7 @@ export interface VnextPose {
   hip: { x: number, y: number, z: number, yaw: number, roll: number, tilt: number }
   leftFoot: VnextFootPose
   rightFoot: VnextFootPose
+  /** Turned to the picture's right, leaning to its left, and face down, on top of the trunk. */
   head: { yaw: number, roll: number, nod: number }
   /** 0 breathed out, 1 breathed in. */
   breath: number

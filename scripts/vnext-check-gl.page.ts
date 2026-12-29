@@ -272,10 +272,12 @@ async function paintedHead(figures: VnextFigure[], hand: VnextHand, document_: A
       differ('raised no further', raised, draw('raised more', { head: { nod: -30 } }), 0, 0)
       const covered = { ...HAND_UP, elbow: [0.9, -0.5, -0.3] as [number, number, number], forearm: [20, 0, -75] as [number, number, number] }
       const reached = draw('a hand before it', { left: covered })
-      if (!player.renderPose(stored)) failures.push('a stored frame of a painted head is refused')
+      // As a file would keep it.
+      if (!player.renderPose(JSON.parse(JSON.stringify(stored), (_key, value: unknown) => value))) failures.push('a stored frame of a painted head is refused')
       differ('a stored frame of it again', turned, read('stored'), 0, 0)
-      const { pose, ...rest } = stored.head as { pose: object }
-      if (player.renderPose({ ...stored, head: { ...rest, pose: { ...pose, figure: 'another' } } })) failures.push('a stored frame of another head is drawn')
+      const { pose, ...rest } = stored.head as { pose: string }
+      const another = JSON.stringify({ ...JSON.parse(pose) as object, figure: 'another' })
+      if (player.renderPose({ ...stored, head: { ...rest, pose: another } })) failures.push('a stored frame of another head is drawn')
       differ('after a frame that was refused', turned, read('refused'), 0, 0)
 
       // A cut lets everything come to rest: the frame is the same whatever was before it.

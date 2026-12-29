@@ -84,7 +84,7 @@ export interface HeadPainter {
   ornaments: readonly HeldOrnament[]
   /** How far the head is turned as it now stands, which may be less than it was asked, and where it has taken its ornaments. */
   holding: () => { turn: HeadTurn, ornaments: readonly Held[] }
-  /** The head as last drawn, as data restore() draws again; null before. */
+  /** The head as last drawn, as data restore() draws again, also once it has been through JSON; null before. */
   state: () => unknown
   /** False for the state of another head. */
   restore: (state: unknown) => boolean
