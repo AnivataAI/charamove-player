@@ -4,6 +4,11 @@ import type { Anime25DTurnKey, Anime25DTurnKeyforms, Anime25DTurnLattice } from 
 const FACE_EVENING = 0.08
 /** And how far where the jaw is to be as drawn: no more than takes the fit's own bumps out. */
 const JAW_EVENING = 0.04
+/** And where she is turned and it is to be as drawn (`evenedAsDrawn`), and how many times over. */
+const TURNED_EVENING = 0.03
+const TURNED_ROUNDS = 9
+/** Only a key of so many points a side, both ways, has a turned chin's tip in it: a coarser one has a corner either side, which would show. */
+const TURNED_GRID = 33
 /** Where down its box the face's key begins to be evened, and from where it is wholly so: her jaw, not her temples. */
 const EVENED_FROM = 0.5
 const EVENED_BY = 0.8
@@ -23,7 +28,9 @@ interface Marked { [JAW_AS_DRAWN]?: true, [UP_TURNED]?: Anime25DTurnLattice }
 
 /**
  * Keys whose face, raised straight, has the jaw as wide and flat as it was drawn, and is not evened to a rounder one;
- * raised and turned it is evened as ever. The keys given are left as they are.
+ * raised and turned the raising is evened as ever. Turned, her chin goes as far as it was drawn, and not back toward the
+ * front, if the key is fine enough to tell (TURNED_GRID): what bumps are wider than a few of its points are then drawn
+ * too. The keys given are left as they are.
  */
 export function jawAsDrawn(keyforms: Readonly<Anime25DTurnKeyforms>): Anime25DTurnKeyforms {
   const marked: Marked = { [JAW_AS_DRAWN]: true }
@@ -51,7 +58,10 @@ export function evenedFace(keyforms: Readonly<Anime25DTurnKeyforms>): Anime25DTu
   if (!face) return undefined
   let evened = evenedFaces.get(face)
   if (!evened) {
-    evened = { ...face, plus: cheekKept(face.plus, 1), minus: cheekKept(face.minus, -1) }
+    const asDrawn = (face as Marked)[JAW_AS_DRAWN] && Math.min(face.plus.grid, face.minus.grid) >= TURNED_GRID
+    const turned = (lattice: Anime25DTurnLattice, side: 1 | -1) =>
+      asDrawn ? finer(cheekKept(lattice, side, evenedAsDrawn(lattice))) : cheekKept(lattice, side)
+    evened = { ...face, plus: turned(face.plus, 1), minus: turned(face.minus, -1) }
     if (face.up) {
       evened.up = evenedLattice(face.up)
       if ((face as Marked)[JAW_AS_DRAWN]) Object.assign(evened, { up: evenedLattice(face.up, JAW_EVENING), [UP_TURNED]: evened.up })
@@ -69,10 +79,9 @@ function eased(at: number, from: number, by: number): number {
 }
 
 /** A turn's lattice evened, but no further into her face by the near ear than as fitted; `side` 1 has that ear on the left of the canvas, -1 on the right. */
-export function cheekKept(lattice: Readonly<Anime25DTurnLattice>, side: 1 | -1): Anime25DTurnLattice {
+export function cheekKept(lattice: Readonly<Anime25DTurnLattice>, side: 1 | -1, evened = evenedLattice(lattice)): Anime25DTurnLattice {
   const { grid, back } = lattice
   const last = grid - 1
-  const evened = evenedLattice(lattice)
   return {
     ...evened,
     back: evened.back.map((v, n) => {
@@ -88,12 +97,31 @@ export function cheekKept(lattice: Readonly<Anime25DTurnLattice>, side: 1 | -1):
 }
 
 /**
+ * A lattice with its lower part averaged, what that took off averaged too and put back, and so on. One average as wide
+ * as takes a fit's bumps out takes a turned chin back too: it goes further than the jaw either side of it, and comes out
+ * round and near the middle again. This way what bends over a few lattice points stays, and only what jumps to and fro
+ * from one to the next is eased.
+ */
+export function evenedAsDrawn(lattice: Readonly<Anime25DTurnLattice>): Anime25DTurnLattice {
+  const { grid, back } = lattice
+  let even: number[] = back.map(() => 0)
+  for (let round = 0; round < TURNED_ROUNDS; round++) {
+    const left = averagedLattice(back.map((v, n) => v - even[n]!), grid, TURNED_EVENING)
+    even = even.map((v, n) => v + left[n]!)
+  }
+  return lowered(lattice, even)
+}
+
+/**
  * A lattice with its lower part averaged over its neighbours, across and then down. Past an edge
  * the offsets go on as they came to it (each the edge's twice less the one as
  * far inside), so a key that only moves or stretches the part is left as it is.
  */
 export function evenedLattice(lattice: Readonly<Anime25DTurnLattice>, evening = FACE_EVENING): Anime25DTurnLattice {
-  const { grid, back } = lattice
+  return lowered(lattice, averagedLattice(lattice.back, lattice.grid, evening))
+}
+
+function averagedLattice(back: readonly number[], grid: number, evening: number): number[] {
   const last = grid - 1
   const deviation = evening * last
   const reach = Math.ceil(3 * deviation)
@@ -117,7 +145,36 @@ export function evenedLattice(lattice: Readonly<Anime25DTurnLattice>, evening = 
     }
     return out
   }
-  const even = averaged(averaged(back, 1, grid), grid, 1)
+  return averaged(averaged(back, 1, grid), grid, 1)
+}
+
+/** The lattice with a point more between any two, on the curve through them: between points it is read as straight, and a chin as tight as drawn would show it. */
+function finer(lattice: Readonly<Anime25DTurnLattice>): Anime25DTurnLattice {
+  const { grid, back } = lattice
+  const last = grid - 1
+  const side = 2 * grid - 1
+  const between = (at: (n: number) => number, n: number) => {
+    const past = (m: number) => m < 0 ? 2 * at(0) - at(-m) : m > last ? 2 * at(last) - at(2 * last - m) : at(m)
+    return (9 * (at(n) + at(n + 1)) - past(n - 1) - past(n + 2)) / 16
+  }
+  const out = Array.from<number>({ length: side * side * 2 })
+  for (let c = 0; c < 2; c++) {
+    for (let j = 0; j < grid; j++) {
+      const at = (i: number) => back[(j * grid + i) * 2 + c]!
+      for (let i = 0; i < side; i++) out[(2 * j * side + i) * 2 + c] = i % 2 ? between(at, (i - 1) / 2) : at(i / 2)
+    }
+    for (let i = 0; i < side; i++) {
+      const at = (j: number) => out[(2 * j * side + i) * 2 + c]!
+      for (let j = 0; j < last; j++) out[((2 * j + 1) * side + i) * 2 + c] = between(at, j)
+    }
+  }
+  return { ...lattice, grid: side, back: out }
+}
+
+/** The lattice with its lower part as `even` has it, gradually. */
+function lowered(lattice: Readonly<Anime25DTurnLattice>, even: readonly number[]): Anime25DTurnLattice {
+  const { grid, back } = lattice
+  const last = grid - 1
   return {
     ...lattice,
     back: back.map((v, n) => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cheekKept, evenedLattice, jawAsDrawn } from './evenedKey'
+import { cheekKept, evenedFace, evenedLattice, jawAsDrawn } from './evenedKey'
 import { bindAttachmentTurn, bindTurnKeyform, deformAttachmentTurn, isAnime25DTurnKeyforms, turnKeyformFamily, turnKeyformMultiply, turnKeyformOffset, turnsAndNodsByKey } from './turnKeyforms'
 
 function lattice(grid: number, back: (x: number, y: number) => [number, number]) {
@@ -396,4 +396,44 @@ test('with the jaw as drawn a raised face keeps the width drawn, and is evened a
   const written = JSON.stringify({ face: { ...face, 'jawAsDrawn': true, 'jaw as drawn': true, 'upTurned': plain, 'up, turned': plain } })
   assert.deepEqual(bindTurnKeyform(JSON.parse(written), { group: 'head', role: 'face', side: null }, rest), evened)
   assert.equal(JSON.stringify(jawAsDrawn({ face })), JSON.stringify({ face }))
+})
+
+test('with the jaw as drawn a turned chin goes as far as it was fitted, and as fitted where the package does not ask', () => {
+  // Turned either way the tip of her chin goes 8 further than the jaw beside it, over a few points of the lattice.
+  const chin = (way: number, grid = 33) => lattice(grid, (x, y) => [-way * (20 + 8 * Math.exp(-(((x - 50 - 20 * way) / 9) ** 2)) * Math.max(0, (y - 70) / 30)), 0])
+  const flat = lattice(33, () => [0, 0])
+  const face = { plus: chin(1), minus: chin(-1), up: flat, down: flat }
+  const rest = new Float32Array([42, 98, 58, 98, 50, 30])
+  const bind = (key: typeof face, role = 'face') => bindTurnKeyform({ face: key }, { group: 'head', role, side: null }, rest)!
+  const [as, evened] = [bind(jawAsDrawn({ face }).face as typeof face), bind(face)]
+  const fitted = bindTurnKeyform({ nose: face }, { group: 'head', role: 'nose', side: null }, rest)!
+  assert.ok(as.plus[0]! > evened.plus[0]! + 1.5, `${as.plus[0]} ${evened.plus[0]}`)
+  assert.ok(Math.abs(as.plus[0]! - fitted.plus[0]!) < 0.3, `${as.plus[0]} ${fitted.plus[0]}`)
+  assert.ok(Math.abs(as.plus[0]! + as.minus[2]!) < 1e-3, 'each way the mirror image of the other')
+  assert.ok(Math.abs(as.plus[4]! - 20) < 1e-3, 'above her jaw it is as fitted')
+  // A nose without a key of its own goes with the skin.
+  assert.deepEqual(bind(jawAsDrawn({ face }).face as typeof face, 'nose').plus, as.plus)
+  // One with too few points to have the tip in it, either way, turns as ever, whatever is asked.
+  for (const [plus, minus] of [[32, 32], [33, 17], [17, 33]] as const) {
+    const coarse = { plus: chin(1, plus), minus: chin(-1, minus), up: flat, down: flat }
+    assert.deepEqual(bind(jawAsDrawn({ face: coarse }).face as typeof face), bind(coarse))
+  }
+})
+
+test('with the jaw as drawn a turned one is without what jumps from point to point, and read along the curve between them', () => {
+  const flat = lattice(33, () => [0, 0])
+  const turned = (plus: typeof flat) => evenedFace(jawAsDrawn({ face: { plus, minus: flat, up: flat, down: flat } }))!.plus
+  const at = ({ grid, back }: typeof flat, i: number, j: number) => back[(j * grid + i) * 2]!
+  // To and fro between any two points, on the jaw.
+  const jumps = turned(lattice(33, x => [Math.round(x / 100 * 32) % 2 ? 1 : -1, 0]))
+  assert.ok(Math.abs(at(jumps, 32, 64)) < 0.35, `${at(jumps, 32, 64)}`)
+  // A bend as wide as a chin stays as it is, at the points and halfway.
+  const bend = (x: number) => 10 * Math.cos((x - 50) / 100 * Math.PI * 4)
+  const curve = turned(lattice(33, x => [bend(x), 0]))
+  assert.equal(curve.grid, 65)
+  for (const i of [28, 31, 32, 33, 37]) assert.ok(Math.abs(at(curve, i, 64) - bend(i / 64 * 100)) < 0.03, `${i}: ${at(curve, i, 64)} ${bend(i / 64 * 100)}`)
+  // Along an edge that is stretched it goes on as it came.
+  const stretched = turned(lattice(33, x => [x / 10, 0]))
+  for (const i of [1, 63]) assert.ok(Math.abs(at(stretched, i, 64) * 2 - at(stretched, i - 1, 64) - at(stretched, i + 1, 64)) < 1e-6)
+  assert.deepEqual(turned({ ...flat, multiply: [1, 0.9, 0.8] } as typeof flat), { ...turned(flat), multiply: [1, 0.9, 0.8] })
 })

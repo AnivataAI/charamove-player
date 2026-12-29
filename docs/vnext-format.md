@@ -282,7 +282,7 @@ goes by a layer left out, a clip or a switch, both are kept whole, and that is p
 | `back` | the names of the layers that hang behind the figure; the head's others are drawn before what they cover |
 | `ornaments` | optional: the figure's ornaments (§3.4) this head holds, below |
 | `ink` | optional: the colour the face is outlined with along the jaw, `[r, g, b]`, 0 to 255 each; the line drawn round the neck has it too |
-| `jawAsDrawn` | optional, `true` where the package's key for a raised face is a clean fit: its jaw is then drawn nearly as it is there, below |
+| `jawAsDrawn` | optional, `true` where the package's keys for a raised and a turned face are clean fits: the jaw is then drawn nearly as it is there, below |
 | `hidden` | optional: the names of layers that are not shown, since all they had is among the `ornaments`; their picture stays in the atlas, since what they are held by and how they hang is told by it |
 
 ```ts
@@ -315,9 +315,11 @@ drawn as ever, and a page that does not import `src/vnext/head.ts` does not carr
   as it is at the chin and then a little wider toward the jaw. It bends no further than the head turns. `scripts/vnext-pack.ts`
   paints it there with the shadow the drawing has right under the chin, so a figure packed before that is packed again.
   The line round it is in `ink`, and goes over into that round the rest of the body on the shoulders.
-- **The chin** of a raised head is evened as in the other player, which takes the corners out of a rough fit, and makes a
-  wide, round chin more pointed. With `jawAsDrawn` it is evened less while raised straight, and as there where it is
-  turned too. Whoever makes the package tells: on a rough fit the corners show.
+- **The chin** of a raised or turned head is evened as in the other player, which takes the corners out of a rough fit, but
+  makes a raised chin that is wide and round more pointed, and a turned one go less far than it was drawn. With `jawAsDrawn`
+  it is evened less while raised straight, and as there where it is turned too. The turn itself is then drawn nearly as
+  fitted, raised or not, if its keys have at least 33 points a side both ways; coarser ones are evened as without. Whoever
+  makes the package tells: on a rough fit the corners show, and in a turn's key any bump of four points or wider.
 - **The wind.** The pose's `wind` blows its hair to the same side as what hangs on the figure, while `physics` is on, and
   on top of the breeze. It blows it less far than the loose ends, and no further past 1.2, since the hair would come off
   what is painted under it: a head with nothing behind the ear shows a slit there in the breeze already, and a wider one

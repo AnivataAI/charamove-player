@@ -40,7 +40,10 @@ export interface VnextHeadManifest {
   back: string[]
   /** The colour the face is outlined with, 0…255: the line the player draws round the neck has it too. */
   ink?: [number, number, number]
-  /** The package's key for a raised face is a clean fit: raised straight, the jaw is drawn as wide and flat as it is there. Without it that is evened as in the other player. */
+  /**
+   * The package's keys for a raised and a turned face are clean fits: raised straight, the jaw is drawn as wide and flat as
+   * it is there, and turned, the chin goes as far. Without it both are evened as in the other player.
+   */
   jawAsDrawn?: boolean
   /** The ornaments that are gone from the package's pictures and are the figure's own surfaces now. */
   ornaments?: VnextHeadOrnament[]
