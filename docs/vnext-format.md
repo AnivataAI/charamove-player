@@ -286,6 +286,12 @@ leaves the layers that are not the head's or the neck's out of both, and lays th
 layer's pixels as they were; but for that and the ornaments they are as they came. Where something else in the document
 goes by a layer left out, a clip or a switch, both are kept whole, and that is printed. A folder with both whole plays the same.
 
+It refuses a head that by its keys does not turn to both sides, as one does whose picture for one side was drawn turned to
+the other: glasses would lie across its eyes. From where it is drawn, the tip of its nose is to move against the middle between
+its ears by at least 0.04 of how far those are apart, to the right with the head turned all the way there, and to the left
+with it turned left. A head without a nose, two ears or keys for them is packed unchecked, and so is one with both ears in a
+layer far wider than its face; that is printed.
+
 | Field | Meaning |
 |---|---|
 | `format` | `"charamove-vnext-head"` |
@@ -296,6 +302,7 @@ goes by a layer left out, a clip or a switch, both are kept whole, and that is p
 | `ornaments` | optional: the figure's ornaments (§3.4) this head holds, below |
 | `ink` | optional: the colour the face is outlined with along the jaw, `[r, g, b]`, 0 to 255 each; the line drawn round the neck has it too |
 | `jawAsDrawn` | optional, `true` where the package's keys for a raised and a turned face are clean fits: the jaw is then drawn nearly as it is there, below |
+| `plainTurn` | optional, `true` where the package has no keys for a turned head: it turns no further than 11° to either side then, worked out from the front drawing, and glasses go with their own layer. `vnext-pack head` writes it, and prints it, for who looks into the package; the player goes by the playback document alone |
 | `hidden` | optional: the names of layers that are not shown, since all they had is among the `ornaments`; their picture stays in the atlas, since what they are held by and how they hang is told by it |
 
 ```ts

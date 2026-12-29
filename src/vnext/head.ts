@@ -47,6 +47,8 @@ export interface VnextHeadManifest {
    * it is there, and turned, the chin goes as far. Without it both are evened as in the other player.
    */
   jawAsDrawn?: boolean
+  /** The package has no keys for a turned head. Told for who looks into it: the player goes by the playback document. */
+  plainTurn?: boolean
   /** The ornaments that are gone from the package's pictures and are the figure's own surfaces now. */
   ornaments?: VnextHeadOrnament[]
   /** The layers that showed nothing but those: they move as ever, and are not drawn. */
@@ -161,6 +163,7 @@ export function readVnextHeadManifest(value: unknown): VnextHeadManifest {
   if (!Array.isArray(m.back) || !m.back.every(name => typeof name === 'string')) wrong('back')
   if (m.ink !== undefined && !(Array.isArray(m.ink) && m.ink.length === 3 && m.ink.every(n => typeof n === 'number' && n >= 0 && n <= 255))) wrong('ink')
   if (m.jawAsDrawn !== undefined && typeof m.jawAsDrawn !== 'boolean') wrong('jawAsDrawn')
+  if (m.plainTurn !== undefined && typeof m.plainTurn !== 'boolean') wrong('plainTurn')
   if (m.hidden !== undefined && !(Array.isArray(m.hidden) && m.hidden.every(name => typeof name === 'string'))) wrong('hidden')
   if (m.ornaments !== undefined) {
     if (!Array.isArray(m.ornaments)) wrong('ornaments')

@@ -35,6 +35,7 @@ import { headAlone } from './vnext-headatlas'
 import { outlineOf, shadeUnderJaw } from './vnext-neck'
 import { castOnFace } from './vnext-onface'
 import { ornamentOf, ornamentPictures, takeOff } from './vnext-ornaments'
+import { turnReport } from './vnext-turns'
 
 const USAGE = 'usage: vnext-pack figure|hand <in dir> <out dir> [--webp QUALITY]\n       vnext-pack head <rig dir> <figure package> <out dir> [--jaw-as-drawn] [--webp QUALITY]'
 
@@ -732,6 +733,8 @@ function packHead(rig: string, figure: string, out: string, jawAsDrawn: boolean,
   const eyed = expressionEyesWithEye(faced)
   const { document, cast } = castOnFace(eyed)
   const playback = readAnime25DPlayback(document)
+  const turning = turnReport(playback)
+  if (turning) console.log(turning)
   const moved = (before: Anime25DPlaybackDocument, after: Anime25DPlaybackDocument) => before.layers.filter(layer => !after.layers.includes(layer)).map(layer => layer.name).join(', ')
   if (faced !== given) console.log(`put over the face, which hid them: ${moved(given, faced)}`)
   if (eyed !== faced) console.log(`put with the eye, under the hair: ${moved(faced, eyed)}`)
@@ -757,7 +760,7 @@ function packHead(rig: string, figure: string, out: string, jawAsDrawn: boolean,
     : 'the package is kept whole: its picture gets no smaller, or something in it goes by a layer that is not the head\'s')
   mkdirSync(out, { recursive: true })
   const drawn = writePicture(out, 'atlas', alone?.atlas ?? whole, webp)
-  const manifest: VnextHeadManifest = { format: VNEXT_HEAD_FORMAT, version: VNEXT_HEAD_VERSION, playback: 'playback.json', atlas: drawn, place, back, ...(ink && { ink }), ...(jawAsDrawn && { jawAsDrawn }), ...(off && { ornaments: off.ornaments, hidden: off.hidden }) }
+  const manifest: VnextHeadManifest = { format: VNEXT_HEAD_FORMAT, version: VNEXT_HEAD_VERSION, playback: 'playback.json', atlas: drawn, place, back, ...(ink && { ink }), ...(jawAsDrawn && { jawAsDrawn }), ...(!playback.turnKeyforms && { plainTurn: true }), ...(off && { ornaments: off.ornaments, hidden: off.hidden }) }
   writeFileSync(join(out, 'head.json'), JSON.stringify(readVnextHeadManifest(manifest)))
   writeFileSync(join(out, 'playback.json'), JSON.stringify(alone?.document ?? document))
 }

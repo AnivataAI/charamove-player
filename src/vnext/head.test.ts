@@ -59,10 +59,11 @@ test('a head package is read whole or refused by the place that is wrong', () =>
     ['ink', { ink: [1, 2, 256] }],
     ['ink', { ink: 'black' }],
     ['jawAsDrawn', { jawAsDrawn: 1 }],
+    ['plainTurn', { plainTurn: 1 }],
   ]
   const pin = { key: 'pin', layer: 'front-hair', at: [[1, 2]] }
   const worn = { key: 'glasses', layer: 'eyewear', at: [[1, 2], [3, 4]], by: ['one', 'other'], arms: [false, true] }
-  const held = { ...MANIFEST, ink: [120, 59, 60], jawAsDrawn: true, hidden: ['headwear'], ornaments: [pin, { ...pin, key: 'other', behind: false, over: ['front-hair'] }, worn] }
+  const held = { ...MANIFEST, ink: [120, 59, 60], jawAsDrawn: true, plainTurn: true, hidden: ['headwear'], ornaments: [pin, { ...pin, key: 'other', behind: false, over: ['front-hair'] }, worn] }
   assert.deepEqual(readVnextHeadManifest(structuredClone(held)), held)
   wrong.push(['hidden', { hidden: [1] }], ['ornaments', { ornaments: {} }], ['ornaments[1]', { ornaments: [pin, pin] }])
   for (const patch of [{ key: 1 }, { layer: undefined }, { at: [] }, { at: [[1]] }, { at: [[1, Number.NaN]] }, { behind: 1 }, { over: true }, { over: [1] }]) wrong.push(['ornaments[0]', { ornaments: [{ ...pin, ...patch }] }])

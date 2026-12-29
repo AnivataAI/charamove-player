@@ -412,6 +412,9 @@ test('a head is put where it lies in the figure’s drawing, and one of another 
   assert.equal(run.status, 0, run.stderr)
   const made = readVnextHeadManifest(JSON.parse(readFileSync(join(out, 'head.json'), 'utf8')))
   assert.deepEqual(made.back, ['back-hair'])
+  // It has no keys for a turned head: that is said, and written down.
+  assert.match(run.stdout, /no keys for a turned head/)
+  assert.equal(made.plainTurn, true)
   // A texel's middle is at a whole number of the drawing, and half way on of the other player's canvas.
   assert.ok(Math.abs(made.place.scale - 1) < 1e-3, String(made.place.scale))
   assert.ok(Math.abs(made.place.x + 150 * made.place.scale - (550 - head.x)) < 0.15, String(made.place.x))
