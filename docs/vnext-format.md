@@ -237,6 +237,8 @@ A new hand in `assets/vnext-hand` means packing the figures again.
 
 ## 5. Playing one
 
+How a page or a film uses the player, in Chinese: [vnext-guide.md](vnext-guide.md).
+
 ```ts
 import { loadVnextFigure, loadVnextHand, VnextPlayer } from './src/vnext/index'
 
@@ -251,7 +253,7 @@ player.tick(deltaSeconds)
 `set` eases to what it is given. For a film, where the host writes every frame, `drawPose(pose, deltaSeconds, { cut })`
 draws exactly that pose. What hangs loose goes on in even parts of a frame's own time, held where the body is in each
 frame; on a moving body it therefore comes out a little different at another rate, by a few pixels at most.
-`getPose()` gives a frame as data and `renderPose()` draws it again. The canvas is clear where the figure
+`getPose()` gives a frame as data, which JSON keeps, and `renderPose()` draws it again. The canvas is clear where the figure
 is not, colours premultiplied. `src/vnext/pose.ts` describes every value of a pose.
 
 On a figure with legs a pose also has `hip`, where the hips are from where they were drawn and how they are turned, and
@@ -398,13 +400,15 @@ shows no more than 60.
 | jacket and skirt | 4.1 MB | 2.8 MB | 9–10 ms | 16–17 ms | 19 ms | 58–59 with a painted head |
 | bandages, long loose ends | 10.5 MB | 6.3 MB | 14 ms | 22 ms | 27 ms | 60 without one |
 
-With legs, on 2026-12-28 on the same machine at a load of 12 to 16, every part moving, the legs and hips too: a short
+With legs, on 2026-12-28 on the same machine, before what is told below made a painted head cheaper, at a load of 12 to 16, every part moving, the legs and hips too: a short
 jacket with trousers 6.1 MB as PNG and an open skirt of many points under a coat 8.0 MB; 7 to 8 ms more of the processor's
 for the latter than without its legs, and 49 frames a second played instead of 60. With its painted head it played 32,
 and 35 without legs; the jacket with its head 49. Legs that hold still are not worked out again, but a skirt is, and a coat
 that lies on one is carried by the processor.
 
-A painted head adds 8 to 12 ms to a whole frame, 5 to 6 of them the processor's, and its own package's playback and atlas.
+A painted head adds its own package's playback and atlas to what is loaded. In time, on 2026-12-29, at a load of 20 to 40, four figures with one at
+1080 × 1920 pixels took 20 to 27 ms for a whole frame, 7 to 9 of them the processor's; the head was 4 to 11 of it, 4 to 5
+the processor's, and most where the hair behind is large. All four played 60 frames a second.
 The hand adds 1.1 MB once. Most of a frame is the vertices. The card carries what is worn on the trunk; the
 processor works out the rest, and an arm that holds still not again. Most of a WebP package is geometry, which a server's
 brotli takes to under a third.
