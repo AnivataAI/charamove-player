@@ -24,6 +24,8 @@ interface Lock {
   source: { y: number }
   rest: Float32Array
   indices: Uint16Array
+  /** Its triangles as it swings, where it is drawn in finer ones. */
+  hairSurface?: { indices: Uint16Array }
   secondaryDeformation: {
     frontHair: boolean
     springs: readonly { chain: HairChain; rootX: number; amplitudeScale: number }[] | null
@@ -185,7 +187,8 @@ function add(shares: Shares, part: number, share: number): void {
 }
 
 /** Each place of the grid a lock's mesh lies over, once, with the corners of the triangle it is in and its share of each. */
-function eachPlace({ rest, indices }: Lock, left: number, top: number, cell: number, cols: number, visit: (place: number, corners: number[], weights: number[]) => void): void {
+function eachPlace({ rest, indices: drawn, hairSurface }: Lock, left: number, top: number, cell: number, cols: number, visit: (place: number, corners: number[], weights: number[]) => void): void {
+  const indices = hairSurface?.indices ?? drawn
   const seen = new Set<number>()
   for (let t = 0; t < indices.length; t += 3) {
     const corners = [indices[t], indices[t + 1], indices[t + 2]]

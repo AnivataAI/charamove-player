@@ -206,7 +206,8 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
   const torsoShellMode = anime25DTorsoShellModeForLayer(source)
   const hairlinePinWeights =
     shellMode === 'front-hair' && source.role === 'front-hair' && !isCutOffLock(source, playback.anchors.face)
-      ? sampleAnime25DHairlinePinWeights(rest, source, rows, shellProfile)
+      // It is let go within two of the rows it swings by, however finely those are drawn.
+      ? sampleAnime25DHairlinePinWeights(rest, source, rows / swingCells, shellProfile)
       : null
   // A skirt cut in pieces (its lining behind the legs) swings as the one skirt.
   const standing = bindStanding(baseRole, baseRole === 'bottomwear' ? skirtSpan(playback.layers, source) : source, playback.anchors)

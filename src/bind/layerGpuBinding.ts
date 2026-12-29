@@ -43,7 +43,7 @@ import { surfacePixels, wornSurface } from '../clothes/wornSurface'
 import { drawnFor, packageLayerOf } from '../edit/editPreview'
 import { ownFaceParts } from '../face/ownFace'
 import { headSilhouetteFromFace, headTurnFeatures } from '../head/headTurn'
-import { turnsAndNodsByKey } from '../head/turnKeyforms'
+import { bindTurnKeyform, turnsAndNodsByKey } from '../head/turnKeyforms'
 import { GARMENT_MESH_MAX_VERTICES, GARMENT_MESH_VERTEX_BUDGET } from '../mesh/garmentMesh'
 import { buildAnime25DLayerBinding } from '../mesh/layerBinding'
 import { GARMENT_MESH_ROLES } from '../mesh/layerGrid'
@@ -406,6 +406,10 @@ export function* compileAnime25DGpuLayerSteps(
         faceShell: shellProfile.enabled && shellProfile.blend > 0 ? shellProfile : undefined,
         figure: figureRestOf(playback.anchors) !== null,
         hairKeyed: turnsAndNodsByKey(playback.turnKeyforms, source),
+        keyMoves: (points) => {
+          const bound = bindTurnKeyform(playback.turnKeyforms, source, points)
+          return bound ? [bound.plus, bound.minus, bound.up, bound.down].filter(moves => moves !== null) : []
+        },
         garmentPixels: garmentPixelsOf(source),
         leastCells: ownCells.get(source.name) ?? (cutFrom(source) === undefined ? chained.get(packageLayerOf(source).name) : undefined),
       })

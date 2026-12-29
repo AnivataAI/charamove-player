@@ -50,6 +50,17 @@ const IRIS_MAX_CELLS = 32
  */
 const FIGURE_BACK_HAIR_CELL = 0.05
 const BACK_HAIR_VERTICES = 4096
+/**
+ * Her front hair, too, turns by keys, and a lock is only two to four cells across: between its vertices it would lie
+ * where a straight line from one to the next does, and not where the key has it, by up to a twentieth of the face's
+ * width. So each cell it swings by is drawn as many as it takes to come within this share of that width of its keys,
+ * nearly everywhere; as one, where that does already. A lock comes to no more than FRONT_HAIR_VERTICES by it.
+ */
+const FRONT_HAIR_OFF = 0.004
+const FRONT_HAIR_VERTICES = 1024
+const FRONT_HAIR_CELLS = 8
+/** Where in each swung cell, across and down, a lock is held against its keys. */
+const FRONT_HAIR_LOOKS = [1 / 12, 0.25, 5 / 12, 7 / 12, 0.75, 11 / 12]
 /** A piece cut out of its host has at least this many rows to bend over. */
 const CUT_PIECE_ROWS = 10
 /**
@@ -69,6 +80,7 @@ export type Anime25DLayerBindingExtension =
   | 'iris-mesh-density'
   | 'head-turn-mesh-density'
   | 'back-hair-mesh-density'
+  | 'front-hair-mesh-density'
   | 'face-profile-grid'
   | 'hair-length-dynamics'
   | 'front-hair-upper-parallax'
@@ -85,6 +97,8 @@ export interface Anime25DLayerBindingInput {
   figure?: boolean
   /** The layer turns and nods by keys, not by the computed head (turnKeyforms.ts `turnsAndNodsByKey`). */
   hairKeyed?: boolean
+  /** How far a layer with such keys moves at each of them, for any points at rest; without, its cells are counted at their most. */
+  keyMoves?: (points: Float32Array) => readonly Float32Array[]
   /** A garment's own pixels, for meshing it along what is drawn (garmentMesh.ts). Without them it takes even cells. */
   garmentPixels?: CroppedLayerPixels | null
   /** The least cells the layer needs each way, for one drawn along lines of its own (package/ownFace.ts). */
@@ -163,7 +177,7 @@ export function resolveLayerGrid(input: Readonly<Anime25DLayerBindingInput>, cut
   // The head turns as a curved surface, rendered vertex by vertex: canvas-sized
   // cells would fold a drawn line into straight pieces at every cell edge.
   // Hair keeps the upstream topology its strand dynamics are bound to (a standing
-  // figure's back hair in finer cells between, below); faded
+  // figure's keyed hair in finer cells between, below); faded
   // expression and mouth drawings have meshes of their own.
   const headSurface = source.group === 'head' && !eyeFeature && !source.phys && !source.fade
   const cell = iris
@@ -219,8 +233,10 @@ export function resolveLayerGrid(input: Readonly<Anime25DLayerBindingInput>, cut
   const rows = Math.max(baseRows, leastRows)
   const swingCells = input.figure && input.hairKeyed && source.role === 'back-hair' && source.phys === 'hair' && !cutPiece
     ? backHairCells(cols, rows, source, cell / Math.max(1, (input.face.x1 - input.face.x0) * FIGURE_BACK_HAIR_CELL))
-    : 1
-  if (swingCells > 1) extensions.push('back-hair-mesh-density')
+    : input.figure && input.hairKeyed && source.role === 'front-hair' && source.phys === 'hair' && !cutPiece
+      ? frontHairCells(cols, rows, source, input.keyMoves, (input.face.x1 - input.face.x0) * FRONT_HAIR_OFF)
+      : 1
+  if (swingCells > 1) extensions.push(source.role === 'front-hair' ? 'front-hair-mesh-density' : 'back-hair-mesh-density')
   return { baseCols: cols * swingCells, baseRows: rows * swingCells, gridX, gridY, swingCells, extensions }
 }
 
@@ -229,6 +245,39 @@ function backHairCells(cols: number, rows: number, { w, h }: { w: number; h: num
   let cells = Math.max(1, Math.round(wanted))
   while (cells > 1 && ((cols * cells + 1) * (rows * cells + 1) > BACK_HAIR_VERTICES || w < cols * cells || h < rows * cells)) cells -= 1
   return cells
+}
+
+/** How many cells each way one of `cols` by `rows` is drawn as, so that a lock lies within `off` of where its keys move it. */
+function frontHairCells(cols: number, rows: number, { x, y, w, h }: { x: number; y: number; w: number; h: number }, moves: Anime25DLayerBindingInput['keyMoves'], off: number): number {
+  let most = 1
+  while (most < FRONT_HAIR_CELLS && (cols * (most + 1) + 1) * (rows * (most + 1) + 1) <= FRONT_HAIR_VERTICES && w >= cols * (most + 1) && h >= rows * (most + 1)) most += 1
+  if (!moves || most === 1) return most
+  const looks = FRONT_HAIR_LOOKS.length
+  const at: [number, number][] = []
+  for (let j = 0; j < rows * looks; j++) {
+    for (let i = 0; i < cols * looks; i++) at.push([Math.floor(i / looks) + FRONT_HAIR_LOOKS[i % looks], Math.floor(j / looks) + FRONT_HAIR_LOOKS[j % looks]])
+  }
+  const points = (of: readonly (readonly [number, number])[], cells: number) => Float32Array.from(of.flatMap(([u, v]) => [x + w * u / (cols * cells), y + h * v / (rows * cells)]))
+  const there = moves(points(at, 1))
+  for (let cells = 1; cells < most; cells++) {
+    const across = cols * cells + 1
+    const grid = moves(points(Array.from({ length: across * (rows * cells + 1) }, (_, n) => [n % across, Math.floor(n / across)] as const), cells))
+    const near = there.every((moved, key) => {
+      const far = at.map(([u, v], n) => {
+        const [c, r] = [Math.floor(u * cells), Math.floor(v * cells)]
+        const [s, t] = [u * cells - c, v * cells - r]
+        const a = (r * across + c) * 2
+        const [b, d] = [a + 2, a + across * 2]
+        const on = (k: number) => s + t <= 1
+          ? grid[key][a + k] * (1 - s - t) + grid[key][b + k] * s + grid[key][d + k] * t
+          : grid[key][d + 2 + k] * (s + t - 1) + grid[key][b + k] * (1 - t) + grid[key][d + k] * (1 - s)
+        return Math.hypot(on(0) - moved[n * 2], on(1) - moved[n * 2 + 1])
+      }).sort((one, other) => one - other)
+      return far[Math.floor(far.length * 0.95)] <= off
+    })
+    if (near) return cells
+  }
+  return most
 }
 
 function extension<T>(

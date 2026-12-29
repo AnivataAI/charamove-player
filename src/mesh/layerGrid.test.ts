@@ -53,6 +53,29 @@ test('a standing figure\'s keyed back hair is meshed within its bound, and count
   assert.equal(isAnime25DPlayback({ ...unkeyed, turnKeyforms }), false)
 })
 
+test('a lock of keyed front hair is meshed as finely as its keys bend it, and no finer', () => {
+  const lock = { ...layerOf('front-hair', 160, 420), phys: 'hair' }
+  // Bent across by so much at its middle; and moved and stretched, which one cell does as well as many.
+  const keys = (bend: number) => (points: Float32Array) => [Float32Array.from(points, (v, i) => i % 2 === 0 ? 30 + 0.1 * v + bend * Math.sin((points[i + 1] - 100) / 420 * Math.PI) : 0.05 * v)]
+  const input: Anime25DLayerBindingInput = { source: lock, canvasWidth: 1200, face, layerZ: 0, figure: true, hairKeyed: true }
+  const plain = buildAnime25DLayerBinding({ ...input, hairKeyed: false })
+  const cells = [0, 200, 800, 3000].map(bend => buildAnime25DLayerBinding({ ...input, keyMoves: keys(bend) }).swingCells)
+  assert.equal(cells[0], 1)
+  assert.ok(cells[1] < cells[2] && cells[2] < cells[3], `${cells}`)
+  assert.deepEqual(buildAnime25DLayerBinding({ ...input, keyMoves: keys(0) }), plain)
+  // Nor a bust's, or one without keys to nod by, however it is bent.
+  for (const other of [{ figure: false }, { hairKeyed: false }]) assert.equal(buildAnime25DLayerBinding({ ...input, ...other, keyMoves: keys(3000) }).swingCells, 1)
+  // What it swings by is where it was, and it is counted at its most before its keys are read.
+  const fine = buildAnime25DLayerBinding({ ...input, keyMoves: keys(800) })
+  for (let row = 0, at = 0; row <= plain.rows; row++) {
+    for (let col = 0; col <= plain.cols; col++, at++) {
+      const same = (row * (fine.cols + 1) + col) * fine.swingCells
+      for (const k of [0, 1]) assert.ok(Math.abs(plain.rest[at * 2 + k] - fine.rest[same * 2 + k]) < 1e-3)
+    }
+  }
+  assert.ok(buildAnime25DLayerBinding({ ...input, keyMoves: keys(3000) }).rest.length / 2 <= layerMeshVertexBound(input))
+})
+
 test('a piece cut out of its host is meshed within its bound too', () => {
   const [w, h] = [300, 500]
   // Plain cloth with something of another colour hanging in the middle of it, in the open.

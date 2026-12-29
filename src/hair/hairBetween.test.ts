@@ -22,7 +22,7 @@ function mesh(over: Partial<Anime25DPlaybackLayer> = {}, figure = true, hairKeye
   return buildAnime25DLayerBinding({ source, canvasWidth: 3440, face, layerZ: 0, figure, hairKeyed })
 }
 
-test('only a standing figure\'s keyed back hair is drawn finer, each cell it swings by cut evenly', () => {
+test('a standing figure\'s keyed back hair is drawn finer, each cell it swings by cut evenly', () => {
   const fine = mesh()
   const bust = mesh({}, false)
   assert.deepEqual([bust.cols, bust.rows, bust.swingCells], [5, 5, 1])
@@ -30,7 +30,8 @@ test('only a standing figure\'s keyed back hair is drawn finer, each cell it swi
   // Turned by the computed head, which breaks off at the ball's edge, it keeps the cells it swings by.
   const computed = mesh({}, true, false)
   assert.deepEqual([computed.cols, computed.rows, computed.swingCells], [5, 5, 1])
-  for (const role of ['front-hair', 'handwear']) assert.equal(mesh({ role }).swingCells, 1, role)
+  // Nor is it for what is no hair; front hair goes by how its keys bend it (layerGrid.test.ts).
+  assert.equal(mesh({ role: 'handwear' }).swingCells, 1)
   // The vertices it swings by are the bust's, bound as they are, and joined as they are.
   const { indices } = hairSwingCells(fine.cols, fine.rows, fine.swingCells)
   assert.equal(indices.length, bust.indices.length)
