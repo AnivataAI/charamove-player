@@ -118,7 +118,7 @@ impl Profile {
             shift(target, Key::angleX, side * amount * 0.34);
             shift(target, Key::angleZ, side * amount * 0.2);
             shift(target, Key::eyeX, side * amount * 0.16);
-            shift(target, Key::eyeY, direction * amount * 0.12);
+            shift(target, Key::eyeY, -direction * amount * 0.12);
             shift(target, Key::body, direction * amount * 0.26);
             if self.arm_motion {
                 shift(target, Key::armY, amount * 0.24);

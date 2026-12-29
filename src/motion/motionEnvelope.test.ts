@@ -157,6 +157,8 @@ test('with a hand on the head, the head keeps near its drawn pose and the look m
   projectAnime25DMotionEnvelope(glance, resting, { clippedEnergy: 0, transferredEnergy: 0 })
   assert.equal(glance.headYaw, 0.04 / HEAD_TURN_RADIANS)
   assert.ok(held.gazeX > 0 && held.bodyLean !== 0)
+  // Up the picture, as the head that may not go further.
+  assert.ok(held.gazeY < 0)
   assert.ok(result.transferredEnergy > 1)
 })
 

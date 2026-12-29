@@ -420,7 +420,7 @@ impl Driving for BasicDriving {
         let amount = if self.pointer_authority.is_finite() { self.pointer_authority.clamp(0.0, 1.0) } else { 0.0 };
         if following && amount > 0.0 {
             let w = &mut self.working;
-            for (key, tracked) in [(Key::angleX, pointer[0] * 0.9), (Key::angleY, -pointer[1] * 0.7), (Key::eyeX, pointer[0] * 1.2), (Key::eyeY, -pointer[1] * 0.8)] {
+            for (key, tracked) in [(Key::angleX, pointer[0] * 0.9), (Key::angleY, -pointer[1] * 0.7), (Key::eyeX, pointer[0] * 1.2), (Key::eyeY, pointer[1] * 0.8)] {
                 let bounded = tracked.clamp(-1.0, 1.0);
                 let base = w[key];
                 w[key] = if amount >= 1.0 { bounded } else { base + (bounded - base) * amount };

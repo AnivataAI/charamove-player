@@ -169,7 +169,7 @@ impl GazeBlink {
     /// `step`, its chance drawn from `random` as a double (as the TypeScript driving draws it).
     pub fn step_drawing(&mut self, d: &Driver, dt: f64, blinking: bool, random: impl FnOnce() -> f64) -> bool {
         let finite = |v: f64| if v.is_finite() { v } else { 0.0 };
-        let at = [finite(d[Key::angleX]) + 0.5 * finite(d[Key::eyeX]), finite(d[Key::angleY]) + 0.5 * finite(d[Key::eyeY])];
+        let at = [finite(d[Key::angleX]) + 0.5 * finite(d[Key::eyeX]), finite(d[Key::angleY]) - 0.5 * finite(d[Key::eyeY])];
         let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
         self.since_blink = if blinking { Some(0.0) } else { self.since_blink.map(|s| s + dt) };
         let moved = self.last.map_or(0.0, |l| (at[0] - l[0]).hypot(at[1] - l[1]));

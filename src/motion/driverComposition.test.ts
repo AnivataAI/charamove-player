@@ -43,7 +43,7 @@ test('working target preparation reuses its output and preserves the pointer mat
   assert.equal(actual.headPitch, 0.33 * 0.7)
   assert.equal(actual.headRoll, 0.15)
   assert.equal(actual.gazeX, 0.46 * 1.2)
-  assert.equal(actual.gazeY, 0.33 * 0.8)
+  assert.equal(actual.gazeY, -0.33 * 0.8)
   assert.equal(actual.bodyLean, 0.25)
 })
 
