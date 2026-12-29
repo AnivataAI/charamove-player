@@ -94,6 +94,25 @@ test('what hangs goes on hanging down when the head leans, and turns after it wh
   assert.ok(Math.abs(Math.atan2(round.across[1], round.across[0]) + 40 * DEG) < 0.03 || Math.abs(Math.atan2(round.across[1], round.across[0]) - 40 * DEG) < 0.03, `${Math.atan2(round.across[1], round.across[0]) / DEG}`)
 })
 
+test('it does not shiver as the head shakes, however long the frames are', () => {
+  /** The furthest it goes to and fro in each of four frames running, as the head shakes for three seconds. */
+  const shiver = (rate: number, secondsOf: (i: number) => number) => {
+    const { motion, of } = made()
+    const hung: number[] = []
+    for (let i = 0; i < rate * 3; i++) {
+      motion.update(patchPose(standingPose(), { head: { yaw: 20 * Math.sin(2 * Math.PI * i / rate), roll: 6 * Math.sin(1.5 * Math.PI * i / rate) } }), 0, undefined, secondsOf(i))
+      const { points } = of('drop')
+      hung.push(middle(points, 8, 16)[0] - middle(points, 0, 8)[0])
+    }
+    const by = hung.slice(1).map((x, i) => x - hung[i]!)
+    return Math.max(...by.slice(3).map((_, i) => [1, 2, 3].every(k => by[i + k]! * by[i + k - 1]! < 0) ? Math.min(...by.slice(i, i + 4).map(Math.abs)) : 0))
+  }
+  for (const rate of [24, 30, 50, 60, 75, 90, 120]) assert.ok(shiver(rate, i => i && 1 / rate) < 0.02, `${rate}: ${shiver(rate, i => i && 1 / rate)}`)
+  // As it would if a frame were held to steps of 1/144 second, now two and now three of them.
+  const steps = (i: number) => Math.floor(i * 144 / 60 + 1e-6)
+  assert.ok(shiver(60, i => i && (steps(i) - steps(i - 1)) / 144) > 0.1)
+})
+
 test('it swings after a quick turn, no further than it may, and comes to rest', () => {
   const { motion, of } = made()
   motion.update(standingPose(), 0)

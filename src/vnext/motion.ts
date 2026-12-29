@@ -21,7 +21,7 @@ import { facingLight, inflate, lightOn, normals } from './mesh'
 import { OrnamentMotion, stiffly } from './ornament'
 import { standingPose } from './pose'
 import { SkirtMotion } from './skirt'
-import { CharmMotion, StrandMotion } from './strand'
+import { CharmMotion, STEP, StrandMotion } from './strand'
 import { raisedNeck } from './throat'
 import { TrunkMotion } from './trunk'
 import { restArm, ringGirth, WornOnArm } from './worn'
@@ -224,11 +224,11 @@ export class FigureMotion {
   }
 
   /**
-   * Every surface in `pose`, what hangs loose `steps` (strand.ts STEP) further on. `head` is asked, once the trunk is
+   * Every surface in `pose`, what hangs loose `steps` (strand.ts STEP) further on, and the ornaments `seconds`. `head` is asked, once the trunk is
    * in the pose, for how a painted head holds the ornaments; without, they are on the figure's own.
    */
-  update(pose: Readonly<VnextPose>, steps: number, head?: () => HeadHold | null): void {
-    this.place(pose, steps, undefined, head)
+  update(pose: Readonly<VnextPose>, steps: number, head?: () => HeadHold | null, seconds = steps * STEP): void {
+    this.place(pose, steps, undefined, head, seconds)
     this.shade()
   }
 
@@ -358,10 +358,10 @@ export class FigureMotion {
     }
   }
 
-  private place(pose: Readonly<VnextPose>, steps: number, loose?: LooseState, head?: () => HeadHold | null): void {
+  private place(pose: Readonly<VnextPose>, steps: number, loose?: LooseState, head?: () => HeadHold | null, seconds = 0): void {
     const { trunk } = this
     trunk.setPose(pose)
-    this.placeOrnaments(steps, loose?.ornaments, head?.() ?? null)
+    this.placeOrnaments(seconds, loose?.ornaments, head?.() ?? null)
     const arms = [this.armIn(pose, 0), this.armIn(pose, 1)] as const
     this.turned = Math.abs(pose.turn) + Math.abs(pose.yaw) + 0.7 * Math.abs(pose.head.yaw)
     this.nodded = this.underHead ? Math.abs(pose.head.nod) : 0
@@ -424,7 +424,7 @@ export class FigureMotion {
   }
 
   /** What is on the head, as the viewer sees it. */
-  private placeOrnaments(steps: number, stored: number[][] | undefined, hold: HeadHold | null): void {
+  private placeOrnaments(seconds: number, stored: number[][] | undefined, hold: HeadHold | null): void {
     const { trunk } = this
     const byTrunk = (out: Float64Array, o: number) => {
       trunk.carry(out, o)
@@ -439,7 +439,7 @@ export class FigureMotion {
       if (!ornament) continue
       const state = ornament.swings ? stored?.[swinging++] : undefined
       const held = hold ? hold(ornament.ornament) : onOwn(ornament.ornament)
-      if (held) ornament.pose(held, seat => stiffly(byTrunk, seat), steps, state, points, light)
+      if (held) ornament.pose(held, seat => stiffly(byTrunk, seat), seconds, state, points, light)
       else ornament.hide()
     }
   }

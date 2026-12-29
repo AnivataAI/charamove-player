@@ -1,6 +1,5 @@
 // What is modelled of the things worn on a head: stiff ones, which turn with the head about the one point they are
-// fixed at, and ones that hang from such a point, a chain of stiff pieces that swings in the same fixed steps as all
-// that hangs loose. Everything here is told as the viewer sees it, with the whole figure's turn already done: what
+// fixed at, and ones that hang from such a point, a chain of stiff pieces that swings. Everything here is told as the viewer sees it, with the whole figure's turn already done: what
 // hangs goes on hanging down, and is swung by that turn as by any other.
 
 import type { Body } from './bodies'
@@ -10,7 +9,6 @@ import type { Affine, Vec3 } from './math'
 import { outOf } from './bodies'
 import { cross, dot, minus, plus, smoothstep, transform, turnAbout, turnAffine, turnFromTo, turnThen, unit } from './math'
 import { LIGHT, normals } from './mesh'
-import { STEP } from './strand'
 
 /** A place on the head: a point, the way out of it, and the way up along it. */
 export interface Seat { at: Vec3, out: Vec3, up: Vec3 }
@@ -19,9 +17,12 @@ const DOWN: Vec3 = [0, -1, 0]
 /** How far off a seat the two points are by which a turn is told, in drawing units. */
 const ARM = 4
 
-/** What it does in a second is worked out in this many parts of a step of what hangs loose. */
-const PARTS = 2
-const TICK = STEP / PARTS
+/**
+ * What it does is worked out in ticks of a frame's own time, all alike and none longer than this, in seconds. In ticks of
+ * always the same length a frame of 1/60 second would have now more and now fewer of them, while the head goes on as
+ * far in each: what hangs from that would shiver.
+ */
+const TICK = 1 / 288
 /** Ticks it is given to come to rest in: 2.5 seconds. */
 const SETTLING = 720
 /** Falling, in metres a second each second. */
@@ -104,7 +105,8 @@ class Chain {
   /** How easily each joint is moved. */
   private readonly ease: number[]
   private readonly gravity: number
-  private readonly keep: number
+  /** How fast its swing dies down, to a second. */
+  private readonly calm: number
   private readonly fastest: number
 
   constructor(private readonly swing: VnextSwing, private readonly seat: Seat) {
@@ -116,7 +118,7 @@ class Chain {
     this.ease = [0, ...masses.map(mass => 1 / Math.max(mass / heavy, LEAST_MASS))]
     this.gravity = GRAVITY * metre
     const own = Math.sqrt(this.gravity / long)
-    this.keep = Math.exp(-2 * CALM * own * TICK)
+    this.calm = 2 * CALM * own
     this.fastest = own * long * FASTEST
   }
 
@@ -133,21 +135,21 @@ class Chain {
     this.last = null
   }
 
-  /** Goes on by `steps`, its seat taken along by `m`. Before it hangs anywhere, it is let hang still there. */
-  advance(m: Affine, bodies: Body[], steps: number): void {
+  /** Goes on by `seconds`, its seat taken along by `m`. Before it hangs anywhere, it is let hang still there. */
+  advance(m: Affine, bodies: Body[], seconds: number): void {
     const now = placed(this.seat, m)
     const { last } = this
     if (!last) {
       this.hang(m, now, bodies)
       return
     }
-    const ticks = steps * PARTS
-    for (let t = 1; t <= ticks; t++) this.tick(t / ticks, last, now, bodies)
+    const ticks = Math.ceil(seconds / TICK - 1e-6)
+    for (let t = 1; t <= ticks; t++) this.tick(t / ticks, last, now, bodies, seconds / ticks)
     if (ticks > 0) {
       this.last = { seat: now, bodies }
       return
     }
-    // A frame too short for a step still takes the pin along.
+    // A frame of no time still takes the pin along.
     this.points[0] = transform(m, ...this.swing.joints[0]!)
     this.link()
     this.pose()
@@ -161,7 +163,7 @@ class Chain {
     this.twists = this.drawn.map(() => roundOf(m))
     this.twistSpeeds = this.drawn.map(() => 0)
     const there = { seat: now, bodies }
-    for (let i = 0; i < SETTLING; i++) this.tick(1, there, now, bodies)
+    for (let i = 0; i < SETTLING; i++) this.tick(1, there, now, bodies, TICK)
     this.last = there
   }
 
@@ -180,7 +182,8 @@ class Chain {
     this.pose()
   }
 
-  private tick(t: number, last: { seat: Seat, bodies: Body[] }, to: Seat, bodies: Body[]): void {
+  /** The next `seconds`, by the end of which its seat is `t` of the way from `last` to `to`. */
+  private tick(t: number, last: { seat: Seat, bodies: Body[] }, to: Seat, bodies: Body[], seconds: number): void {
     const { points, speeds, twists, twistSpeeds, swing: { joints, radii, lies } } = this
     const seat = t === 1 ? to : { at: toward(last.seat.at, to.at, t), out: unit(toward(last.seat.out, to.out, t)), up: unit(toward(last.seat.up, to.up, t)) }
     const m = between(this.seat, seat)
@@ -189,13 +192,14 @@ class Chain {
       const pull = TWIST.pull / (1 + TWIST.further * i)
       let off = (i > 0 ? twists[i - 1]! : roundOf(m)) - twist
       off -= 2 * Math.PI * Math.round(off / 2 / Math.PI)
-      twistSpeeds[i]! += (off * pull * pull - 2 * TWIST.damp * pull * twistSpeeds[i]!) * TICK
-      twists[i]! += twistSpeeds[i]! * TICK
+      twistSpeeds[i]! += (off * pull * pull - 2 * TWIST.damp * pull * twistSpeeds[i]!) * seconds
+      twists[i]! += twistSpeeds[i]! * seconds
     })
     points[0] = transform(m, ...joints[0]!)
+    const keep = Math.exp(-this.calm * seconds)
     for (let i = 1; i < points.length; i++) {
-      speeds[i] = plus(speeds[i]!, DOWN, this.gravity * TICK).map(v => v * this.keep) as Vec3
-      points[i] = plus(points[i]!, speeds[i]!, TICK)
+      speeds[i] = plus(speeds[i]!, DOWN, this.gravity * seconds).map(v => v * keep) as Vec3
+      points[i] = plus(points[i]!, speeds[i]!, seconds)
     }
     this.link()
     this.pose()
@@ -229,7 +233,7 @@ class Chain {
       this.pose()
     }
     for (let i = 1; i < points.length; i++) {
-      const speed = minus(points[i]!, before[i]!).map(v => v / TICK) as Vec3
+      const speed = minus(points[i]!, before[i]!).map(v => v / seconds) as Vec3
       const size = Math.hypot(...speed)
       speeds[i] = size > this.fastest ? speed.map(v => v * this.fastest / size) as Vec3 : speed
     }
@@ -341,9 +345,9 @@ export class OrnamentMotion implements OrnamentShown {
 
   /**
    * Its vertices and their light where `head` takes what is stiff on the head there, `trunk` what is by the trunk; what
-   * swings `steps` further on, or as it was in `stored`.
+   * swings `seconds` further on, or as it was in `stored`.
    */
-  pose(head: Affine, trunk: (seat: Seat) => Affine, steps: number, stored: readonly number[] | undefined, points: Float32Array, light: Float32Array): void {
+  pose(head: Affine, trunk: (seat: Seat) => Affine, seconds: number, stored: readonly number[] | undefined, points: Float32Array, light: Float32Array): void {
     this.shown = true
     this.hold = head
     this.facing = turnedBy(head, this.ornament.seat.out)[2]
@@ -355,7 +359,7 @@ export class OrnamentMotion implements OrnamentShown {
         return { at: transform(as, ...at), axes: [turnedBy(as, [1, 0, 0]), turnedBy(as, [0, 1, 0]), turnedBy(as, [0, 0, 1])], solid }
       })
       if (stored) chain.place(head, bodies, stored)
-      else chain.advance(head, bodies, steps)
+      else chain.advance(head, bodies, seconds)
     }
     const pieces = chain?.pieces ?? [head]
     this.sided = Math.max(...pieces.map(piece => smoothstep(...SIDES, Math.abs(roundOf(piece)))))

@@ -244,7 +244,7 @@ export class VnextPlayer {
     this.motion.update(pose, steps, () => {
       this.head?.painter.update(this.headTurn(pose), seconds, { ...options, wind: pose.wind })
       return this.headHold(pose)
-    })
+    }, seconds)
     this.drawn = { version: 1, pose: structuredClone(pose), loose: this.motion.looseState() }
     this.paint()
   }

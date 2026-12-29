@@ -183,6 +183,7 @@ space as it was drawn. It is taken along by the head as one stiff piece, by wher
 | `from` | optional: the key of the ornament it hangs from. It has the same seat, and goes where that one is taken if the head holds that one too |
 | `onBackHair` | optional: it goes with the hair behind the head |
 | `onEar` | optional, `true` for one worn on an ear. `vnext-pack head` has a painted head hold it by that ear then (§6); the player reads it there alone |
+| `goesRound` | optional, `true` for one that goes all the way round the head, as a circlet does; not with `swing`. `up` is the way along the middle it goes round, whose place is halfway between its ends to every side. However the head is turned, the half on the viewer's side of that lies before the head, and the other half behind the whole figure, seen only where it stands out past that. So does all else with its key, and what hangs `from` it, that as a whole by the side its pin is on. Without it all of an ornament lies where its own depth has it, as does one that a painted head holds `behind` the figure (§6) |
 | `box` | where it is in the drawing: left, top, right, bottom |
 | `fine` | texels of its picture to a drawing pixel. The picture's `x` and `y` are drawing pixels all the same, its `w` and `h` texels |
 | `ownPicture` | optional, `true` for one whose picture is not cut from the drawing but made for its surface: `drawn` and `sides` tell places in the picture then, and only `box` tells where it is in the drawing |
@@ -248,8 +249,9 @@ player.tick(deltaSeconds)
 ```
 
 `set` eases to what it is given. For a film, where the host writes every frame, `drawPose(pose, deltaSeconds, { cut })`
-draws exactly that pose. What hangs loose goes on in steps of 1/144 s whatever the frame rate, held where the body is
-in each frame; on a moving body it therefore comes out a little different at another rate, by a few pixels at most.
+draws exactly that pose. What hangs loose goes on in steps of 1/144 s whatever the frame rate, and an ornament that
+hangs in even parts of a frame's own time, held where the body is in each frame; on a moving body it therefore comes out
+a little different at another rate, by a few pixels at most.
 `getPose()` gives a frame as data and `renderPose()` draws it again. The canvas is clear where the figure
 is not, colours premultiplied. `src/vnext/pose.ts` describes every value of a pose.
 
