@@ -307,6 +307,62 @@ test('a frame of six steps is six frames of one, on a pose that holds', () => {
   for (const part of ['end', 'lock', 'tail', 'charm']) assert.ok(furthest(one.points(part), six.points(part)) < 1e-3, part)
 })
 
+/** What hangs loose, its lowest point in each frame of two seconds in which the figure sways, gone on by `stepsOf` in the frame. */
+function swayed(rate: number, stepsOf: (frame: number) => number): Record<string, number[][]> {
+  const { motion, points } = made(SKIRTED)
+  const parts = ['end', 'lock', 'tail', 'charm', 'skirt']
+  const lowest = Object.fromEntries(parts.map(part => [part, [] as number[][]]))
+  for (let i = 0; i < rate * 2; i++) {
+    const at = (hertz: number) => Math.sin(2 * Math.PI * hertz * i / rate)
+    motion.update(patchPose(standingPose(), { side: 5 * at(0.8), yaw: 14 * at(1), head: { yaw: 15 * at(1.1) }, hip: { x: 25 * at(1), roll: 4 * at(0.7) } }), stepsOf(i))
+    for (const part of parts) lowest[part]!.push(Array.from(points(part).slice(-3)))
+  }
+  return lowest
+}
+
+test('what hangs loose does not shiver as the figure sways, however long the frames are', () => {
+  /** The furthest it goes to and fro across the picture in each of four frames running. */
+  const shiver = (at: number[][]) => {
+    const by = at.slice(1).map((p, i) => p[0]! - at[i]![0]!)
+    return Math.max(...by.slice(3).map((_, i) => [1, 2, 3].every(k => by[i + k]! * by[i + k - 1]! < 0) ? Math.min(...by.slice(i, i + 4).map(Math.abs)) : 0))
+  }
+  for (const rate of [24, 30, 50, 60, 75, 90, 120]) {
+    for (const [part, at] of Object.entries(swayed(rate, i => i && 144 / rate))) assert.ok(shiver(at) < 0.05, `${part} at ${rate}: ${shiver(at)}`)
+  }
+  // As it would in whole steps, now two and now three to a frame.
+  const steps = (i: number) => Math.floor(i * 144 / 60 + 1e-6)
+  const whole = swayed(60, i => i && steps(i) - steps(i - 1))
+  assert.ok(Object.values(whole).some(at => shiver(at) > 0.1), Object.entries(whole).map(([part, at]) => `${part} ${shiver(at)}`).join())
+})
+
+test('a lock put out in front of the trunk is not thrown off it', () => {
+  // A line of points held at its upper end and taken through the trunk and out again.
+  const { manifest, motion } = made(SLIGHT)
+  const lock = new StrandMotion(manifest, manifest.parts.find(p => p.name === 'lock')!, motion.trunk)
+  motion.trunk.setPose(standingPose())
+  let most = 0
+  for (let i = 0; i < 96; i++) {
+    const back = 45 * (1 - Math.cos(2 * Math.PI * i / 24))
+    const before = lock.points.slice(-1)[0]!
+    lock.advance((out, o) => out[o + 2]! -= back, i && 6, 0)
+    if (i > 24) most = Math.max(most, Math.abs(lock.points.at(-1)! - before))
+  }
+  // In front it lies still, and is not flung on.
+  assert.ok(most < 0.05, `${most}`)
+})
+
+test('what hangs loose goes much the same way in frames of any length', () => {
+  const film = swayed(24, i => i && 6)
+  for (const rate of [48, 60, 120]) {
+    for (const [part, at] of Object.entries(swayed(rate, i => i && 144 / rate))) {
+      // Where both have a frame.
+      const apart = film[part]!.flatMap((p, i) => Number.isInteger(i * rate / 24) ? [furthest(p, at[i * rate / 24]!)] : [])
+      const way = Math.max(...film[part]!.map(p => furthest(p, film[part]![0]!)))
+      assert.ok(Math.max(...apart) < way * 0.15 + 1, `${part} at ${rate}: ${Math.max(...apart)} of ${way}`)
+    }
+  }
+})
+
 test('a stored frame is drawn again as it was, after any other', () => {
   const { motion, points } = made(SLIGHT)
   const pose = patchPose(standingPose(), { yaw: 8, wind: 0.5, left: RAISED })

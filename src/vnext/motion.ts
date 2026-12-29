@@ -224,11 +224,11 @@ export class FigureMotion {
   }
 
   /**
-   * Every surface in `pose`, what hangs loose `steps` (strand.ts STEP) further on, and the ornaments `seconds`. `head` is asked, once the trunk is
+   * Every surface in `pose`, what hangs loose `steps` (strand.ts STEP) further on. `head` is asked, once the trunk is
    * in the pose, for how a painted head holds the ornaments; without, they are on the figure's own.
    */
-  update(pose: Readonly<VnextPose>, steps: number, head?: () => HeadHold | null, seconds = steps * STEP): void {
-    this.place(pose, steps, undefined, head, seconds)
+  update(pose: Readonly<VnextPose>, steps: number, head?: () => HeadHold | null): void {
+    this.place(pose, steps, undefined, head)
     this.shade()
   }
 
@@ -358,10 +358,10 @@ export class FigureMotion {
     }
   }
 
-  private place(pose: Readonly<VnextPose>, steps: number, loose?: LooseState, head?: () => HeadHold | null, seconds = 0): void {
+  private place(pose: Readonly<VnextPose>, steps: number, loose?: LooseState, head?: () => HeadHold | null): void {
     const { trunk } = this
     trunk.setPose(pose)
-    this.placeOrnaments(seconds, loose?.ornaments, head?.() ?? null)
+    this.placeOrnaments(steps * STEP, loose?.ornaments, head?.() ?? null)
     const arms = [this.armIn(pose, 0), this.armIn(pose, 1)] as const
     this.turned = Math.abs(pose.turn) + Math.abs(pose.yaw) + 0.7 * Math.abs(pose.head.yaw)
     this.nodded = this.underHead ? Math.abs(pose.head.nod) : 0

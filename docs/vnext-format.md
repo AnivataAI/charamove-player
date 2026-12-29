@@ -249,9 +249,8 @@ player.tick(deltaSeconds)
 ```
 
 `set` eases to what it is given. For a film, where the host writes every frame, `drawPose(pose, deltaSeconds, { cut })`
-draws exactly that pose. What hangs loose goes on in steps of 1/144 s whatever the frame rate, and an ornament that
-hangs in even parts of a frame's own time, held where the body is in each frame; on a moving body it therefore comes out
-a little different at another rate, by a few pixels at most.
+draws exactly that pose. What hangs loose goes on in even parts of a frame's own time, held where the body is in each
+frame; on a moving body it therefore comes out a little different at another rate, by a few pixels at most.
 `getPose()` gives a frame as data and `renderPose()` draws it again. The canvas is clear where the figure
 is not, colours premultiplied. `src/vnext/pose.ts` describes every value of a pose.
 

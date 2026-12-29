@@ -10,6 +10,7 @@ import { transform } from './math'
 import { FigureMotion } from './motion'
 import { headHold, holderOf, overDrawing } from './neck'
 import { patchPose, standingPose } from './pose'
+import { STEP } from './strand'
 
 const DEG = Math.PI / 180
 
@@ -100,7 +101,7 @@ test('it does not shiver as the head shakes, however long the frames are', () =>
     const { motion, of } = made()
     const hung: number[] = []
     for (let i = 0; i < rate * 3; i++) {
-      motion.update(patchPose(standingPose(), { head: { yaw: 20 * Math.sin(2 * Math.PI * i / rate), roll: 6 * Math.sin(1.5 * Math.PI * i / rate) } }), 0, undefined, secondsOf(i))
+      motion.update(patchPose(standingPose(), { head: { yaw: 20 * Math.sin(2 * Math.PI * i / rate), roll: 6 * Math.sin(1.5 * Math.PI * i / rate) } }), secondsOf(i) / STEP)
       const { points } = of('drop')
       hung.push(middle(points, 8, 16)[0] - middle(points, 0, 8)[0])
     }

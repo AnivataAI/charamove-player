@@ -64,8 +64,6 @@ export class VnextPlayer {
   private drawn: VnextFrame | null = null
   private breathing = true
   private breathTime = 0
-  /** Time not yet gone on by, less than a step of what hangs loose. */
-  private left = 0
   private view: VnextView | null = null
   private pixelRatio = 1
   private disposed = false
@@ -228,23 +226,16 @@ export class VnextPlayer {
   drawPose(pose: Readonly<VnextPose>, deltaSeconds: number, options: { cut?: boolean, face?: Partial<VnextFace> } = {}): void {
     if (this.disposed) return
     checkPose(pose)
-    if (options.cut) {
-      this.motion.settle()
-      this.left = 0
-    }
+    if (options.cut) this.motion.settle()
     this.current = structuredClone(pose)
     this.go(this.current, secondsOf(deltaSeconds), options)
   }
 
   private go(pose: VnextPose, seconds: number, options: { cut?: boolean, face?: Partial<VnextFace> } = {}): void {
-    // A hair over, so that a frame of six steps does not come out as five and the rest.
-    this.left += seconds
-    const steps = Math.floor(this.left / STEP + 1e-6)
-    this.left = Math.max(0, this.left - steps * STEP)
-    this.motion.update(pose, steps, () => {
+    this.motion.update(pose, seconds / STEP, () => {
       this.head?.painter.update(this.headTurn(pose), seconds, { ...options, wind: pose.wind })
       return this.headHold(pose)
-    }, seconds)
+    })
     this.drawn = { version: 1, pose: structuredClone(pose), loose: this.motion.looseState() }
     this.paint()
   }

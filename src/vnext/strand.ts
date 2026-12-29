@@ -1,18 +1,25 @@
 // What hangs loose: ends of bands and locks of hair, each a line of points drawn after where it hung, late; and stiff
-// charms that swing from a pin. Both go on in steps of STEP seconds, however long a frame is.
+// charms that swing from a pin. A frame is gone on by in even ticks of about STEP seconds: with ticks of always the same
+// length a frame of 1/60 second would have now two and now three of them, while the figure goes on as far in each, and
+// what hangs from it would shiver.
 
 import type { VnextManifest, VnextPart } from './format'
 import type { TrunkMotion } from './trunk'
 import { Lens } from './lens'
 import { clamp } from './math'
 
-/** A step of the motion of what hangs loose, in seconds: six to a frame of a film. */
+/** What the motion of what hangs loose is told in, in seconds: six steps to a frame of a film. A frame may be any number of them, whole or not. */
 export const STEP = 1 / 144
 /** Speeds are told a film frame at a time: this many steps. */
 const STEPS_A_FRAME = 6
 
 const LOCK = { pinned: 9, pull: 0.06, pullAll: 0.0055, keep: 0.95, swing: 0.36, stretch: 0.95 }
 const END = { pinned: 2, pull: 0.03, pullAll: 0.0045, keep: 0.955, swing: 0.5, stretch: 0.93 }
+
+/** How many ticks `steps` are gone on by in, none longer than a step. */
+function ticksOf(steps: number): number {
+  return Math.ceil(steps - 1e-6)
+}
 
 /** Moves a point where it was drawn to where what it hangs from has taken it. */
 export type Anchor = (out: Float64Array, o: number) => void
@@ -70,9 +77,10 @@ export class StrandMotion {
       this.points.set(this.goal)
       this.speed.fill(0)
     }
-    for (let s = 1; s <= steps; s++) this.step(s / steps, wind)
-    if (steps > 0) this.before.set(this.goal)
-    // A frame too short for a step still takes along what is held.
+    const ticks = ticksOf(steps)
+    for (let s = 1; s <= ticks; s++) this.step(s / ticks, steps / ticks, wind)
+    if (ticks > 0) this.before.set(this.goal)
+    // A frame of no time still takes along what is held.
     else this.points.set(this.goal.subarray(0, this.feel.pinned * 3))
   }
 
@@ -90,9 +98,11 @@ export class StrandMotion {
     this.started = true
   }
 
-  private step(t: number, wind: number): void {
+  /** Goes on by `h` of a step, by the end of which what it hangs from is `t` of the way from the last frame to this. */
+  private step(t: number, h: number, wind: number): void {
     const { count: n, points: p, speed, last, goal, before, feel } = this
     const pinned = feel.pinned
+    const keep = feel.keep ** h
     last.set(p)
     for (let i = 0; i < n; i++) {
       const o = i * 3
@@ -107,10 +117,10 @@ export class StrandMotion {
       }
       const a = (i - pinned + 1) / (n - pinned)
       const pull = feel.pull * (1 - a) ** 2 + feel.pullAll
-      speed[o] = speed[o]! * feel.keep + (gx - p[o]!) * pull + wind * a * 0.05
-      speed[o + 1] = speed[o + 1]! * feel.keep + (gy - p[o + 1]!) * pull
-      speed[o + 2] = speed[o + 2]! * feel.keep + (gz - p[o + 2]!) * pull
-      for (let z = 0; z < 3; z++) p[o + z]! += clamp(speed[o + z]!, -9, 9)
+      speed[o] = speed[o]! * keep + ((gx - p[o]!) * pull + wind * a * 0.05) * h
+      speed[o + 1] = speed[o + 1]! * keep + (gy - p[o + 1]!) * pull * h
+      speed[o + 2] = speed[o + 2]! * keep + (gz - p[o + 2]!) * pull * h
+      for (let z = 0; z < 3; z++) p[o + z]! += clamp(speed[o + z]!, -9, 9) * h
       const dx = p[o]! - gx
       const dy = p[o + 1]! - gy
       const dz = p[o + 2]! - gz
@@ -138,7 +148,7 @@ export class StrandMotion {
     }
     // A point goes on no faster than it was let go.
     for (let i = pinned * 3; i < n * 3; i++) {
-      const went = p[i]! - last[i]!
+      const went = (p[i]! - last[i]!) / h
       const v = speed[i]!
       speed[i] = went * v <= 0 ? went * 0.4 : Math.sign(v) * Math.min(Math.abs(v), Math.abs(went))
     }
@@ -166,8 +176,7 @@ export class StrandMotion {
 
   /** Brings what has gone into the trunk back out in front of it, a little at a time. */
   private keepOutside(): void {
-    const p = this.points
-    const middle = this.trunk.middle
+    const { points: p, trunk: { middle } } = this
     for (let i = this.feel.pinned; i < this.count; i++) {
       const o = i * 3
       const yaw = this.trunk.yawAt(p[o + 1]!)
@@ -179,9 +188,12 @@ export class StrandMotion {
       const out = x * s + z * c
       const least = this.trunk.surface(across, -p[o + 1]!) + this.depth[i]! - 1
       if (out >= least) continue
-      const moved = Math.min(least, out + 8)
-      p[o] = middle + (across - middle) * c + moved * s
-      p[o + 2] = -(across - middle) * s + moved * c
+      // It is put there, not thrown: that is no speed of its own.
+      const by = Math.min(least - out, 8)
+      for (const each of [p, this.last]) {
+        each[o]! += by * s
+        each[o + 2]! += by * c
+      }
     }
   }
 
@@ -261,11 +273,13 @@ export class CharmMotion {
       const a = STEPS_A_FRAME / steps
       const mx = (pinX - this.pin[0]) * a
       const mz = (pinZ - this.pin[1]) * a
-      for (let s = 0; s < steps; s++) {
-        this.acrossSpeed = this.acrossSpeed * 0.985 - this.across * 0.012 - (mx - this.moved) * 0.0011 * a
-        this.across = clamp(this.across + this.acrossSpeed, -0.32, 0.32)
-        this.outSpeed = this.outSpeed * 0.98 - this.out * 0.012 + Math.abs(mz) * 0.0004
-        this.out += this.outSpeed
+      const ticks = ticksOf(steps)
+      const h = steps / ticks
+      for (let s = 0; s < ticks; s++) {
+        this.acrossSpeed = this.acrossSpeed * 0.985 ** h - (this.across * 0.012 + (mx - this.moved) * 0.0011 * a) * h
+        this.across = clamp(this.across + this.acrossSpeed * h, -0.32, 0.32)
+        this.outSpeed = this.outSpeed * 0.98 ** h + (Math.abs(mz) * 0.0004 - this.out * 0.012) * h
+        this.out += this.outSpeed * h
       }
       this.moved = mx
     }
