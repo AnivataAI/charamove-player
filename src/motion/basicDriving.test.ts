@@ -185,6 +185,8 @@ test('the pointer leads head and eyes only while `followPointer` is on, and lets
   assert.ok(Math.abs(led.headYaw - 0.9) < 1e-3, `${led.headYaw}`)
   assert.ok(Math.abs(led.headPitch - 0.7) < 1e-3, `${led.headPitch}`)
   assert.ok(Math.abs(led.gazeX - 1) < 1e-3, `${led.gazeX}`)
+  // Up the canvas: the face raised (headPitch +) and the eyes up the picture (gazeY −).
+  assert.ok(Math.abs(led.gazeY + 0.8) < 1e-3, `${led.gazeY}`)
   driving.setPointer(0, 0, false)
   const leaving = run(driving, 2, 4)
   assert.ok(leaving[0].headYaw > 0.85, 'does not drop')

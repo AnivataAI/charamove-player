@@ -12,7 +12,7 @@ public struct RigGazeBlink: Codable, Sendable {
     public init() {}
     /// True when this look should start a blink now. `random` is drawn only once a long look is decided.
     public mutating func step(angleX: Double, angleY: Double, eyeX: Double, eyeY: Double, elapsed: Double, blinking: Bool, random: () -> Double) -> Bool {
-        let x = Self.finite(angleX) + Self.eyeShare * Self.finite(eyeX), y = Self.finite(angleY) + Self.eyeShare * Self.finite(eyeY)
+        let x = Self.finite(angleX) + Self.eyeShare * Self.finite(eyeX), y = Self.finite(angleY) - Self.eyeShare * Self.finite(eyeY)
         let step = elapsed.isFinite ? max(0,elapsed) : 0
         sinceBlink = blinking ? 0 : sinceBlink.map { $0 + step }
         let moved = lastX.flatMap { px in lastY.map { hypot(x - px,y - $0) } } ?? 0

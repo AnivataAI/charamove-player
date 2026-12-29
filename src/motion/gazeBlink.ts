@@ -5,7 +5,7 @@
  * mechanical.
  */
 
-/** How far the eyes look for a full `eyeX`/`eyeY`, in `angleX`/`angleY` units. */
+/** How far the eyes look for a full `eyeX`/`eyeY`, in `angleX`/`angleY` units: `eyeY` down, `angleY` up. */
 const EYE_SHARE = 0.5
 /** The gaze is on its way above this speed (units per second) and has arrived below the other. */
 const MOVING_SPEED = 0.6
@@ -39,7 +39,7 @@ export class GazeShiftBlink {
     random: () => number,
   ): boolean {
     const x = finite(angleX) + EYE_SHARE * finite(eyeX)
-    const y = finite(angleY) + EYE_SHARE * finite(eyeY)
+    const y = finite(angleY) - EYE_SHARE * finite(eyeY)
     const step = Number.isFinite(dt) ? Math.max(0, dt) : 0
     this.sinceBlink = blinking ? 0 : this.sinceBlink + step
     const first = !Number.isFinite(this.lastX)
