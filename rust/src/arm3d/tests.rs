@@ -1906,7 +1906,7 @@ fn a_mipmapped_picture_has_the_levels_the_typescript_players_browser_makes() {
     // Odd across, a level there is not a 2 × 2 mean of the one above (that drifts a texel by its far side); the hand's
     // edges are read from these levels.
     let Some((_one_at_a_time, device, queue)) = crate::tests::gpu() else {
-        assert!(std::env::var_os("MYRIAD_REQUIRE_GPU").is_none(), "MYRIAD_REQUIRE_GPU is set and no GPU adapter was found");
+        assert!(std::env::var_os("CHARAMOVE_REQUIRE_GPU").is_none(), "CHARAMOVE_REQUIRE_GPU is set and no GPU adapter was found");
         eprintln!("no GPU here; skipped");
         return;
     };
@@ -2018,7 +2018,7 @@ fn a_face_drawn_upside_down_into_the_arms_target_faces_as_it_does_on_her_frame()
 #[test]
 fn the_arms_shaders_are_taken_and_none_reads_a_picture_at_a_level_from_derivatives_taken_apart() {
     let Some((_one_at_a_time, device, _queue)) = crate::tests::gpu() else {
-        assert!(std::env::var_os("MYRIAD_REQUIRE_GPU").is_none(), "MYRIAD_REQUIRE_GPU is set and no GPU adapter was found");
+        assert!(std::env::var_os("CHARAMOVE_REQUIRE_GPU").is_none(), "CHARAMOVE_REQUIRE_GPU is set and no GPU adapter was found");
         eprintln!("no GPU here; skipped");
         return;
     };
@@ -2062,7 +2062,7 @@ fn her_modelled_arm_turned_over_into_its_own_target_and_back_lies_on_her_frame_w
         })
         .collect();
     let Some((_one_at_a_time, device, queue)) = crate::tests::gpu() else {
-        assert!(std::env::var_os("MYRIAD_REQUIRE_GPU").is_none(), "MYRIAD_REQUIRE_GPU is set and no GPU adapter was found");
+        assert!(std::env::var_os("CHARAMOVE_REQUIRE_GPU").is_none(), "CHARAMOVE_REQUIRE_GPU is set and no GPU adapter was found");
         eprintln!("no GPU here; skipped");
         return;
     };

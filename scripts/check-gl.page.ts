@@ -1,4 +1,4 @@
-// The page's side of scripts/check-gl.ts, bundled into the page as `MyriadGl`: draws the figure with this player's
+// The page's side of scripts/check-gl.ts, bundled into the page as `CharamoveGl`: draws the figure with this player's
 // stage on a real WebGL2, unlit and then in every light, with a light atlas, a bust fade and the spinner sticker, at
 // sizes that take each atlas sampling variant and back; then a figure with modelled arms (armFigure.test-support),
 // raised. Reports every shader that did not compile, every program that did not link and which programs did, every

@@ -233,7 +233,7 @@ fn conformance_fs() -> @location(0) vec4<f32> {
 fn her_light_shader_lights_pixels_as_every_port_does() {
     // light.wgsl's `lit` on the GPU, each conformance pixel drawn into its own texel of a float target.
     let Some((_one, device, queue)) = crate::tests::gpu() else {
-        assert!(std::env::var_os("MYRIAD_REQUIRE_GPU").is_none(), "MYRIAD_REQUIRE_GPU is set but there is no GPU");
+        assert!(std::env::var_os("CHARAMOVE_REQUIRE_GPU").is_none(), "CHARAMOVE_REQUIRE_GPU is set but there is no GPU");
         return;
     };
     use wgpu::util::DeviceExt;

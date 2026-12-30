@@ -5,10 +5,10 @@ import PackageDescription
 // moved frame by frame from what drives her, touch hit-testing, and the renderer. What drives her is the app's.
 // At the repository root so an app can depend on this repository by URL; the sources are under swift/.
 let package = Package(
-    name: "myriad-figure-player",
+    name: "charamove-player",
     platforms: [.macOS("26.0"), .iOS("26.0")],
     products: [
-        .library(name: "MyriadFigurePlayer", targets: ["MyriadFigurePlayer"]),
+        .library(name: "CharamovePlayer", targets: ["CharamovePlayer"]),
         // The JSON value alone, for an app that wants one type of it all the way down without the renderer.
         .library(name: "FigureJSONValue", targets: ["FigureJSONValue"]),
     ],
@@ -20,7 +20,7 @@ let package = Package(
         .target(name: "FigureJSONValue", path: "swift/Sources/FigureJSONValue"),
         // swift-json-schema's OrderedJSON (MIT, Sources/FigureOrderedJSON/LICENSE.txt) under a name of its own; only its number literal type shows through (RigRawJSON.NumberLiteral).
         .target(name: "FigureOrderedJSON", dependencies: [.product(name: "OrderedCollections", package: "swift-collections")], path: "swift/Sources/FigureOrderedJSON", exclude: ["LICENSE.txt"]),
-        .target(name: "MyriadFigurePlayer", dependencies: ["FigureJSONValue", "FigureOrderedJSON"], path: "swift/Sources/MyriadFigurePlayer", resources: [.process("Resources")]),
-        .testTarget(name: "MyriadFigurePlayerTests", dependencies: ["MyriadFigurePlayer"], path: "swift/Tests/MyriadFigurePlayerTests"),
+        .target(name: "CharamovePlayer", dependencies: ["FigureJSONValue", "FigureOrderedJSON"], path: "swift/Sources/CharamovePlayer", resources: [.process("Resources")]),
+        .testTarget(name: "CharamovePlayerTests", dependencies: ["CharamovePlayer"], path: "swift/Tests/CharamovePlayerTests"),
     ]
 )

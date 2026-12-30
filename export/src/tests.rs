@@ -248,7 +248,7 @@ fn a_zip_holds_each_file_under_its_root_and_the_same_files_make_the_same_bytes()
 
 #[test]
 fn a_folder_is_written_whole_and_never_over_one_that_is_there() {
-    let base = std::env::temp_dir().join(format!("myriad-export-test-{}", std::process::id()));
+    let base = std::env::temp_dir().join(format!("charamove-export-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
     let (manifest, atlas, frames) = (manifest(), png(16, 8), frames());

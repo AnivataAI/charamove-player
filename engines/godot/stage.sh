@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the plugin into the demo project (demo/addons/myriad_figure/bin/) and copies the test figure into demo/figure/:
+# Builds the plugin into the demo project (demo/addons/charamove_figure/bin/) and copies the test figure into demo/figure/:
 #   engines/godot/stage.sh [--release]
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -8,9 +8,9 @@ if [ "${1:-}" = --release ]; then profile=release; fi
 # From its own folder, for its rust-toolchain.toml.
 cd "$here"
 if [ "$profile" = release ]; then cargo build --locked --release; else cargo build --locked; fi
-bin="$here/demo/addons/myriad_figure/bin"
+bin="$here/demo/addons/charamove_figure/bin"
 mkdir -p "$bin"
-for lib in libmyriad_figure_godot.so libmyriad_figure_godot.dylib myriad_figure_godot.dll; do
+for lib in libcharamove_godot.so libcharamove_godot.dylib charamove_godot.dll; do
   if [ -f "$here/target/$profile/$lib" ]; then cp "$here/target/$profile/$lib" "$bin/"; fi
 done
 mkdir -p "$here/demo/figure"

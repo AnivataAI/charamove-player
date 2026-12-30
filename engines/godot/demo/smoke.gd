@@ -11,9 +11,9 @@ var failures := PackedStringArray()
 
 func _initialize() -> void:
 	RenderingServer.set_default_clear_color(Color.BLACK)
-	figure = ClassDB.instantiate("MyriadFigure")
+	figure = ClassDB.instantiate("CharamoveFigure")
 	if figure == null:
-		_finish(["MyriadFigure is not a class: the extension did not load"])
+		_finish(["CharamoveFigure is not a class: the extension did not load"])
 		return
 	figure.playing = false
 	root.add_child(figure)
@@ -76,9 +76,36 @@ func _check() -> void:
 	figure.loop_seconds = -1.0
 	if figure.loop_seconds != 0.0:
 		problems.append("loop_seconds %f" % figure.loop_seconds)
+	problems.append_array(_check_old_name())
 	if DisplayServer.get_name() != "headless":
 		problems.append_array(_check_pixels())
 	_finish(problems)
+
+
+## A scene saved while the node was called MyriadFigure opens with its figure as it was set, and she moves.
+func _check_old_name() -> PackedStringArray:
+	var file := FileAccess.open("user://old-name.tscn", FileAccess.WRITE)
+	file.store_string("""[gd_scene format=3]
+
+[node name="Figure" type="MyriadFigure"]
+package = "res://figure"
+playing = false
+parameters/jaw = 0.4
+""")
+	file.close()
+	var old: Node = (ResourceLoader.load("user://old-name.tscn", "", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene).instantiate()
+	DirAccess.remove_absolute("user://old-name.tscn")
+	if old.get_class() != "MyriadFigure":
+		old.free()
+		return ["a scene with the node's old name opens as something else"]
+	root.add_child(old)
+	old.advance(1.0 / 60.0)
+	var problems := PackedStringArray()
+	if not old.is_loaded() or old.draw_count() < 15 or not is_equal_approx(old.get_parameter("jaw"), 0.4):
+		problems.append("the node under its old name: %d draws, jaw %f" % [old.draw_count(), old.get_parameter("jaw")])
+	root.remove_child(old)
+	old.free()
+	return problems
 
 
 ## Her skin and her irides in the frame read back: skin is pale and warm; an iris saturated blue, counted only in her

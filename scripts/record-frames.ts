@@ -3,7 +3,7 @@
 //   pnpm record-frames <package dir> <out dir> [--width W] [--height H] [--fps N] [--clips a,b] [--software] [--check]
 //
 // <package dir> holds manifest.json and atlas.png; <out dir> (new) gets index.json and each clip's frames, ready for
-// `myriad-figure-export --frames <out dir>`. --software draws with SwiftShader (no GPU, as on CI). --check fails when a
+// `charamove-export --frames <out dir>`. --software draws with SwiftShader (no GPU, as on CI). --check fails when a
 // frame is all but empty, a clip never moves or a loop does not come round. Chromium comes from `pnpm exec playwright install
 // chromium`.
 
@@ -48,13 +48,13 @@ function parseArgs(argv: string[]): Args {
   return { ...args, pkg: resolve(paths[0]!), out: resolve(paths[1]!) } as Args
 }
 
-/** The recorder, bundled for the page: it sets `MyriadFrames` on the window. */
+/** The recorder, bundled for the page: it sets `CharamoveFrames` on the window. */
 async function recorderScript(): Promise<string> {
   const bundled = await build({
     entryPoints: [new URL('record-frames.page.ts', import.meta.url).pathname],
     bundle: true,
     format: 'iife',
-    globalName: 'MyriadFrames',
+    globalName: 'CharamoveFrames',
     platform: 'browser',
     target: 'es2022',
     write: false,
@@ -167,7 +167,7 @@ async function main(): Promise<void> {
     })
     // A string, not a function: the function would be sent with the helpers this script's own compiler wraps it in.
     const request = JSON.stringify({ manifest, width: args.width, height: args.height, fps: args.fps, names: args.clips })
-    const index = await page.evaluate(`MyriadFrames.record(${request})`) as FigureFramesIndex
+    const index = await page.evaluate(`CharamoveFrames.record(${request})`) as FigureFramesIndex
     writeFileSync(join(partial, 'index.json'), `${JSON.stringify(index, null, 1)}\n`)
     const problems = args.check ? check(index, partial) : []
     if (problems.length > 0) throw new Error(`the frames do not hold up:\n${problems.join('\n')}`)

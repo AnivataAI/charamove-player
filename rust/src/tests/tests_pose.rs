@@ -379,7 +379,7 @@ fn same_frame(PoseFrame { pose: drawn, positions }: &PoseFrame, shown: &PoseFram
 #[test]
 fn a_pose_drawn_again_is_the_frame_it_was_taken_of_and_leaves_her_as_she_was() {
     let gpu = gpu();
-    assert!(gpu.is_some() || std::env::var_os("MYRIAD_REQUIRE_GPU").is_none(), "MYRIAD_REQUIRE_GPU is set and no GPU adapter was found");
+    assert!(gpu.is_some() || std::env::var_os("CHARAMOVE_REQUIRE_GPU").is_none(), "CHARAMOVE_REQUIRE_GPU is set and no GPU adapter was found");
     for case in cases().filter(|c| !c["poses"].as_array().unwrap().is_empty()) {
         let name = text(&case["name"]);
         let (mut her, mut beside) = (player(case), player(case));
@@ -469,7 +469,7 @@ fn a_pose_written_before_it_said_so_is_drawn_as_it_was_then() {
 #[test]
 fn drawn_poses_are_the_typescript_players() {
     let gpu = gpu();
-    assert!(gpu.is_some() || std::env::var_os("MYRIAD_REQUIRE_GPU").is_none(), "MYRIAD_REQUIRE_GPU is set and no GPU adapter was found");
+    assert!(gpu.is_some() || std::env::var_os("CHARAMOVE_REQUIRE_GPU").is_none(), "CHARAMOVE_REQUIRE_GPU is set and no GPU adapter was found");
     let Some((_one_at_a_time, device, queue)) = gpu else { return };
     let case = case("her modelled arms");
     let mut her = player(case);
@@ -513,7 +513,7 @@ fn a_pose_is_drawn_in_its_own_order() {
 #[test]
 fn a_pose_with_joints_far_off_is_drawn_without_failing() {
     let gpu = gpu();
-    assert!(gpu.is_some() || std::env::var_os("MYRIAD_REQUIRE_GPU").is_none(), "MYRIAD_REQUIRE_GPU is set and no GPU adapter was found");
+    assert!(gpu.is_some() || std::env::var_os("CHARAMOVE_REQUIRE_GPU").is_none(), "CHARAMOVE_REQUIRE_GPU is set and no GPU adapter was found");
     let Some((_one_at_a_time, device, queue)) = gpu else { return };
     let case = case("her modelled arms");
     let mut her = player(case);

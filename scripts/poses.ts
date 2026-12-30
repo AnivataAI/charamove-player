@@ -25,7 +25,7 @@ async function main([dir, file]: string[]): Promise<void> {
   const asked = JSON.parse(readFileSync(file, 'utf8')) as Asked[]
   const text = (path: string | undefined) => path === undefined ? undefined : readFileSync(path, 'utf8')
   const requests = asked.map(({ takes: _takes, png: _png, ...request }): PoseRequest => ({ ...request, pose: text(request.pose), to: text(request.to) }))
-  const bundled = await build({ entryPoints: [fileURLToPath(new URL('poses.page.ts', import.meta.url))], bundle: true, format: 'iife', globalName: 'MyriadPoses', platform: 'browser', target: 'es2022', write: false })
+  const bundled = await build({ entryPoints: [fileURLToPath(new URL('poses.page.ts', import.meta.url))], bundle: true, format: 'iife', globalName: 'CharamovePoses', platform: 'browser', target: 'es2022', write: false })
   const browser = await chromium.launch({ headless: true, args: process.platform === 'darwin' ? ['--use-angle=metal'] : ['--enable-unsafe-swiftshader'] })
   try {
     const page = await browser.newPage()
@@ -38,7 +38,7 @@ async function main([dir, file]: string[]): Promise<void> {
     })
     await page.goto('http://figure.test/')
     await page.addScriptTag({ content: bundled.outputFiles[0]!.text })
-    const answers = await page.evaluate(`MyriadPoses.run(${readFileSync(join(dir, 'manifest.json'), 'utf8')}, ${JSON.stringify(requests)})`) as PoseAnswer[]
+    const answers = await page.evaluate(`CharamovePoses.run(${readFileSync(join(dir, 'manifest.json'), 'utf8')}, ${JSON.stringify(requests)})`) as PoseAnswer[]
     answers.forEach((answer, i) => {
       const { takes, png, pose } = asked[i]!
       if (takes && answer.taken !== null) writeFileSync(takes, answer.taken)

@@ -1,4 +1,4 @@
-// The page's side of scripts/vertices.ts, bundled into the page as `MyriadVertices`: every layer's vertices where this
+// The page's side of scripts/vertices.ts, bundled into the page as `CharamoveVertices`: every layer's vertices where this
 // player draws them, at the frames asked for. She is held and driven as scripts/parity.page.ts holds and drives her (no
 // idle sway, breathing, wind, blinks or pointer; the driver set once, then stepped at 60 frames a second).
 

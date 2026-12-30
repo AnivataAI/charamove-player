@@ -9,8 +9,8 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use myriad_figure_player::frame::{ByFace, Channel, Clip, DrawKind, FigureCore, Frame, UNSUPPORTED, UNSUPPORTED_NUMBERS};
-use myriad_figure_player::Side;
+use figure_player::frame::{ByFace, Channel, Clip, DrawKind, FigureCore, Frame, UNSUPPORTED, UNSUPPORTED_NUMBERS};
+use figure_player::Side;
 
 /// The interface's types as the library has them.
 #[allow(dead_code)]
@@ -216,7 +216,7 @@ fn write_frame(s: &mut String, f: &Frame) -> std::fmt::Result {
 fn asked(script: &str, packages: &[PathBuf]) -> Result<String, std::fmt::Error> {
     let manifest: serde_json::Value = serde_json::from_str(include_str!("../../../docs/driver.json")).unwrap();
     let (numbers, switches) = (manifest["numbers"].as_array().unwrap(), manifest["switches"].as_array().unwrap());
-    let mut s = format!("version {}\n", myriad_figure_player::VERSION);
+    let mut s = format!("version {}\n", figure_player::VERSION);
     write_shapes(&mut s)?;
     for (i, n) in numbers.iter().enumerate() {
         let name = n["name"].as_str().unwrap();

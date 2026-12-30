@@ -462,7 +462,7 @@ impl Layer {
 /// `anime25dPlayback`, the part of the manifest the player draws. Of version 7 (`kind`
 /// `anime-2.5d-rig`, the reference project credited by `engine`) or of version 8 or 9 (`kind`
 /// `myriad-figure`, credited by `credits`), as the figure package format has them
-/// (myriad-figure-player `docs/format.md` §3, §4): the rest is the same in all but for the axes
+/// (charamove-player `docs/format.md` §3, §4): the rest is the same in all but for the axes
 /// of pose corrections, renamed in 8 (§6.3), which are read here by their names of 7, and the
 /// pieces version 9 adds (§5.14), played as §5.14.5 says (`crate::pieces`).
 #[derive(Debug, Clone, Deserialize, PartialEq)]

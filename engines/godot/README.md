@@ -1,6 +1,6 @@
 # Charamove Player for Godot 4
 
-A GDExtension in Rust ([godot-rust](https://godot-rust.github.io)) with one node, `MyriadFigure`, which draws a Myriad
+A GDExtension in Rust ([godot-rust](https://godot-rust.github.io)) with one node, `CharamoveFigure`, which draws a
 figure package live in a 2D scene. The figure is computed each frame by the player's native core (`rust/`,
 `FigureCore`, docs/engine-export.md §8) and drawn with Godot's own canvas: each layer's triangles in order with a
 material of their own, the irides clipped by their eye whites through masks drawn into viewports first. Godot 4.4 or
@@ -12,16 +12,19 @@ later.
 engines/godot/stage.sh --release
 ```
 
-builds the library (Rust from `rust-toolchain.toml`) into `demo/addons/myriad_figure/bin/` and copies the test figure
+builds the library (Rust from `rust-toolchain.toml`) into `demo/addons/charamove_figure/bin/` and copies the test figure
 into `demo/figure/`. Open `demo/` in Godot: the figure follows the pointer and smiles while the mouse button is held.
 
-To use it in a game, copy `engines/godot/demo/addons/myriad_figure/` (with its `bin/`) into the project, add a
-`MyriadFigure` node and set its `package` to the folder holding the package's `manifest.json` and `atlas.png` (or
+To use it in a game, copy `engines/godot/demo/addons/charamove_figure/` (with its `bin/`) into the project, add a
+`CharamoveFigure` node and set its `package` to the folder holding the package's `manifest.json` and `atlas.png` (or
 an export bundle's folder, which holds them in `figure/`). The node reads them as files, so an exported game must
 carry them as they are: select the package's `atlas.png` in the FileSystem dock, set its importer to "Keep File
 (exported as is)" in the Import dock and reimport, and add `*.json` to the export's non-resource files (Export →
 Resources → "Filters to export non-resource files"). Or download the package to `user://` at run time and point
 `package` there.
+
+The node was called `MyriadFigure`, and its folder `addons/myriad_figure/`, before. Scenes and scripts with the old name
+still work: take the old folder out of the project when the new one goes in (both would register that name).
 
 Keep the project's `rendering/viewport/hdr_2d` off (its default): the figure is drawn and blended in gamma space, as
 the player draws her; with HDR 2D, Godot blends in linear light and her soft edges and shadows come out otherwise.

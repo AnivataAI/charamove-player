@@ -502,8 +502,8 @@ fn readme(frames: bool) -> String {
         "- No `frames/` in this bundle: it was written without sequence frames."
     };
     format!(
-        "# Myriad figure bundle\n\n\
-         A figure for a game engine, written by myriad-figure-export (bundle version {BUNDLE_VERSION}).\n\n\
+        "# Figure bundle\n\n\
+         A figure for a game engine, written by charamove-export (bundle version {BUNDLE_VERSION}).\n\n\
          - `bundle.json`: what is here, with each file's size and SHA-256.\n\
          - `figure/`: the figure package (`manifest.json`, `atlas.png`), as the player reads it.\n\
          - `parameters.json`: the parameters that move her, with their rests and ranges.\n\

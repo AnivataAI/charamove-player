@@ -1,4 +1,4 @@
-// The page's side of scripts/record-frames.ts, bundled into the page as `MyriadFrames`: records the clips named (all
+// The page's side of scripts/record-frames.ts, bundled into the page as `CharamoveFrames`: records the clips named (all
 // when none are) and hands each frame to the script's `saveFrame` as base64.
 
 import type { FigureFramesIndex } from '../src/pose/frameRecorder'

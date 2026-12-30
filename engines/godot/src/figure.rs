@@ -1,4 +1,4 @@
-//! `MyriadFigure`: a Myriad figure package drawn live in a 2D scene. The native core (`FigureCore`) computes each
+//! `CharamoveFigure`: a figure package drawn live in a 2D scene. The native core (`FigureCore`) computes each
 //! frame; this node hands its triangles to Godot's canvas, in order, each with its own material, and draws the masks
 //! the irides, her scalp and her brows are clipped by into viewports of their own first (docs/engine-export.md §8).
 
@@ -11,8 +11,8 @@ use godot::classes::sub_viewport::UpdateMode;
 use godot::classes::{FileAccess, INode2D, Image, ImageTexture, Node2D, RenderingServer, Shader, ShaderMaterial, SubViewport};
 use godot::prelude::*;
 use godot::register::info::{PropertyHint, PropertyHintInfo, PropertyInfo};
-use myriad_figure_player::FigureCore;
-use myriad_figure_player::frame::{ByFace, Channel, Clip, Draw, Frame, Glint, Layout};
+use charamove_player::FigureCore;
+use charamove_player::frame::{ByFace, Channel, Clip, Draw, Frame, Glint, Layout};
 
 use crate::idle::Idle;
 use crate::shaders;
@@ -155,11 +155,15 @@ fn channel_index(channel: Channel) -> usize {
     }
 }
 
-/// A Myriad figure, drawn from its package (`manifest.json` and `atlas.png`, or a bundle holding them in `figure/`).
-/// Its parameters are its properties under `parameters/` and `switches/`, by their `docs/driver.json` names.
+/// The node, under the class name given (its body is not indented for the macro). A saved scene names its nodes'
+/// class, and Godot has no way for an extension to say that a class was renamed, so the node is registered under its
+/// old name too.
+macro_rules! figure_node {
+($(#[$about:meta])* $Class:ident) => {
+$(#[$about])*
 #[derive(GodotClass)]
 #[class(tool, base = Node2D)]
-pub struct MyriadFigure {
+pub struct $Class {
     base: Base<Node2D>,
     /// The package's folder: `res://`, `user://` or a path on disk.
     #[export(dir)]
@@ -184,10 +188,10 @@ pub struct MyriadFigure {
 }
 
 #[godot_api]
-impl INode2D for MyriadFigure {
+impl INode2D for $Class {
     fn init(base: Base<Node2D>) -> Self {
         let p = parameters();
-        MyriadFigure {
+        $Class {
             base,
             package: GString::new(),
             playing: true,
@@ -272,7 +276,7 @@ impl INode2D for MyriadFigure {
 }
 
 #[godot_api]
-impl MyriadFigure {
+impl $Class {
     #[func]
     fn set_package(&mut self, path: GString) {
         self.package = path.clone();
@@ -312,13 +316,13 @@ impl MyriadFigure {
         let manifest = FileAccess::get_file_as_bytes(&format!("{dir}/manifest.json"));
         let atlas = FileAccess::get_file_as_bytes(&format!("{dir}/atlas.png"));
         if manifest.is_empty() || atlas.is_empty() {
-            godot_error!("MyriadFigure: no manifest.json and atlas.png in {dir} (exported? see the plugin's README)");
+            godot_error!("CharamoveFigure: no manifest.json and atlas.png in {dir} (exported? see the plugin's README)");
             return false;
         }
         let core = match FigureCore::read_for_frames(manifest.as_slice(), atlas.as_slice(), 1) {
             Ok(core) => core,
             Err(error) => {
-                godot_error!("MyriadFigure: {dir} is not a figure package: {error:?}");
+                godot_error!("CharamoveFigure: {dir} is not a figure package: {error:?}");
                 return false;
             }
         };
@@ -420,7 +424,7 @@ impl MyriadFigure {
         for &part in &frame.missing {
             if !loaded.warned.contains(&part) {
                 loaded.warned.push(part);
-                godot_warn!("MyriadFigure: this figure shows {part}, which the plugin does not draw yet (docs/engine-support.json)");
+                godot_warn!("CharamoveFigure: this figure shows {part}, which the plugin does not draw yet (docs/engine-support.json)");
             }
         }
         if let Some(patch) = &frame.atlas_patch {
@@ -467,7 +471,7 @@ impl MyriadFigure {
     }
 }
 
-impl MyriadFigure {
+impl $Class {
     fn apply_switches(&mut self) {
         let on = |name: &str| self.switches.get(name).copied().unwrap_or(true);
         let (blink, sway) = (on("autoBlink"), on("idleSway"));
@@ -495,12 +499,12 @@ impl MyriadFigure {
         let layout = core.layout();
         let bytes = PackedByteArray::from(layout.atlas.as_slice());
         let Some(mut image) = Image::create_from_data(layout.atlas_width as i32, layout.atlas_height as i32, false, Format::RGBA8, &bytes) else {
-            godot_error!("MyriadFigure: the atlas could not be made an image");
+            godot_error!("CharamoveFigure: the atlas could not be made an image");
             return None;
         };
         image.generate_mipmaps();
         let Some(atlas) = ImageTexture::create_from_image(&image) else {
-            godot_error!("MyriadFigure: the atlas could not be made a texture");
+            godot_error!("CharamoveFigure: the atlas could not be made a texture");
             return None;
         };
         let canvas = Vector2::new(layout.canvas[0], layout.canvas[1]);
@@ -508,11 +512,11 @@ impl MyriadFigure {
         let star = PackedByteArray::from(layout.star.as_slice());
         let side = layout.star_size as i32;
         let Some(star) = Image::create_from_data(side, side, false, Format::RGBA8, &star) else {
-            godot_error!("MyriadFigure: the glint's star could not be made an image");
+            godot_error!("CharamoveFigure: the glint's star could not be made an image");
             return None;
         };
         let Some(star) = ImageTexture::create_from_image(&star) else {
-            godot_error!("MyriadFigure: the glint's star could not be made a texture");
+            godot_error!("CharamoveFigure: the glint's star could not be made a texture");
             return None;
         };
 
@@ -606,7 +610,7 @@ impl MyriadFigure {
     fn patch_mouth(loaded: &mut Loaded, block: [u32; 4], pixels: &[u8]) {
         let [x, y, w, h] = block;
         if w == 0 || h == 0 || pixels.len() != (w * h * 4) as usize {
-            godot_error!("MyriadFigure: a mouth of {} bytes for a {w} × {h} block", pixels.len());
+            godot_error!("CharamoveFigure: a mouth of {} bytes for a {w} × {h} block", pixels.len());
             return;
         }
         let bytes = PackedByteArray::from(pixels);
@@ -669,7 +673,7 @@ impl MyriadFigure {
             let material = match draw.clip {
                 Clip::None if draw.neck_fade => loaded.materials.neck.as_ref(),
                 Clip::None => Some(&loaded.materials.plain),
-                Clip::Eye(side) => Some(&loaded.materials.eye[usize::from(side == myriad_figure_player::package::Side::Right)]),
+                Clip::Eye(side) => Some(&loaded.materials.eye[usize::from(side == charamove_player::package::Side::Right)]),
                 Clip::Crown { start, end, atlas_y, atlas_h } => {
                     let band = [start, end, atlas_y, atlas_h];
                     if loaded.crown != Some(band) {
@@ -712,6 +716,19 @@ impl MyriadFigure {
             server.canvas_item_clear(item);
         }
     }
+}
+};
+}
+
+figure_node! {
+    /// A figure, drawn from its package (`manifest.json` and `atlas.png`, or a bundle holding them in `figure/`).
+    /// Its parameters are its properties under `parameters/` and `switches/`, by their `docs/driver.json` names.
+    CharamoveFigure
+}
+
+figure_node! {
+    /// `CharamoveFigure` under the name it had before, for scenes and scripts made then. New ones use `CharamoveFigure`.
+    MyriadFigure
 }
 
 /// The canvas item at `index` under `parent`, made when there is none yet; cleared for this frame.
