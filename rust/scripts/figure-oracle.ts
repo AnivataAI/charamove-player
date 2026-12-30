@@ -5,7 +5,8 @@ import { FigurePitch, figurePitchAngle, figurePitchRest } from './body/figurePit
 import { FigureTurn, laggedTurn } from './body/figureTurn'
 import { bindFigureColumn, bindLimbColumn, figureColumnEdgeOffsetX, figureColumnOffsetX } from './body/figureColumns'
 import { coveredSleeveX } from './body/sleeveCover'
-import { figureSleeveOffsetX, anime25DTorsoShellOffsetX } from './body/torsoDeformation'
+import { joinedSleeveX } from './body/sleeveSeam'
+import { figureSleeveOffsetX, anime25DTorsoShellOffsetX, deformAnime25DTorsoShellPoint } from './body/torsoDeformation'
 import { blinkInterval, stepAnime25DBlink } from './motion/driverComposition'
 import { IDENTITY_DRIVER } from './motion/driver'
 import { Anime25DIrisRebound } from './face/irisRebound'
@@ -478,6 +479,45 @@ for (const [name, colour] of [['skirt', [180, 40, 60]], ['seat', skin]] as const
       })
     })
     return { points: Array.from(points), side, inner: Array.from(inner), outer: Array.from(outer), arm: Array.from(arm), share: Array.from(share), placed }
+  })
+}
+// A sleeve that meets the garment over it (sleeveSeam.ts): a top with a soft edge, and an arm either side, the right one's box
+// off the pixels. Down each: nothing drawn, cut along the top's edge, over it with faint paint further in, a pixel short of
+// it, clear of it, over it again, and on below the hem.
+{
+  const soft = (w: number, h: number, alpha: (x: number, y: number) => number) => {
+    const pixels = new Uint8ClampedArray(w * h * 4)
+    for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) pixels[(y * w + x) * 4 + 3] = alpha(x, y)
+    return { width: w, height: h, pixels }
+  }
+  const cloth = soft(140, 60, x => x >= 20 && x < 100 ? 255 : x === 19 || x === 100 ? 100 : 0)
+  const garment = { name: 'topwear', role: 'topwear', x: 80, y: 100, w: 140, h: 60, z: 2 }
+  const reach = (y: number) => y < 14 ? 40 : y < 26 ? 48 : y < 32 ? 39 : y < 38 ? 33 : 44
+  out.seam = [60, 160.4].map((x, k) => {
+    const source = { name: k ? 'handwear-R' : 'handwear-L', role: 'handwear', x, y: 110, w: 60, h: 90, z: 1 }
+    const limb = soft(60, 90, (px, y) => {
+      const from = k ? 59 - px : px
+      return y < 3 || from < 4 ? 0 : from < reach(y) ? 255 : from < 58 && y >= 14 && y < 26 ? 90 : 0
+    })
+    const points = Float32Array.from([110, 114, 121, 127, 133, 139, 143, 146, 152, 158, 163, 168, 175, 198].flatMap(y => [2, 12, 20, 31, 40, 57].flatMap(dx => [x + dx, y])))
+    const column = bindLimbColumn(points, source, [source, garment], (layer: any = source) => (layer === garment ? cloth : limb), undefined)!
+    const { side, widest, garment: edge, arm, far, share } = column.seam!
+    const placed = [0.35, 0.06, -0.06, -0.35].map((yaw) => {
+      const rotation = { active: true, yawSine: Math.sin(yaw), yawCosine: Math.cos(yaw) }
+      const turned = (x: number, y: number) => {
+        const point = { x, y }
+        deformAnime25DTorsoShellPoint(point, torso, rotation, 0.9, null, 1, 1, 0.8)
+        return point.x
+      }
+      return Array.from(share, (_, v) => {
+        const at = points[v * 2]
+        const sleeve = (rest: number, own: number) => figureSleeveOffsetX(rest, own, torso, rotation, 0.9, 0.8, column.middleX)
+        const offset = sleeve(at, figureColumnOffsetX(at, v, column, torso, rotation, 0.9))
+        const own = sleeve(arm[v], figureColumnEdgeOffsetX(arm[v], v, column, torso, rotation, 0.9))
+        return [offset, joinedSleeveX(at + offset, v, column.seam!, own, turned(edge[v], points[v * 2 + 1]), rotation.yawSine * 0.9) - at]
+      })
+    })
+    return { points: Array.from(points), side, widest, garment: Array.from(edge), arm: Array.from(arm), far: Array.from(far), share: Array.from(share), placed }
   })
 }
 console.log(JSON.stringify(out))

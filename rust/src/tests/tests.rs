@@ -4507,9 +4507,9 @@ fn a_sleeve_stays_under_the_garment_over_it_as_on_the_web() {
         let at = layers.iter().position(|l| l.name == name).unwrap();
         let source = &layers[at];
         let own = read(at);
-        let rows = crate::sleeve_cover::read(source, own.as_ref(), layers, &read).unwrap();
+        let rows = crate::sleeve_cover::read(source, own.as_ref(), &crate::sleeve_cover::garments(layers, &read)).unwrap();
         let points: Vec<[f32; 2]> = want["points"].as_array().unwrap().chunks(2).map(|p| [p[0].as_f64().unwrap() as f32, p[1].as_f64().unwrap() as f32]).collect();
-        let column = Column::bind(source, &Limb::read(source, own.as_ref()).behind().covered(rows), &points, None).unwrap();
+        let column = Column::bind(source, &Limb::read(source, own.as_ref()).behind().covered(Some(rows), None), &points, None).unwrap();
         let cover = column.cover.as_ref().unwrap();
         near(cover.side, &want["side"], "side");
         for (key, values) in [("inner", &cover.inner), ("outer", &cover.outer), ("arm", &cover.arm), ("share", &cover.share)] {
@@ -4529,6 +4529,95 @@ fn a_sleeve_stays_under_the_garment_over_it_as_on_the_web() {
                 let edge_offset = sleeve(edge, column.edge_offset_x(edge, v, &torso, &rotation, 0.9));
                 near(cover.place(x + offset, v, edge_offset, garment) - x, &want["placed"][k][v][1], &format!("{name} {yaw} placed {v}"));
                 assert_eq!(cover.holds(v, &rotation), cover.share[v] > 0.0 && cover.side * yaw > 0.0);
+            }
+        }
+    }
+}
+
+/// Turned toward the viewer, a sleeve stays joined to the garment over it, as on the web (`sleeveSeam.ts`;
+/// `fixtures/figure-oracle.json`).
+#[test]
+fn a_sleeve_stays_joined_to_the_garment_over_it_as_on_the_web() {
+    use crate::columns::{Column, Limb};
+    use crate::package::TorsoProfile;
+    use crate::pitch::Rotation;
+    let oracle: serde_json::Value = serde_json::from_str(include_str!("../../fixtures/figure-oracle.json")).unwrap();
+    let near = |a: f64, b: &serde_json::Value, what: &str| {
+        let b = b.as_f64().unwrap();
+        assert!((a - b).abs() < 1e-6 * (1.0 + b.abs()), "{what}: {a} against {b}");
+    };
+    let torso = TorsoProfile { enabled: true, blend: 1.0, center_x: 150.0, radius_x: 60.0, radius_z: 45.0, yaw_follow_scale: None, neck_depth: Some(0.25) };
+    let art = |width: usize, height: usize, alpha: &dyn Fn(usize, usize) -> u8| crate::split::Art {
+        width,
+        height,
+        pixels: (0..width * height).flat_map(|at| [0, 0, 0, alpha(at % width, at / width)]).collect(),
+    };
+    let playback = Playback::read(&manifest_with(
+        vec![
+            layer("handwear-L", "handwear", Some("L"), None, [60.0, 110.0, 60.0, 90.0]),
+            layer("handwear-R", "handwear", Some("R"), None, [160.4, 110.0, 60.0, 90.0]),
+            layer("topwear", "topwear", None, None, [80.0, 100.0, 140.0, 60.0]),
+        ],
+        json!({}),
+    ))
+    .unwrap();
+    let layers = &playback.layers;
+    let read = |i: usize| {
+        let name = layers[i].name.as_str();
+        Some(match name {
+            "topwear" => art(140, 60, &|x, _| match x {
+                20..100 => 255,
+                19 | 100 => 100,
+                _ => 0,
+            }),
+            _ => art(60, 90, &|x, y| {
+                let from = if name == "handwear-R" { 59 - x } else { x };
+                let reach = match y {
+                    0..14 => 40,
+                    14..26 => 48,
+                    26..32 => 39,
+                    32..38 => 33,
+                    _ => 44,
+                };
+                match from {
+                    _ if y < 3 || from < 4 => 0,
+                    _ if from < reach => 255,
+                    _ if from < 58 && (14..26).contains(&y) => 90,
+                    _ => 0,
+                }
+            }),
+        })
+    };
+    let over = crate::sleeve_cover::garments(layers, &read);
+    assert_eq!(oracle["seam"].as_array().unwrap().len(), 2);
+    for (name, want) in ["handwear-L", "handwear-R"].into_iter().zip(oracle["seam"].as_array().unwrap()) {
+        let at = layers.iter().position(|l| l.name == name).unwrap();
+        let source = &layers[at];
+        let own = read(at);
+        let rows = crate::sleeve_seam::read(source, own.as_ref(), &over).unwrap();
+        let points: Vec<[f32; 2]> = want["points"].as_array().unwrap().chunks(2).map(|p| [p[0].as_f64().unwrap() as f32, p[1].as_f64().unwrap() as f32]).collect();
+        let column = Column::bind(source, &Limb::read(source, own.as_ref()).behind().covered(None, Some(rows)), &points, None).unwrap();
+        let seam = column.seam.as_ref().unwrap();
+        near(seam.side, &want["side"], "side");
+        near(seam.widest, &want["widest"], "widest");
+        for (key, values) in [("garment", &seam.garment), ("arm", &seam.arm), ("far", &seam.far), ("share", &seam.share)] {
+            for (v, value) in values.iter().enumerate() {
+                near(*value as f64, &want[key][v], &format!("{name} {key} {v}"));
+            }
+        }
+        for (k, yaw) in [0.35, 0.06, -0.06, -0.35].into_iter().enumerate() {
+            let rotation = Rotation::of(yaw);
+            let garment = |x: f64| x + crate::torso::offset_by([x, 0.0], &torso, &rotation, 0.9, None, 0.8);
+            let sleeve = |x: f64, own: f64| crate::torso::figure_sleeve_offset_x(x, own, &torso, &rotation, 0.9, 0.8, Some(column.middle_x));
+            for (v, p) in points.iter().enumerate() {
+                let x = p[0] as f64;
+                let offset = sleeve(x, column.offset_x(x, v, &torso, &rotation, 0.9));
+                near(offset, &want["placed"][k][v][0], &format!("{name} {yaw} offset {v}"));
+                let arm = seam.arm[v] as f64;
+                let edge = sleeve(arm, column.edge_offset_x(arm, v, &torso, &rotation, 0.9));
+                let turned = garment(seam.garment[v] as f64);
+                near(seam.place(x + offset, v, edge, turned, rotation.sine * 0.9) - x, &want["placed"][k][v][1], &format!("{name} {yaw} placed {v}"));
+                assert_eq!(seam.holds(v, &rotation), seam.share[v] > 0.0 && seam.side * yaw < 0.0);
             }
         }
     }

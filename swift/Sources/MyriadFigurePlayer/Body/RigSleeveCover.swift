@@ -40,15 +40,51 @@ public enum RigSleeveCover {
         }
     }
 
-    private static func drawn(_ layer: RigFigureColumns.Limb, _ art: RigContactRaster, _ x: Double, _ y: Double) -> Bool {
+    /// A garment of the trunk, and its pixels.
+    typealias Garment = (layer: RigFigureColumns.Limb, pixels: RigContactRaster)
+
+    static func readable(_ p: RigContactRaster?) -> RigContactRaster? {
+        p.flatMap { $0.width > 0 && $0.height > 0 && $0.pixels.count >= $0.width * $0.height * 4 ? $0 : nil }
+    }
+
+    /// How opaque a garment is at a point of the canvas.
+    static func opacity(_ layer: RigFigureColumns.Limb, _ art: RigContactRaster, _ x: Double, _ y: Double) -> UInt8 {
         let px = floor((x - layer.x) / layer.w * Double(art.width))
         let py = floor((y - layer.y) / layer.h * Double(art.height))
-        if px < 0 || py < 0 || px >= Double(art.width) || py >= Double(art.height) { return false }
-        return art.pixels[(Int(py) * art.width + Int(px)) * 4 + 3] >= drawnAlpha
+        if px < 0 || py < 0 || px >= Double(art.width) || py >= Double(art.height) { return 0 }
+        return art.pixels[(Int(py) * art.width + Int(px)) * 4 + 3]
+    }
+
+    /// garmentsOver: the trunk's garments, of those drawn over an arm.
+    static func garments(_ layers: [RigFigureColumns.Limb], _ art: (RigFigureColumns.Limb) -> RigContactRaster?) -> [Garment] {
+        layers.filter { $0.role == "topwear" && !RigLayerSemantics.isLiningPiece($0.name) && $0.w > 1 && $0.h > 1 }
+            .compactMap { layer in readable(art(layer)).map { (layer: layer, pixels: $0) } }
+    }
+
+    /// The canvas the garments span, across.
+    private static func span(_ over: [Garment]) -> (Double, Double) {
+        (over.map { $0.layer.x }.min()!, over.map { $0.layer.x + $0.layer.w }.max()!)
+    }
+
+    /// sideOf: the side of the body an arm is on, by the garments over it: 1 toward +x.
+    static func side(of arm: RigFigureColumns.Limb, _ over: [Garment]) -> Double {
+        let (low, high) = span(over)
+        return arm.x + arm.w / 2 >= (low + high) / 2 ? 1 : -1
+    }
+
+    /// What the rows down an arm's drawing say at each of its vertices `rest`, between them smoothly.
+    static func atRows(_ values: [Double], _ sign: Double, _ source: RigFigureColumns.Limb, _ rest: [SIMD2<Float>]) -> [Float] {
+        rest.map { p in
+            let down = (Double(p.y) - source.y) / source.h
+            let at = max(0, min(Double(rows - 1), down * Double(rows) - 0.5))
+            let row = min(rows - 2, Int(floor(at)))
+            let value = values[row] + (values[row + 1] - values[row]) * (at - Double(row))
+            return Float(sign * value)
+        }
     }
 
     /// The nearest row that has a value.
-    private static func nearest(_ values: [Double], _ row: Int) -> Int {
+    static func nearest(_ values: [Double], _ row: Int) -> Int {
         for k in 1..<rows {
             if row - k >= 0, !values[row - k].isNaN { return row - k }
             if row + k < rows, !values[row + k].isNaN { return row + k }
@@ -59,15 +95,11 @@ public enum RigSleeveCover {
     /// bindSleeveCover: reads what covers an arm drawn behind the trunk's garments, for the points in `rest`; nil when
     /// nothing does. `own`: the arm's pixels; `art`: another layer's.
     public static func bind(rest: [SIMD2<Float>], source: RigFigureColumns.Limb, own: RigContactRaster?, layers: [RigFigureColumns.Limb], art: (RigFigureColumns.Limb) -> RigContactRaster?) -> Binding? {
-        func readable(_ p: RigContactRaster?) -> RigContactRaster? {
-            p.flatMap { $0.width > 0 && $0.height > 0 && $0.pixels.count >= $0.width * $0.height * 4 ? $0 : nil }
-        }
         guard let own = readable(own), source.w > 1, source.h > 1 else { return nil }
-        let over = layers.filter { $0.role == "topwear" && !RigLayerSemantics.isLiningPiece($0.name) && $0.w > 1 && $0.h > 1 }
-            .compactMap { layer in readable(art(layer)).map { (layer: layer, pixels: $0) } }
+        let over = garments(layers, art)
         if over.isEmpty { return nil }
-        let low = over.map { $0.layer.x }.min()!, high = over.map { $0.layer.x + $0.layer.w }.max()!
-        let side: Double = source.x + source.w / 2 >= (low + high) / 2 ? 1 : -1
+        let side = Self.side(of: source, over)
+        let (low, high) = span(over)
         let from = Int(floor(low)), to = Int(ceil(high))
         // Every edge as a distance outward from the canvas's zero, so that "inner" is the smaller on either side.
         var inner = [Double](repeating: .nan, count: rows), outer = inner, arm = inner
@@ -89,7 +121,7 @@ public enum RigSleeveCover {
             var start: Double?
             for column in from...to {
                 let x = Double(column)
-                let cloth = column < to && over.contains { drawn($0.layer, $0.pixels, x + 0.5, y) }
+                let cloth = column < to && over.contains { opacity($0.layer, $0.pixels, x + 0.5, y) >= drawnAlpha }
                 if cloth {
                     if start == nil { start = x }
                     continue
@@ -132,15 +164,7 @@ public enum RigSleeveCover {
         // (From row to row no faster than it lets go, or the arm would be sheared there.)
         for row in 1..<rows { share[row] = min(share[row], share[row - 1] + 1 / fadeRows) }
         for row in (0..<rows - 1).reversed() { share[row] = min(share[row], share[row + 1] + 1 / fadeRows) }
-        func bound(_ values: [Double], _ sign: Double) -> [Float] {
-            rest.map { p in
-                let down = (Double(p.y) - source.y) / source.h
-                let at = max(0, min(Double(rows - 1), down * Double(rows) - 0.5))
-                let row = min(rows - 2, Int(floor(at)))
-                let value = values[row] + (values[row + 1] - values[row]) * (at - Double(row))
-                return Float(sign * value)
-            }
-        }
+        func bound(_ values: [Double], _ sign: Double) -> [Float] { atRows(values, sign, source, rest) }
         return .init(side: side, inner: bound(edge, side), outer: bound(outer, side), arm: bound(arm, side), share: bound(share, 1))
     }
 

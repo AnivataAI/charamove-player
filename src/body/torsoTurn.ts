@@ -3,6 +3,7 @@ import { addBodyTurn } from './bodyTurnKeyforms'
 import { figureColumnEdgeOffsetX, figureColumnOffsetX } from './figureColumns'
 import { laggedTurn } from './figureTurn'
 import { coveredSleeveX } from './sleeveCover'
+import { joinedSleeveX } from './sleeveSeam'
 import {
   addTorsoShellShare,
   anime25DSleeveAnchorX,
@@ -70,19 +71,30 @@ export function turnWithTorso(
     const behindAt = limb.whole ? limb.middleX : undefined
     const offset = figureSleeveOffsetX(restX, column, frame.torsoProfile, onBody, frame.torsoShellBlend, frontDepth, behindAt)
     // On the side turned away, what the garment over it hides of the sleeve stays under it.
+    // On the other it stays joined to that garment.
     const cover = limb.cover && limb.cover.share[vertex] > 0 && limb.cover.side * onBody.yawSine > 0 ? limb.cover : null
-    if (!cover) {
+    const seam = limb.seam && limb.seam.share[vertex] > 0 && limb.seam.side * onBody.yawSine < 0 ? limb.seam : null
+    if (!cover && !seam) {
       point.x += offset
       return
     }
-    const edge = cover.arm[vertex]
+    const edge = (cover ?? seam)!.arm[vertex]
     const edgeColumn = figureColumnEdgeOffsetX(edge, vertex, limb, frame.torsoProfile, rotation, frame.torsoShellBlend)
     const edgeOffset = figureSleeveOffsetX(edge, edgeColumn, frame.torsoProfile, onBody, frame.torsoShellBlend, frontDepth, behindAt)
-    point.x += coveredSleeveX(restX + offset, vertex, cover, edgeOffset, frame.torsoProfile, onBody, frame.torsoShellBlend, frontDepth) - restX
+    if (cover) {
+      point.x += coveredSleeveX(restX + offset, vertex, cover, edgeOffset, frame.torsoProfile, onBody, frame.torsoShellBlend, frontDepth) - restX
+      return
+    }
+    // (That garment rounds her chest as well.)
+    garment.x = seam!.garment[vertex]
+    garment.y = restY
+    deformAnime25DTorsoShellPoint(garment, frame.torsoProfile, onBody, frame.torsoShellBlend, frame.torsoChestShape, 1, frame.chestVolumeScale, frontDepth)
+    point.x += joinedSleeveX(restX + offset, vertex, seam!, edgeOffset, garment.x, onBody.yawSine * frame.torsoShellBlend) - restX
   } else if (binding.torsoShellMode) {
     deformAnime25DTorsoShellPoint(point, frame.torsoProfile, rotation, frame.torsoShellBlend * torsoWeight, binding.topwear ? frame.torsoChestShape : null, binding.topwear ? (binding.chestWeights?.[vertex] ?? 1) : 1, frame.chestVolumeScale, frontDepth)
   }
 }
 
 const lagged = { active: true, yawSine: 0, yawCosine: 1 }
+const garment = { x: 0, y: 0 }
 const laggedBody = { active: true, yawSine: 0, yawCosine: 1 }
