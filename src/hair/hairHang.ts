@@ -31,6 +31,18 @@ const BROW_TURNED = 0.85
 const BROW_TURNED_AT = 0.5
 const SIDE_LOCK_TURNED = 0.2
 const REAR_TURNED = 0.35
+/**
+ * How far short back hair may go behind the face as it hangs, as a share of what is drawn of it beside the face:
+ * hanging from a far tilt it would all go, a tail or a braid with it, and leave the hidden side of the hair bare across
+ * the neck. Long hair, which hangs from its own weight below the chin, may the further the longer it is.
+ */
+const BEHIND_FACE = 0.4
+/** The heights, from the lower lids to the chin, at which it is looked up what hair is drawn beside the face. */
+const BESIDE_ROWS = 16
+/** How many of them, those with the least beside the face for how far it goes there, are taken together: at one alone may be a notch in the hair's outline. */
+const BESIDE_LEAST = 4
+/** The tilt, radians, it may give up however little is drawn beside the face: from a slight one it hangs as any does. */
+const GIVES_ANYWAY = 0.06
 /** The tilt, radians, from which on it counts in full to which side the head is tilted. */
 const TILTED = 0.1
 
@@ -50,6 +62,8 @@ export interface HairHang {
   free: Float64Array
   /** What of the free share a full turn gives back. */
   freeTurned: number
+  /** The most tilt, radians, that hair hanging free gives up as the head tilts to the left of the picture and to its right. */
+  most: readonly [number, number]
   /** How much of the free share it keeps under an ornament that lies on it and on front hair (ornamentPins.ts). */
   kept: number
   /** How fast it comes to hang as the head tilts, rad/s, critically damped. All front hair goes at one rate (alignHairHangs). */
@@ -97,9 +111,44 @@ export function lowerLidY(anchors: { face: { cy: number }; eyeL?: { y1: number }
   return Math.max(anchors.eyeL?.y1 ?? anchors.face.cy, anchors.eyeR?.y1 ?? anchors.face.cy)
 }
 
+/** How far back hair is drawn out past the face on the left and right of the picture, at each of some heights; NaN where there is none. */
+export interface HairBeside { y: Float64Array; left: Float64Array; right: Float64Array }
+
+/** A drawing and its pixels, if they can be read. */
+export interface PixelDrawing { source: Readonly<{ x: number; y: number; w: number; h: number }>; image: Readonly<{ pixels: ArrayLike<number>; width: number; height: number }> | null }
+
+/** The left and right edge of what is drawn, at least half opaque, at height `y`; null where nothing is. */
+function drawnAcross({ source, image }: Readonly<PixelDrawing>, y: number): [number, number] | null {
+  if (!image) return null
+  const row = Math.floor((y - source.y) / source.h * image.height)
+  if (!(row >= 0 && row < image.height)) return null
+  const drawn = (x: number) => image.pixels[(row * image.width + x) * 4 + 3] > 127
+  let first = 0
+  while (first < image.width && !drawn(first)) first++
+  if (first === image.width) return null
+  let last = image.width
+  while (!drawn(last - 1)) last--
+  return [source.x + first / image.width * source.w, source.x + last / image.width * source.w]
+}
+
+/** What of the back hair, all of its layers together, is drawn beside the face from the lower lids to the chin. */
+export function hairBesideFace(hair: readonly Readonly<PixelDrawing>[], face: Readonly<PixelDrawing>, lidY: number, chinY: number): HairBeside {
+  const y = Float64Array.from({ length: BESIDE_ROWS }, (_, row) => lidY + (chinY - lidY) * (row + 0.5) / BESIDE_ROWS)
+  const left = new Float64Array(BESIDE_ROWS).fill(NaN)
+  const right = new Float64Array(BESIDE_ROWS).fill(NaN)
+  y.forEach((at, row) => {
+    const faceAt = drawnAcross(face, at)
+    const hairAt = hair.flatMap(layer => { const across = drawnAcross(layer, at); return across ? [across] : [] })
+    if (!faceAt || !hairAt.length) return
+    left[row] = Math.max(0, faceAt[0] - Math.min(...hairAt.map(([from]) => from)))
+    right[row] = Math.max(0, Math.max(...hairAt.map(([, to]) => to)) - faceAt[1])
+  })
+  return { y, left, right }
+}
+
 /**
  * The hang of a layer whose lowest hair is at `bottomY` and whose locks are `lengthRatios` face heights long, the
- * lower lids being at `lidY`; null where none hangs.
+ * lower lids being at `lidY`; null where none hangs. `beside`: the back hair drawn beside the face, which it keeps there.
  */
 export function bindHairHang(
   lengthRatios: readonly number[],
@@ -107,6 +156,7 @@ export function bindHairHang(
   face: { cy: number; y0: number; y1: number },
   bottomY: number,
   lidY = face.cy,
+  beside: Readonly<HairBeside> | null = null,
 ): HairHang | null {
   const heldY = face.y0
   if (!lengthRatios.length || !(bottomY > heldY)) return null
@@ -119,12 +169,27 @@ export function bindHairHang(
     : REAR_SHORT + (REAR_LONG - REAR_SHORT) * long
   const stepY = (bottomY - heldY) / HANG_STEPS
   const middle = (_: unknown, step: number) => heldY + stepY * (step + 0.5)
+  const free = Float64Array.from({ length: HANG_STEPS }, middle).map((y) => share * smoothstep((y - from) / (freeY - from)))
+  // How far it goes across, a radian given up, down to `y`.
+  const across = (y: number) => {
+    const steps = Math.max(0, Math.min(HANG_STEPS, (y - heldY) / stepY))
+    let sum = 0
+    for (let step = 0; step < steps; step++) sum += free[step] * Math.min(1, steps - step) * stepY
+    return sum
+  }
+  const most = (side: Float64Array) => {
+    if (frontHair || long >= 1 || !beside) return Infinity
+    const least = side.map((room, row) => room / Math.max(1e-6, across(beside.y[row]))).filter(room => !Number.isNaN(room)).sort().subarray(0, BESIDE_LEAST)
+    return least.length ? Math.max(GIVES_ANYWAY, BEHIND_FACE * least.reduce((sum, room) => sum + room, 0) / least.length) / (1 - long) : Infinity
+  }
   return {
     heldY,
     stepY,
     brow: Float64Array.from({ length: HANG_STEPS }, middle).map((y) => frontHair ? BROW * smoothstep((y - heldY) / (from - heldY)) : 0),
-    free: Float64Array.from({ length: HANG_STEPS }, middle).map((y) => share * smoothstep((y - from) / (freeY - from))),
+    free,
     freeTurned: frontHair ? SIDE_LOCK_TURNED : REAR_TURNED,
+    // Tilted to the right it goes behind the face from its left side.
+    most: beside ? [most(beside.right), most(beside.left)] : [Infinity, Infinity],
     kept: 1,
     rate: hairHangRate(Math.max(...lengthRatios), frontHair) * (1 + (REAR_LONG_SOONER - 1) * long ** 3),
     roll: { at: 0, speed: 0 },
@@ -162,10 +227,12 @@ export function writeHairHang(hang: HairHang, frame: Readonly<HairCarryFrame>, b
   }
   const standing = Boolean(frame.figure)
   const lean = (y: number) => (!standing && frame.bodyBendHeight ? bodyLeanShare(y, frame.bodyPivotY ?? y, frame.bodyBendHeight) : 1)
-  const side = Math.max(-1, Math.min(1, (hang.roll.at + hang.lean.at) / TILTED))
+  const hungFrom = hang.roll.at + hang.lean.at
+  const side = Math.max(-1, Math.min(1, hungFrom / TILTED))
   const away = -side * (frame.expression?.headYaw ?? 0)
   const brow = 1 - BROW_TURNED * smoothstep(away / BROW_TURNED_AT)
-  const free = hang.kept * (1 - hang.freeTurned * smoothstep(away))
+  const loose = hang.kept * (1 - hang.freeTurned * smoothstep(away))
+  const free = loose * withinMost(Math.abs(hungFrom) * loose, hang.most[hungFrom > 0 ? 1 : 0])
   let above = carried(hang.heldY)
   let across = 0
   let down = 0
@@ -187,6 +254,13 @@ export function writeHairHang(hang: HairHang, frame: Readonly<HairCarryFrame>, b
     hang.y[step] = standing ? across * Math.sin(bodyTilt) + down * Math.cos(bodyTilt) : down * lean(y)
     above = below
   }
+}
+
+/** What to take of a tilt to give up so that it never comes past `most`: nearly all of a small one, less and less of a far one. */
+function withinMost(tilt: number, most: number): number {
+  if (!(tilt > 0) || most === Infinity) return 1
+  const over = tilt / most
+  return 1 / Math.sqrt(Math.sqrt(1 + over * over * over * over))
 }
 
 /**

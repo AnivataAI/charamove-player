@@ -3731,7 +3731,7 @@ fn her_hair_hangs_from_its_roots_where_her_body_rolls_and_lifts_them() {
 /// down to 900, where the canvas cuts it, her head rolled 0.4 on a body leaning 0.05.
 #[test]
 fn her_hair_hangs_back_from_a_tilt_as_the_web_has_it() {
-    use crate::hang::{Carry, Hang};
+    use crate::hang::{Beside, Carry, Hang};
     let mut anchors = Playback::read(&manifest(vec![layer("face", "face", None, None, [90.0, 60.0, 120.0, 140.0])])).unwrap().anchors;
     (anchors.neck_pivot.x, anchors.neck_pivot.y, anchors.neck_bottom, anchors.body_pivot.y) = (160.0, 350.0, 360.0, 900.0);
     // Her hair rests on her body over 1.5 of her face's height: 400.
@@ -3745,7 +3745,7 @@ fn her_hair_hangs_back_from_a_tilt_as_the_web_has_it() {
         }
     };
     let carry = |roll: f64, standing: bool| Carry { roll, body_tilt: 0.05, standing, anchors: &anchors };
-    let side = || Hang::bind([0.6, 1.1].into_iter(), true, &face, 900.0, 230.0).unwrap();
+    let side = || Hang::bind([0.6, 1.1].into_iter(), true, &face, 900.0, 230.0, None).unwrap();
     let mut hang = side();
     hang.write(&carry(0.4, false), 0.0, 0.0);
     check(
@@ -3788,10 +3788,22 @@ fn her_hair_hangs_back_from_a_tilt_as_the_web_has_it() {
     still.write(&carry(0.4, false), -0.6, 0.05);
     assert!((still.offset(455.0)[0] - resting.offset(455.0)[0]).abs() > 10.0, "then over a moment again");
     // Back hair a little longer than a bob, her head turned.
-    let mut back = Hang::bind([1.5].into_iter(), false, &face, 430.0, 230.0).unwrap();
+    let mut back = Hang::bind([1.5].into_iter(), false, &face, 430.0, 230.0, None).unwrap();
     assert!((back.rate - 6.293480948737143).abs() < 1e-9);
     back.write(&carry(0.4, false), -0.6, 0.0);
     check(&back, &[(120.0, [0.07714238840448082, 0.03230065004122659]), (200.0, [7.201307591241055, 2.531391589217576]), (290.0, [28.014819968418124, 8.487359886109363]), (430.0, [60.345693611498625, 16.23484590207803])]);
+    // Keeping some of what is drawn of it beside her face, less of it to the left of the picture than to its right.
+    let beside = Beside(vec![[240.0, 30.0, 90.0], [255.0, 25.0, 85.0], [285.0, 22.0, 60.0], [300.0, 20.0, 80.0]]);
+    let mut back = Hang::bind([1.5].into_iter(), false, &face, 430.0, 230.0, Some(&beside)).unwrap();
+    back.write(&carry(0.4, false), -0.6, 0.0);
+    check(&back, &[(120.0, [0.0674450725401761, 0.028274733053659268]), (200.0, [6.281319261664901, 2.2630477587762177]), (290.0, [24.411010238685105, 7.75101564971621]), (430.0, [52.58185412675698, 14.92250553358736])]);
+    back.unsettle();
+    back.write(&carry(-0.4, false), -0.6, 0.0);
+    check(&back, &[(120.0, [-0.07746622479530198, 0.03243492262194579]), (200.0, [-7.2320912081990265, 2.5401025477473858]), (290.0, [-28.135448148556698, 8.51028480464278]), (430.0, [-60.12066943463576, 16.22077393258138])]);
+    // None drawn there, it still gives up a slight tilt's worth.
+    let mut back = Hang::bind([1.5].into_iter(), false, &face, 430.0, 230.0, Some(&Beside(vec![[240.0, 0.0, 0.0], [300.0, 0.0, 0.0]]))).unwrap();
+    back.write(&carry(0.4, false), -0.6, 0.0);
+    check(&back, &[(430.0, [24.9052955405931, 8.425028520814362])]);
     // What of a tilt's throw its roots feel, above her neck and below it.
     for (y, web) in [(120.0, [56.06804865153491, 3.391571232857814]), (420.0, [101.66277564682707, 13.246685118402354])] {
         let [x, down] = crate::hair::ease_tilt_throw([90.0, 20.0], [220.0, y], &carry(0.4, false));
@@ -3801,7 +3813,37 @@ fn her_hair_hangs_back_from_a_tilt_as_the_web_has_it() {
     hang.unsettle();
     hang.write(&Carry { body_tilt: 0.0, ..carry(0.0, false) }, 0.0, 0.0);
     assert!(!hang.hangs() && hang.offset(700.0) == [0.0; 2]);
-    assert!(Hang::bind([2.0].into_iter(), false, &face, 90.0, 230.0).is_none());
+    assert!(Hang::bind([2.0].into_iter(), false, &face, 90.0, 230.0, None).is_none());
+}
+
+/// `hairBesideFace`, the drawings of its own test (hairHang.test.ts): two layers of back hair and her face, each drawn at
+/// least half opaque from one column of ten to another.
+#[test]
+fn what_is_drawn_of_her_back_hair_beside_her_face_is_measured_as_the_web_has_it() {
+    use crate::hang::{beside_face, Beside};
+    let drawn = [("back-hair", 0.0, 200.0, 2..=6), ("back-hair", 100.0, 100.0, 0..=8), ("face", 50.0, 100.0, 1..=8)];
+    let mut rgba = vec![0u8; 40 * 40 * 4];
+    let mut layers = Vec::new();
+    for (i, (role, x, w, columns)) in drawn.iter().enumerate() {
+        let mut one = layer(&format!("{role}-{i}"), role, None, None, [*x, 100.0, *w, 200.0]);
+        one["atlas"] = json!({"x": i as f64 * 0.25, "y": 0.0, "w": 0.25, "h": 0.25});
+        layers.push(one);
+        for (row, column) in (0..10).flat_map(|row| (0..10).map(move |column| (row, column))) {
+            rgba[(row * 40 + i * 10 + column) * 4 + 3] = if columns.contains(&column) { 128 } else { 127 };
+        }
+    }
+    let read = |layers: &[serde_json::Value]| {
+        let mut playback = Playback::read(&manifest(layers.to_vec())).unwrap();
+        (playback.anchors.eye_l, playback.anchors.eye_r) = (None, None);
+        (playback.anchors.face.y0, playback.anchors.face.y1, playback.anchors.face.cy) = (100.0, 300.0, Some(230.0));
+        beside_face(&playback, &Pixels::new(40, 40, rgba.clone()))
+    };
+    let Some(Beside(rows)) = read(&layers) else { panic!("she has a face") };
+    assert_eq!((rows.len(), rows[0][0], rows[15][0]), (16, 230.0 + 70.0 / 32.0, 300.0 - 70.0 / 32.0));
+    assert!(rows.iter().all(|row| row[1..] == [20.0, 50.0]), "{rows:?}");
+    // No back hair, nothing to measure; no face, nothing to measure it against.
+    assert_eq!(read(&layers[2..]), Some(Beside(Vec::new())));
+    assert_eq!(read(&layers[..2]), None);
 }
 
 /// `ornamentPins.ts`, its numbers as the web works them out: an ornament of six points on her fringe and six on a tail
@@ -3812,8 +3854,8 @@ fn an_ornament_hangs_with_the_hair_it_is_seen_on_as_the_web_has_it() {
     use crate::ornament_pins::{hang_kept, HairPin, Hung};
     let mut anchors = Playback::read(&manifest(vec![layer("face", "face", None, None, [90.0, 60.0, 120.0, 140.0])])).unwrap().anchors;
     (anchors.face.y0, anchors.face.y1, anchors.neck_pivot.y, anchors.neck_bottom) = (0.0, 300.0, 320.0, 400.0);
-    let mut fringe = Hang::bind([0.4].into_iter(), true, &anchors.face, 140.0, 170.0).unwrap();
-    let mut tail = Hang::bind([1.0].into_iter(), false, &anchors.face, 420.0, 170.0).unwrap();
+    let mut fringe = Hang::bind([0.4].into_iter(), true, &anchors.face, 140.0, 170.0, None).unwrap();
+    let mut tail = Hang::bind([1.0].into_iter(), false, &anchors.face, 420.0, 170.0, None).unwrap();
     let pin = |x: usize, y: usize, front: bool| HairPin { at: [x as f64, y as f64], front, hair: if front { 3 } else { 1 } };
     let on = |front: usize, back: usize| (0..front).map(|i| pin(60 + i * 5, 40 + i % 3 * 5, true)).chain((0..back).map(|i| pin(20 + i * 5, 260 + i % 3 * 5, false))).collect::<Vec<_>>();
     let kept = |pins: &[HairPin]| hang_kept(pins, &[(1, &tail), (3, &fringe)], &anchors);

@@ -24,8 +24,50 @@ public struct RigHairHang: Codable, Sendable {
     /// What each gives back at a full turn away from the side the head is tilted to, where the far eye lies against hair
     /// that would fall over it; turned the other way, nothing. The fringe gives back all of that by `browTurnedAt` of a turn.
     private static let browTurned = 0.85, browTurnedAt = 0.5, sideLockTurned = 0.2, rearTurned = 0.35
+    /// How far short back hair may go behind the face as it hangs, as a share of what is drawn of it beside the face:
+    /// hanging from a far tilt it would all go, a tail or a braid with it, and leave the hidden side of the hair bare across
+    /// the neck. Long hair, which hangs from its own weight below the chin, may the further the longer it is.
+    private static let behindFace = 0.4
+    /// The heights, from the lower lids to the chin, at which it is looked up what hair is drawn beside the face.
+    private static let besideRows = 16
+    /// How many of them, those with the least beside the face for how far it goes there, are taken together: at one alone may
+    /// be a notch in the hair's outline.
+    private static let besideLeast = 4
+    /// The tilt, radians, it may give up however little is drawn beside the face: from a slight one it hangs as any does.
+    private static let givesAnyway = 0.06
     /// The tilt, radians, from which on it counts in full to which side the head is tilted.
     private static let tilted = 0.1
+
+    /// HairBeside: at a height where both are drawn, how far back hair is drawn out past the face on the left and right of
+    /// the picture.
+    struct Beside: Sendable { let y, left, right: Double }
+    /// A drawing and its pixels.
+    typealias Drawing = (x: Double, y: Double, w: Double, h: Double, image: RigContactRaster)
+    /// drawnAcross: the left and right edge of what is drawn, at least half opaque, at height `y`; nil where nothing is.
+    private static func drawnAcross(_ drawing: Drawing, _ y: Double) -> (from: Double, to: Double)? {
+        let image = drawing.image, row = floor((y - drawing.y) / drawing.h * Double(image.height))
+        guard row >= 0, row < Double(image.height) else { return nil }
+        let at = Int(row)
+        guard let first = (0..<image.width).first(where: { image.opaque($0,at) }), let last = (0..<image.width).last(where: { image.opaque($0,at) }) else { return nil }
+        let from = drawing.x + Double(first) / Double(image.width) * drawing.w
+        let to = drawing.x + Double(last + 1) / Double(image.width) * drawing.w
+        return (from,to)
+    }
+    /// hairBesideFace: what of the back hair, all of its layers together, is drawn beside the face from the lower lids to the chin.
+    static func besideFace(hair: [Drawing], face: Drawing, lidY: Double, chinY: Double) -> [Beside] {
+        (0..<besideRows).compactMap { row in
+            let y = lidY + (chinY - lidY) * (Double(row) + 0.5) / Double(besideRows), across = hair.compactMap { drawnAcross($0,y) }
+            guard let face = drawnAcross(face,y), let from = across.map(\.from).min(), let to = across.map(\.to).max() else { return nil }
+            return Beside(y: y,left: max(0,face.from - from),right: max(0,to - face.to))
+        }
+    }
+    /// withinMost: what to take of a tilt to give up so that it never comes past `most`: nearly all of a small one, less and
+    /// less of a far one.
+    private static func within(_ most: Double?, _ tilt: Double) -> Double {
+        guard let most, tilt > 0 else { return 1 }
+        let over = tilt / most
+        return 1 / (1 + over * over * over * over).squareRoot().squareRoot()
+    }
 
     /// What a hang follows as it comes to hang (HangLag): where it is by now and how fast it goes.
     struct Lag: Codable, Sendable {
@@ -51,6 +93,9 @@ public struct RigHairHang: Codable, Sendable {
     let onBrow, free: [Double]
     /// What of the free share a full turn gives back.
     let freeTurned: Double
+    /// The most tilt, radians, that hair hanging free gives up as the head tilts to the left of the picture and to its right;
+    /// nil where it may give up all.
+    private(set) var mostLeft, mostRight: Double?
     /// How much of the free share it keeps under an ornament that lies on it and on front hair (RigOrnamentPins).
     var kept = 1.0
     /// How fast it comes to hang as the head tilts, rad/s, critically damped. All front hair goes at one rate.
@@ -68,8 +113,12 @@ public struct RigHairHang: Codable, Sendable {
         max(eyeL?.y1 ?? faceCenterY,eyeR?.y1 ?? faceCenterY)
     }
     /// bindHairHang: the hang of a layer whose lowest hair is at `bottomY` and whose locks are `lengthRatios` face heights
-    /// long, the lower lids being at `lidY`; nil where none hangs.
+    /// long, the lower lids being at `lidY`; nil where none hangs. `beside`: the back hair drawn beside the face, which it
+    /// keeps there.
     public init?(lengthRatios: [Double], frontHair: Bool, faceTop: Double, faceBottom: Double, bottomY: Double, lidY: Double) {
+        self.init(lengthRatios: lengthRatios,frontHair: frontHair,faceTop: faceTop,faceBottom: faceBottom,bottomY: bottomY,lidY: lidY,beside: [])
+    }
+    init?(lengthRatios: [Double], frontHair: Bool, faceTop: Double, faceBottom: Double, bottomY: Double, lidY: Double, beside: [Beside]) {
         guard let longest = lengthRatios.max(), bottomY > faceTop else { return nil }
         let height = max(1,faceBottom - faceTop), from = frontHair ? max(faceTop + 1,lidY) : faceTop
         let freeY = max(from + 1,min(faceBottom,from + Self.freeAt * (bottomY - from)))
@@ -80,7 +129,22 @@ public struct RigHairHang: Codable, Sendable {
         let middles = (0..<Self.steps).map { faceTop + stepY * (Double($0) + 0.5) }
         heldY = faceTop; self.stepY = stepY
         onBrow = middles.map { frontHair ? Self.brow * RigShell.smooth(($0 - faceTop) / (from - faceTop)) : 0 }
-        free = middles.map { share * RigShell.smooth(($0 - from) / (freeY - from)) }
+        let free = middles.map { share * RigShell.smooth(($0 - from) / (freeY - from)) }
+        self.free = free
+        // How far it goes across, a radian given up, down to `y`.
+        func across(_ y: Double) -> Double {
+            let steps = max(0,min(Double(Self.steps),(y - faceTop) / stepY))
+            var sum = 0.0
+            for step in 0..<Self.steps where Double(step) < steps { sum += free[step] * min(1,steps - Double(step)) * stepY }
+            return sum
+        }
+        func most(_ side: KeyPath<Beside,Double>) -> Double? {
+            guard !frontHair, long < 1, !beside.isEmpty else { return nil }
+            let least = beside.map { row in row[keyPath: side] / max(1e-6,across(row.y)) }.sorted().prefix(Self.besideLeast)
+            return max(Self.givesAnyway,Self.behindFace * least.reduce(0,+) / Double(least.count)) / (1 - long)
+        }
+        // Tilted to the right it goes behind the face from its left side.
+        mostLeft = most(\.right); mostRight = most(\.left)
         freeTurned = frontHair ? Self.sideLockTurned : Self.rearTurned
         rate = RigHairPhysics.hangRate(lengthRatio: longest,frontHair: frontHair) * (1 + (Self.rearLongSooner - 1) * pow(long,3))
         x = .init(repeating: 0,count: Self.steps + 1); y = x
@@ -125,10 +189,10 @@ public struct RigHairHang: Codable, Sendable {
                 rollShare: { Self.rollShare(y: $0,frame: f,head: true) },leanShare: { standing ? 1 : Self.leanShare(y: $0,frame: f) })
     }
     /// It hanging at rest from a head tilted by `angle` alone about `neckPivotY`, nothing below it for it to rest on and no
-    /// cut, with no ornament on it (hangKept's `tilted`).
+    /// cut, with no ornament on it and none of it kept beside the face, which differs from side to side (hangKept's `tilted`).
     func hanging(from angle: Double, neckPivotY: Double) -> Self {
         var hang = self
-        hang.kept = 1; hang.roll = .init(at: angle); hang.lean = .init()
+        hang.mostLeft = nil; hang.mostRight = nil; hang.kept = 1; hang.roll = .init(at: angle); hang.lean = .init()
         hang.workOut(roll: angle,bodyTilt: 0,standing: false,yaw: 0,neckPivotY: neckPivotY,rollShare: { _ in 1 },leanShare: { _ in 1 })
         return hang
     }
@@ -141,8 +205,9 @@ public struct RigHairHang: Codable, Sendable {
             let angle = head * rollShare(y)
             return .init(-(y - neckPivotY) * sin(angle),(y - neckPivotY) * cos(angle))
         }
-        let side = RigShell.clamp((roll.at + lean.at) / Self.tilted,-1,1), away = -side * yaw
-        let brow = 1 - Self.browTurned * RigShell.smooth(away / Self.browTurnedAt), free = kept * (1 - freeTurned * RigShell.smooth(away))
+        let hungFrom = roll.at + lean.at, side = RigShell.clamp(hungFrom / Self.tilted,-1,1), away = -side * yaw
+        let brow = 1 - Self.browTurned * RigShell.smooth(away / Self.browTurnedAt), loose = kept * (1 - freeTurned * RigShell.smooth(away))
+        let free = loose * Self.within(hungFrom > 0 ? mostRight : mostLeft,abs(hungFrom) * loose)
         var above = carried(heldY), across = 0.0, down = 0.0
         for step in 1...Self.steps {
             let at = heldY + stepY * Double(step), middle = at - stepY / 2, below = carried(at)

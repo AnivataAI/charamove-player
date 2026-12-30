@@ -41,7 +41,8 @@ public struct RigSceneBindings: Sendable {
         }
         // (Each in a function of its own: what it holds would otherwise stay on the stack under the surfaces bound after,
         // and a debug build's would not fit them on a background thread's 512 KB.)
-        for g in geometry.layers { try Self.bind(g,geometry: geometry,chestWeights: chestWeights,figure: figure,bodyKeys: bodyKeys,limbs: limbs,layers: &layers,hosts: &hosts,surfaceLayers: &surfaceLayers,limbSources: &limbSources) }
+        let hairBeside = Self.backHairBesideFace(geometry)
+        for g in geometry.layers { try Self.bind(g,geometry: geometry,hairBeside: hairBeside,chestWeights: chestWeights,figure: figure,bodyKeys: bodyKeys,limbs: limbs,layers: &layers,hosts: &hosts,surfaceLayers: &surfaceLayers,limbSources: &limbSources) }
         let surfaces = try RigSurfaceBindings(layers: surfaceLayers,images: geometry.artwork.images,anchors: .init(neckTop: a.neckTop,neckBottom: a.neckBottom),chestWeights: chestWeights,canvasWidth: document.pixelCanvas.width,turnKeyforms: document.turnKeyforms,bodyTurnKeyforms: bodyKeys,standingLeg: RigBodyTurnKeyforms.standingLeg(a),hanging: .init(parts: document.partProfile,face: a.face),torsoImages: geometry.artwork.unplained,wornTop: geometry.artwork.wornTop,limbs: .init(layers: limbs,sources: limbSources,images: geometry.artwork.images),chained: Self.chained(layers))
         for i in layers.indices { Self.take(surfaces.attachments.entries[i],into: &layers[i],hosts: &hosts) }
         Self.alignHairHangs(&layers,hosts: &hosts,pins: surfaces.attachments.pins,anchors: a)
@@ -107,8 +108,20 @@ public struct RigSceneBindings: Sendable {
         for layer in layers { if let swing = layer.pieceSwing, swing.given { chained[layer.id] = .init(swing: swing,whole: !layer.localDynamic) } }
         return chained
     }
+    /// What of the back hair is drawn beside the face, which it keeps there as it hangs from a tilt (RigHairHang); empty with no face.
+    private static func backHairBesideFace(_ geometry: RigSceneGeometry) -> [RigHairHang.Beside] {
+        let document = geometry.artwork.document, a = document.anchors
+        func drawings(_ role: String) -> [RigHairHang.Drawing] {
+            document.layers.indices.filter { document.layers[$0].role == role }.compactMap { i in
+                let s = document.layers[i]
+                return geometry.artwork.images[i].map { (x: s.x,y: s.y,w: s.w,h: s.h,image: $0) }
+            }
+        }
+        guard let face = drawings("face").first else { return [] }
+        return RigHairHang.besideFace(hair: drawings("back-hair"),face: face,lidY: RigHairHang.lowerLid(faceCenterY: a.face.cy,eyeL: a.eyeL,eyeR: a.eyeR),chinY: a.face.y1)
+    }
     /// One layer of `init`: its own deformation, its hair and piece, and itself as what hangs from it reads it.
-    private static func bind(_ g: RigSceneGeometry.Layer, geometry: RigSceneGeometry, chestWeights: RigChestPhysics.WeightField?, figure: RigFigureSkeleton.Rest?, bodyKeys: RigTurnKeyforms.Keyforms?, limbs: [RigFigureColumns.Limb], layers: inout [Layer], hosts: inout [Int:RigLayerAttachment.Host], surfaceLayers: inout [RigSurfaceBindings.Layer], limbSources: inout [Int:RigFigureColumns.Limb]) throws {
+    private static func bind(_ g: RigSceneGeometry.Layer, geometry: RigSceneGeometry, hairBeside: [RigHairHang.Beside], chestWeights: RigChestPhysics.WeightField?, figure: RigFigureSkeleton.Rest?, bodyKeys: RigTurnKeyforms.Keyforms?, limbs: [RigFigureColumns.Limb], layers: inout [Layer], hosts: inout [Int:RigLayerAttachment.Host], surfaceLayers: inout [RigSurfaceBindings.Layer], limbSources: inout [Int:RigFigureColumns.Limb]) throws {
         let document = geometry.artwork.document, profile = document.shellProfile, a = document.anchors, shellEnabled = profile.enabled && profile.blend > 0
         let s = g.entry.source, mesh = g.grid, shellMode = RigShellMode.forLayer(group: s.group,role: s.role), torsoMode = RigTorso.mode(group: s.group,role: s.role)
         // A skirt cut in pieces (its lining behind the legs) swings as the one skirt (aa341cc52 skirtSpan).
@@ -138,7 +151,7 @@ public struct RigSceneBindings: Sendable {
         let collarNeckWeights = s.role == "collar-front" ? document.layers.firstIndex(where: { $0.role == "neck" }).flatMap { n in RigCollarMotion.frontCollarNeckWeights(rest: g.rest,neck: document.layers[n],image: geometry.artwork.images[n]) } : nil
         let own = Self.own(s,document: document,rest: g.rest)
         let secondary = try RigSecondaryDeformation.Binding(.init(source: s.secondarySource,baseRole: s.baseRole,shaderGlobalTransform: policy.shaderGlobalTransform,collarContact: g.collarContact != nil,frontHair: mesh.frontHair,frontHairParallaxScale: mesh.frontHairParallaxScale,chestWeights: weights,bangWeights: mesh.bangWeights,strandWeights: mesh.strandWeights,alongStrand: mesh.alongStrand,springs: mesh.springs?.map(\.sample),shellMode: shellMode,hairlinePinWeights: pins,torsoShellMode: torsoMode,arm: g.arm,armMesh: g.armMesh,handwearAnchorX: geometry.linkedArmAnchorX,standing: standing,turnFeature: g.entry.cut ? nil : geometry.turnFeatures[g.entry.originalID],neckFollowBottom: neckFollowBottom,turnKeyform: own != nil ? own!.key : RigTurnKeyforms.bind(document.turnKeyforms,part: .init(s),rest: g.rest),bodyTurnKeyform: bodyTurnKeyform,figureSkin: figureSkin,figurePitch: figureSkin != nil ? RigFigurePitch.bind(baseRole: s.baseRole,group: s.group) : nil,partSways: partSways,collarNeckWeights: collarNeckWeights,figureColumn: figureColumn,
-                                                                    hairHang: mesh.springs.flatMap { springs in RigHairHang(lengthRatios: springs.map { $0.lengthRatio ?? $0.amplitudeScale },frontHair: mesh.frontHair,faceTop: a.face.y0,faceBottom: a.face.y1,bottomY: s.y + s.h,lidY: RigHairHang.lowerLid(faceCenterY: a.face.cy,eyeL: a.eyeL,eyeR: a.eyeR)) }),vertexCount: g.rest.count,poseCorrections: corrections)
+                                                                    hairHang: mesh.springs.flatMap { springs in RigHairHang(lengthRatios: springs.map { $0.lengthRatio ?? $0.amplitudeScale },frontHair: mesh.frontHair,faceTop: a.face.y0,faceBottom: a.face.y1,bottomY: s.y + s.h,lidY: RigHairHang.lowerLid(faceCenterY: a.face.cy,eyeL: a.eyeL,eyeR: a.eyeR),beside: hairBeside) }),vertexCount: g.rest.count,poseCorrections: corrections)
         let eye = s.side == "L" ? a.eyeL : s.side == "R" ? a.eyeR : nil
         var local = try RigLocalDeformation.Binding(source: s.feature,eye: eye,secondary: secondary)
         // Its lifted highlight looks with it.

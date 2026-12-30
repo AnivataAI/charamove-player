@@ -522,6 +522,10 @@ pub struct Playback {
     /// read at load, never from a package.
     #[serde(skip)]
     pub crown: Option<crate::crown::Crown>,
+    /// What of her back hair is drawn beside her face, which it keeps there as it hangs from a tilt (`crate::hang`); read at
+    /// load.
+    #[serde(skip)]
+    pub hair_beside: Option<crate::hang::Beside>,
     /// Her neck drawn over her open top, fading into its skin (`RigNeckSurface`); read at load.
     #[serde(skip)]
     pub neck: Option<crate::neck::Neck>,
@@ -1713,6 +1717,7 @@ impl Rig {
             pixels.patch(&playback.layers[layer], &art);
         }
         playback.crown = crate::crown::find(&playback, &pixels);
+        playback.hair_beside = crate::hang::beside_face(&playback, &pixels);
         playback.neck = crate::neck::resolve(&playback, &pixels);
         playback.neck_spans = playback
             .layers
