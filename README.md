@@ -43,8 +43,6 @@ The Godot extension has to be built from source and does not draw everything yet
 pnpm add @charamove/player
 ```
 
-Up to 0.5.3 the package was called `@myriad-you/figure-player`. When you move over, remove the old one: an application must have only one copy of the player.
-
 It runs in browsers with WebGL2 and has no runtime dependencies. For the native versions, follow the README in each folder; those for Rust and Swift are in Chinese.
 
 ## Minimal example
