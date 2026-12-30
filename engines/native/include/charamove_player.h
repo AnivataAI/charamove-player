@@ -3,7 +3,7 @@
  * frame, for a host that draws it with its own meshes and shaders. Nothing here is any engine's.
  *
  * What the numbers mean and how a frame is drawn: docs/engine-export.md, section 8, in
- * https://github.com/Myriad-You/charamove-player. In short:
+ * https://github.com/AnivataAI/charamove-player. In short:
  *
  *   CharamoveFigure *figure = NULL;
  *   if (charamove_abi_version() != CHARAMOVE_ABI_VERSION) ...another library than this header's...

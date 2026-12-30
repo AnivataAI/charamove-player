@@ -1,6 +1,6 @@
 # Charamove Player 使用指南
 
-网页版（npm 包 `@charamove/player`）的用法和接口细节。先看 [README](../README.zh-CN.md) 里的安装和最小示例。原生版本、改包程序、引擎导出和开发流程见[开发说明](https://github.com/Myriad-You/charamove-player/blob/main/docs/development.md)。
+网页版（npm 包 `@charamove/player`）的用法和接口细节。先看 [README](../README.zh-CN.md) 里的安装和最小示例。原生版本、改包程序、引擎导出和开发流程见[开发说明](https://github.com/AnivataAI/charamove-player/blob/main/docs/development.md)。
 
 ## 边界：是什么、不是什么
 
@@ -18,7 +18,7 @@ pnpm add @charamove/player
 也可以按提交从 Git 安装：
 
 ```sh
-pnpm add github:Myriad-You/charamove-player#<提交>
+pnpm add github:AnivataAI/charamove-player#<提交>
 ```
 
 - **来源产物差异**：从 npm 安装得到的是 `dist/` 下已编译的 ESM、`.d.ts` 与 source map；从 Git 安装得到的是 `src/` 下的 TypeScript 源码，需由宿主的打包工具（如 Vite）编译。两种方式入口名与导出一致。
