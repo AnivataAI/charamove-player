@@ -1,9 +1,11 @@
 import type { Anime25DTorsoShellProfile } from '../package/types'
 import type { SleeveCoverBinding } from './sleeveCover'
+import type { SleeveSeamBinding } from './sleeveSeam'
 import type { Anime25DTorsoShellRotation } from './torsoDeformation'
 import { FIGURE_LEG_ROWS } from '../mesh/layerGrid'
 import { isAnime25DLiningPiece } from '../package/anime25dLayerSemantics'
 import { bindSleeveCover } from './sleeveCover'
+import { bindSleeveSeam } from './sleeveSeam'
 import { anime25DTurnedOffsetX, anime25DTurnedScale } from './torsoDeformation'
 
 /**
@@ -78,6 +80,8 @@ export interface FigureColumnBinding {
   reach: Float32Array | null
   /** Such an arm's part under the garment over it (sleeveCover). */
   cover: SleeveCoverBinding | null
+  /** Where such an arm meets that garment (sleeveSeam). */
+  seam: SleeveSeamBinding | null
 }
 
 /**
@@ -205,7 +209,7 @@ export function bindFigureColumn(
       trunk[v] = 1 - below * below * (3 - 2 * below)
     }
   }
-  return { axis, depth, round, whole, middleX: box.x + box.w / 2, trunk, reach, cover: null }
+  return { axis, depth, round, whole, middleX: box.x + box.w / 2, trunk, reach, cover: null, seam: null }
 }
 
 /**
@@ -394,7 +398,11 @@ export function bindLimbColumn(
   const arm = source.role === 'handwear'
   const hemY = source.role === 'legwear' && ground ? pairHem(source, layers, art, ground) : undefined
   const column = bindFigureColumn(rest, source, art(), arm ? undefined : ground && { ...ground, hemY }, arm && drawnBehind(layers, source, 'topwear'), source.role === 'footwear')
-  if (column?.whole) column.cover = bindSleeveCover(rest, source, layers, (layer) => (layer === source ? art() : art(layer)))
+  if (column?.whole) {
+    const pixels = (layer: Readonly<LimbLayer>) => (layer === source ? art() : art(layer))
+    column.cover = bindSleeveCover(rest, source, layers, pixels)
+    column.seam = bindSleeveSeam(rest, source, layers, pixels)
+  }
   return column
 }
 
