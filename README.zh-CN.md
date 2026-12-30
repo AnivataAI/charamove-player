@@ -43,8 +43,6 @@ Godot 扩展需要自行编译，而且还不能画出全部内容，例如光�
 pnpm add @charamove/player
 ```
 
-0.5.3 及以前的包名是 `@myriad-you/figure-player`。换过来时要删掉旧包：一个应用里只能有一份播放器。
-
 需要支持 WebGL2 的浏览器，没有运行时依赖。原生版本的安装方法见各目录的 README。
 
 ## 最小示例

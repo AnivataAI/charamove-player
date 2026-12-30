@@ -23,7 +23,7 @@ pnpm add github:Myriad-You/charamove-player#<提交>
 
 - **来源产物差异**：从 npm 安装得到的是 `dist/` 下已编译的 ESM、`.d.ts` 与 source map；从 Git 安装得到的是 `src/` 下的 TypeScript 源码，需由宿主的打包工具（如 Vite）编译。两种方式入口名与导出一致。
 - **运行环境**：运行于浏览器端，要求支持 **WebGL2**；无任何运行时依赖，也无需额外拷贝静态资源文件。`package.json` 未限定 `engines`，Node 版本要求取决于宿主使用的打包工具。
-- **单实例约束**：一个应用中**只能存在一份**本包模块。切勿混用 npm 与 Git 两个来源（例如应用从 npm 安装，而它依赖的另一个包从 Git 安装），也不要和改名前的 `@myriad-you/figure-player`（0.5.3 及以前）同时安装，否则两套模块里的同名类互不兼容（`Anime25DClosedEyePresentation`、`Anime25DIrisRebound` 传给另一份 `Anime25DStage` 时 `instanceof` 与内部检查都会错位），着色器与缓存也会重复打包导致体积翻倍。更换安装来源时须让所有依赖包同步切换，并核对锁文件中只解析出一个 `@charamove/player`。
+- **单实例约束**：一个应用中**只能存在一份**本包模块。切勿混用 npm 与 Git 两个来源（例如应用从 npm 安装，而它依赖的另一个包从 Git 安装），否则两套模块里的同名类互不兼容（`Anime25DClosedEyePresentation`、`Anime25DIrisRebound` 传给另一份 `Anime25DStage` 时 `instanceof` 与内部检查都会错位），着色器与缓存也会重复打包导致体积翻倍。更换安装来源时须让所有依赖包同步切换，并核对锁文件中只解析出一个 `@charamove/player`。
 
 ### 图集加载、Worker 与 CSP 注意事项
 
