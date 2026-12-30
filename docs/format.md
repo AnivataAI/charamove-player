@@ -1232,7 +1232,9 @@ bone and a swing.
 
 A part that is not `separate`, has `motion: "dangle"`, and is small relative to the canvas, is cut out of the layer it
 shares and meshed as a piece of its own (`src/clothes/partSplit.ts`). Such pieces count toward the mesh limits
-(§5.12).
+(§5.12). So is a dangling part said to be `separate` whose `box` covers less than 0.6 of its layer, where it can be told
+apart there: what it hangs on then stays as it is. Not one with `chains`, one on a head ornament (`headwear`), or one on
+a piece of a split figure (§5.14).
 
 #### 5.10.1 A garment's pieces
 

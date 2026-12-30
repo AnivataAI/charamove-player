@@ -182,6 +182,44 @@ private let splitTable = [
     #expect(try cutAt(20, 9) == 0, "found past its window, it is not the part")
 }
 
+@Test func aGemSaidToBeAloneOnAChokerIsCutOutOfItAndTheChokerIsNotTheGem() throws {
+    // A choker's band with a gem on it (`partSplit.test.ts`).
+    var pixels = [UInt8]()
+    for y in 0..<60 { for x in 0..<60 {
+        if (10..<18).contains(y) { pixels += [30, 30, 40, 255] }
+        else if x == 30 && (18..<24).contains(y) { pixels += [220, 200, 80, 255] }
+        else if (24..<37).contains(x) && (24..<44).contains(y) { pixels += [200, 30, 60, 255] }
+        else { pixels += [0, 0, 0, 0] }
+    } }
+    let choker = RigContactRaster(width: 60, height: 60, pixels: pixels), plain = RigContactRaster(width: 60, height: 60, pixels: [UInt8](repeating: 255, count: 60 * 60 * 4))
+    let face = RigFacialAnchor(x0: 60, y0: 20, x1: 200, y1: 180, cx: 130, cy: 100)
+    /// How many are cut out, and whether the layer then swings as the part.
+    func play(_ box: [Double] = [24, 18, 37, 44], role: String = "neckwear", piece: String? = nil, chains: [RigPlaybackDocument.Part.Chain]? = nil, art: RigContactRaster? = nil, swaying: Bool = false) throws -> [Int] {
+        let json = #"{"name":"neckwear","role":"\#(role)","group":"body","x":0,"y":0,"w":60,"h":60,"z":0,"depth":1,"atlas":{"x":0,"y":0,"w":1,"h":1},"strands":[]}"#
+        var layer = try JSONDecoder().decode(RigPlaybackDocument.Layer.self, from: Data(json.utf8))
+        layer.piece = piece
+        let part = RigPlaybackDocument.Part(name: "gem", layer: "neckwear", separate: true, box: box, anchor: [30, 18], bone: "neck", motion: .dangle, material: "glass", stiffness: 0.6, weight: 0.5, chains: chains)
+        let band = RigPlaybackDocument.Part(name: "choker", layer: "neckwear", separate: true, box: [0, 0, 60, 60], anchor: [30, 10], bone: "neck", motion: .sway, material: "satin", stiffness: 0.6, weight: 0.5)
+        let profile = RigPlaybackDocument.PartProfile(source: "ai-vision", parts: swaying ? [band, part] : [part])
+        let image = art ?? choker
+        let cuts = RigPartSplit.split(layers: [(id: 0, layer: layer)], profile: profile, canvas: .init(width: 300, height: 400), read: { _ in image })
+        let parts = RigPartSplit.parted(profile, cut: cuts.compactMap { RigPartSplit.cutIndex($0.source.name) })
+        let swing = RigEarwearPhysics.bindHanging(.init(layer: layer, id: 0), attachment: .init(30, 10), parts: parts, face: face, image: image)
+        return [cuts.count, swing == nil ? 0 : 1]
+    }
+    #expect(try play() == [1, 0])
+    // The choker said to swing as well goes on doing so with its gem cut out.
+    #expect(try play(swaying: true) == [1, 1])
+    // Covering 0.6 of its layer or more, given its chains, or on a piece already, it is taken at its word.
+    #expect(try play([-9, 0, 60, 36]) == [0, 1])
+    #expect(try play(chains: [.init(joints: [[30, 18], [30, 44]])]) == [0, 1])
+    #expect(try play(piece: "neckwear:choker") == [0, 1])
+    #expect(try play(role: "headwear")[0] == 0)
+    // One that cannot be told apart, or whose box is no box, swings its layer as before.
+    #expect(try play([37, 44, 24, 18]) == [0, 1])
+    #expect(try play(art: plain) == [0, 1])
+}
+
 @Test func aLayerThatIsAPieceAlreadyIsNotCutAgain() throws {
     let base = try written(splitLayers, pieces: splitTable)
     let part = RigPlaybackDocument.Part(name: "gem", layer: "choker", separate: false, box: [140, 235, 150, 245], anchor: [145, 235], bone: "neck", motion: .dangle, material: "metal", stiffness: 0.5, weight: 0.5)

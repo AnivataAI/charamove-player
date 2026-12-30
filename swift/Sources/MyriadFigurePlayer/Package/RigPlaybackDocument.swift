@@ -117,6 +117,8 @@ public struct RigPlaybackDocument: Sendable {
             // Left out, or chains: null is refused (format.md §2.6).
             chains = c.contains(.chains) ? try c.decode([Chain].self,forKey: .chains) : nil
         }
+        /// This part as one drawn with other things in its layer.
+        var shared: Self { .init(name: name,layer: layer,separate: false,box: box,anchor: anchor,bone: bone,motion: motion,material: material,stiffness: stiffness,weight: weight,chains: chains) }
         public var valid: Bool {
             box.count == 4 && anchor.count == 2 && (box + anchor + [stiffness,weight]).allSatisfy(\.isFinite)
                 && (chains.map { (1...RigGivenChains.maxChains).contains($0.count) && $0.allSatisfy(\.valid) } ?? true)

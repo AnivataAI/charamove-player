@@ -2281,6 +2281,25 @@ fn what_a_step_at_load_repaints_of_a_layer_that_layer_reads_from_then_on() {
                                                  "anchor": [30, 18], "motion": "dangle", "bone": "neck", "stiffness": 0.6, "weight": 0.5}]}))
         .unwrap(),
     );
+    // Said to be the whole of her choker's layer, which it covers a tenth of, it is cut out the same, and the choker is
+    // not the gem from then on; one that cannot be told apart, or covers 0.6 of the layer, is taken at its word.
+    let said = |bounds: [f32; 4], art: &[u8]| {
+        let mut playback = playback.clone();
+        let part = &mut playback.part_profile.as_mut().unwrap().parts[0];
+        (part.separate, part.bounds) = (true, bounds.to_vec());
+        crate::split::split(&mut playback, &mut Pixels::new(256, 256, art.to_vec()));
+        (playback.layers.len(), playback.part_profile.unwrap().parts[0].separate)
+    };
+    assert_eq!(said([24.0, 18.0, 37.0, 44.0], &rgba), (2, false));
+    assert_eq!(said([24.0, 18.0, 37.0, 44.0], &vec![255; rgba.len()]), (1, true));
+    assert_eq!(said([-9.0, 0.0, 60.0, 36.0], &rgba), (1, true));
+    // Her choker, said to swing as well, goes on being a part alone with its gem cut out.
+    let mut both = playback.clone();
+    let parts = &mut both.part_profile.as_mut().unwrap().parts;
+    parts[0].separate = true;
+    parts.insert(0, crate::package::Part { motion: crate::package::PartMotion::Sway, bounds: vec![0.0, 0.0, 60.0, 60.0], ..parts[0].clone() });
+    crate::split::split(&mut both, &mut Pixels::new(256, 256, rgba.clone()));
+    assert_eq!((both.layers.len(), both.part_profile.unwrap().parts.iter().map(|p| p.separate).collect::<Vec<_>>()), (2, vec![true, false]));
     let mut pixels = Pixels::new(256, 256, rgba);
     crate::split::split(&mut playback, &mut pixels);
     assert_eq!(playback.layers.len(), 2, "the gem is cut out");
