@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Myriad-You/charamove-player/main/docs/brand/charamove-player-flat-on-dark.svg">
-    <img src="https://raw.githubusercontent.com/Myriad-You/charamove-player/main/docs/brand/charamove-player-flat.svg" alt="Charamove Player" width="480">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AnivataAI/charamove-player/main/docs/brand/charamove-player-flat-on-dark.svg">
+    <img src="https://raw.githubusercontent.com/AnivataAI/charamove-player/main/docs/brand/charamove-player-flat.svg" alt="Charamove Player" width="480">
   </picture>
 </p>
 
@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  English · <a href="https://github.com/Myriad-You/charamove-player/blob/main/README.zh-CN.md">简体中文</a> · <a href="https://github.com/Myriad-You/charamove-player/blob/main/README.ja.md">日本語</a>
+  English · <a href="https://github.com/AnivataAI/charamove-player/blob/main/README.zh-CN.md">简体中文</a> · <a href="https://github.com/AnivataAI/charamove-player/blob/main/README.ja.md">日本語</a>
 </p>
 
 Charamove Player draws **figures**: flat drawings split into layers, which can turn their head, blink and speak, and whose hair and clothes swing as they move. You set where the head, eyes and mouth should go, and the player works out the rest and draws each frame. The web version is the npm package [`@charamove/player`](https://www.npmjs.com/package/@charamove/player). Rust and Swift versions and a Godot extension are in this repository too.
@@ -30,10 +30,10 @@ It does not decide what a character does or when; see [Related](#related). It al
 
 | Version | Draws with | Folder |
 | --- | --- | --- |
-| Web (TypeScript) | WebGL2 | [`src/`](https://github.com/Myriad-You/charamove-player/tree/main/src) |
-| Rust | wgpu (Vulkan, Metal, GLES) | [`rust/`](https://github.com/Myriad-You/charamove-player/blob/main/rust/README.md) |
-| Swift (macOS 26, iOS 26) | Metal | [`swift/`](https://github.com/Myriad-You/charamove-player/blob/main/swift/README.md) |
-| Godot 4.4 or later | Godot's own canvas | [`engines/godot/`](https://github.com/Myriad-You/charamove-player/blob/main/engines/godot/README.md) |
+| Web (TypeScript) | WebGL2 | [`src/`](https://github.com/AnivataAI/charamove-player/tree/main/src) |
+| Rust | wgpu (Vulkan, Metal, GLES) | [`rust/`](https://github.com/AnivataAI/charamove-player/blob/main/rust/README.md) |
+| Swift (macOS 26, iOS 26) | Metal | [`swift/`](https://github.com/AnivataAI/charamove-player/blob/main/swift/README.md) |
+| Godot 4.4 or later | Godot's own canvas | [`engines/godot/`](https://github.com/AnivataAI/charamove-player/blob/main/engines/godot/README.md) |
 
 The Godot extension has to be built from source and does not draw everything yet, such as light. Its README lists what is missing.
 
@@ -47,7 +47,7 @@ It runs in browsers with WebGL2 and has no runtime dependencies. For the native 
 
 ## Minimal example
 
-A figure is a `manifest.json` and an `atlas.png`. To try the player without one of your own, copy both files from the [test figure](https://github.com/Myriad-You/charamove-player/tree/main/src/fixtures/test-figure) into `public/figure/`. The page needs a `<canvas>` with a size set in CSS.
+A figure is a `manifest.json` and an `atlas.png`. To try the player without one of your own, copy both files from the [test figure](https://github.com/AnivataAI/charamove-player/tree/main/src/fixtures/test-figure) into `public/figure/`. The page needs a `<canvas>` with a size set in CSS.
 
 ```ts
 import { FigurePlayer, isAnime25DPlayback } from '@charamove/player'
@@ -73,18 +73,18 @@ requestAnimationFrame(function frame(now) {
 player.set({ headYaw: 0.4, lipCurve: 0.6 })
 ```
 
-The [guide](https://github.com/Myriad-You/charamove-player/blob/main/docs/guide.md) (in Chinese) covers every entry, option and error code, and what to know about workers and content security policies.
+The [guide](https://github.com/AnivataAI/charamove-player/blob/main/docs/guide.md) (in Chinese) covers every entry, option and error code, and what to know about workers and content security policies.
 
 ## Related
 
-[Charamove Performance](https://github.com/Myriad-You/charamove-performance) is built on this player. It adds speech from text, singing, reactions to touch, and idle behaviour. Use the player alone when your own code sets every movement.
+[Charamove Performance](https://github.com/AnivataAI/charamove-performance) is built on this player. It adds speech from text, singing, reactions to touch, and idle behaviour. Use the player alone when your own code sets every movement.
 
 ## Documentation
 
-- [Guide](https://github.com/Myriad-You/charamove-player/blob/main/docs/guide.md) (Chinese)
-- [Development](https://github.com/Myriad-You/charamove-player/blob/main/docs/development.md) (Chinese): native versions, the editing and export programs, comparison between versions, and releases
-- [Figure format](https://github.com/Myriad-You/charamove-player/blob/main/docs/format.md), [edit records](https://github.com/Myriad-You/charamove-player/blob/main/docs/edit-record.md) and [export to game engines](https://github.com/Myriad-You/charamove-player/blob/main/docs/engine-export.md)
-- [Light](https://github.com/Myriad-You/charamove-player/blob/main/docs/light.md)
+- [Guide](https://github.com/AnivataAI/charamove-player/blob/main/docs/guide.md) (Chinese)
+- [Development](https://github.com/AnivataAI/charamove-player/blob/main/docs/development.md) (Chinese): native versions, the editing and export programs, comparison between versions, and releases
+- [Figure format](https://github.com/AnivataAI/charamove-player/blob/main/docs/format.md), [edit records](https://github.com/AnivataAI/charamove-player/blob/main/docs/edit-record.md) and [export to game engines](https://github.com/AnivataAI/charamove-player/blob/main/docs/engine-export.md)
+- [Light](https://github.com/AnivataAI/charamove-player/blob/main/docs/light.md)
 
 ## Develop
 
@@ -96,10 +96,10 @@ pnpm test
 pnpm build
 ```
 
-Bug reports and ideas are welcome as [issues](https://github.com/Myriad-You/charamove-player/issues). For a bug, include your browser or system version and the steps.
+Bug reports and ideas are welcome as [issues](https://github.com/AnivataAI/charamove-player/issues). For a bug, include your browser or system version and the steps.
 
 ## Licence
 
-[MIT](https://github.com/Myriad-You/charamove-player/blob/main/LICENSE). Work by others that this project includes or follows is listed in [NOTICE](https://github.com/Myriad-You/charamove-player/blob/main/NOTICE).
+[MIT](https://github.com/AnivataAI/charamove-player/blob/main/LICENSE). Work by others that this project includes or follows is listed in [NOTICE](https://github.com/AnivataAI/charamove-player/blob/main/NOTICE).
 
 The licence covers the code. The name Charamove Player and the logos in `docs/brand/` are not part of it.
