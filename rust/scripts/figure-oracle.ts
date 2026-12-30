@@ -495,7 +495,7 @@ for (const [name, colour] of [['skirt', [180, 40, 60]], ['seat', skin]] as const
   const reach = (y: number) => y < 14 ? 40 : y < 26 ? 48 : y < 32 ? 39 : y < 38 ? 33 : 44
   // (Narrow, so that the garment comes out past her sides, where the arm goes by its own column alone.)
   const body = { ...torso, radiusX: 28, radiusZ: 21 }
-  out.seam = [60, 160.4].map((x, k) => {
+  out.seam = [60, 160.375].map((x, k) => {
     const source = { name: k ? 'handwear-R' : 'handwear-L', role: 'handwear', x, y: 110, w: 60, h: 90, z: 1 }
     const limb = soft(60, 90, (px, y) => {
       const from = k ? 59 - px : px

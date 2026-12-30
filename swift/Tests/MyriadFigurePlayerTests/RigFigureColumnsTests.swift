@@ -186,7 +186,7 @@ private func near(_ a: Double, _ b: Any?, _ what: String) {
     #expect(wants.count == 2)
     for (name, want) in zip(["handwear-L", "handwear-R"], wants) {
         let right = name == "handwear-R"
-        let source = Columns.Limb(name: name, role: "handwear", x: right ? 160.4 : 60, y: 110, w: 60, h: 90, z: 1)
+        let source = Columns.Limb(name: name, role: "handwear", x: right ? 160.375 : 60, y: 110, w: 60, h: 90, z: 1)
         let arm = soft(60, 90) { x, y in
             let from = right ? 59 - x : x
             if y < 3 || from < 4 { return 0 }

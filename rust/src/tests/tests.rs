@@ -4555,7 +4555,7 @@ fn a_sleeve_stays_joined_to_the_garment_over_it_as_on_the_web() {
     let playback = Playback::read(&manifest_with(
         vec![
             layer("handwear-L", "handwear", Some("L"), None, [60.0, 110.0, 60.0, 90.0]),
-            layer("handwear-R", "handwear", Some("R"), None, [160.4, 110.0, 60.0, 90.0]),
+            layer("handwear-R", "handwear", Some("R"), None, [160.375, 110.0, 60.0, 90.0]),
             layer("topwear", "topwear", None, None, [80.0, 100.0, 140.0, 60.0]),
         ],
         json!({}),
