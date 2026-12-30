@@ -3,7 +3,8 @@
 // `cp rust/scripts/figure-oracle.ts src/ && pnpm exec tsx src/figure-oracle.ts > rust/fixtures/figure-oracle.json; rm src/figure-oracle.ts`.
 import { FigurePitch, figurePitchAngle, figurePitchRest } from './body/figurePitch'
 import { FigureTurn, laggedTurn } from './body/figureTurn'
-import { bindFigureColumn, bindLimbColumn, figureColumnOffsetX } from './body/figureColumns'
+import { bindFigureColumn, bindLimbColumn, figureColumnEdgeOffsetX, figureColumnOffsetX } from './body/figureColumns'
+import { coveredSleeveX } from './body/sleeveCover'
 import { figureSleeveOffsetX, anime25DTorsoShellOffsetX } from './body/torsoDeformation'
 import { blinkInterval, stepAnime25DBlink } from './motion/driverComposition'
 import { IDENTITY_DRIVER } from './motion/driver'
@@ -441,5 +442,42 @@ for (const [name, colour] of [['skirt', [180, 40, 60]], ['seat', skin]] as const
     })),
     hosts,
   }
+}
+// A sleeve under an open garment (sleeveCover.ts): an arm either side of her, the left one drawn well in under a cardigan's
+// panel, the right one a little out past it; the panels end above the hands. On the left the shirt pokes out past the panel in
+// a few rows, the panel is narrow in a few and set further in for a few, a thread hangs beside it and its edge is soft; its
+// lining lies behind. What is read, and where the turn takes it.
+{
+  const soft = (w: number, h: number, alpha: (x: number, y: number) => number) => {
+    const pixels = new Uint8ClampedArray(w * h * 4)
+    for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) pixels[(y * w + x) * 4 + 3] = alpha(x, y)
+    return { width: w, height: h, pixels }
+  }
+  const cloth = soft(140, 60, (x, y) => {
+    const [from, to] = y >= 20 && y < 24 ? [14, 60] : y >= 40 && y < 43 ? [14, 20] : y >= 43 && y < 46 ? [28, 36] : [14, 36]
+    return (x >= from && x < to) || (x >= 4 && x < 6) || (x >= 105 && x < 128) ? 255 : x === 36 ? 100 : x === 37 ? 30 : 0
+  })
+  const lining = soft(140, 120, () => 255)
+  const limb = soft(45, 90, (x, y) => y >= 2 && x >= 4 && x < 30 ? 255 : 0)
+  const garment = { name: 'topwear', role: 'topwear', x: 80, y: 100, w: 140, h: 60, z: 2 }
+  const under = { name: 'topwear-lining', role: 'topwear', x: 80, y: 100, w: 140, h: 120, z: 0 }
+  out.cover = [80, 180].map((x, k) => {
+    const source = { name: k ? 'handwear-R' : 'handwear-L', role: 'handwear', x, y: 110, w: 45, h: 90, z: 1 }
+    const layers = [under, source, garment]
+    const points = Float32Array.from([110, 118, 121, 124, 131, 140, 142, 145, 155, 163, 168, 175, 198].flatMap(y => [4, 10, 16, 23, 30].flatMap(dx => [x + dx, y])))
+    const column = bindLimbColumn(points, source, layers, (layer: any = source) => (layer === garment ? cloth : layer === under ? lining : limb), undefined)!
+    const { side, inner, outer, arm, share } = column.cover!
+    const placed = [0.35, -0.35].map(yaw => {
+      const rotation = { active: true, yawSine: Math.sin(yaw), yawCosine: Math.cos(yaw) }
+      return Array.from(share, (_, v) => {
+        const at = points[v * 2]
+        const sleeve = (rest: number, own: number) => figureSleeveOffsetX(rest, own, torso, rotation, 0.9, 0.8, column.middleX)
+        const offset = sleeve(at, figureColumnOffsetX(at, v, column, torso, rotation, 0.9))
+        const edge = sleeve(arm[v], figureColumnEdgeOffsetX(arm[v], v, column, torso, rotation, 0.9))
+        return [offset, coveredSleeveX(at + offset, v, column.cover!, edge, torso, rotation, 0.9, 0.8) - at]
+      })
+    })
+    return { points: Array.from(points), side, inner: Array.from(inner), outer: Array.from(outer), arm: Array.from(arm), share: Array.from(share), placed }
+  })
 }
 console.log(JSON.stringify(out))

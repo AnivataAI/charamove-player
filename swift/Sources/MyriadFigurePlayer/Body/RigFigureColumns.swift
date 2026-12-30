@@ -53,9 +53,11 @@ public enum RigFigureColumns {
         public let trunk: [Float]?
         /// A shoe: how far out in front of its ankle each vertex is (its toe's reach at the bottom, none at the top), pixels.
         public let reach: [Float]?
+        /// Such an arm's part under the garment over it (RigSleeveCover).
+        public var cover: RigSleeveCover.Binding? = nil
 
         func fits(_ count: Int) -> Bool {
-            [axis, depth, round, trunk ?? axis, reach ?? axis].allSatisfy { $0.count == count && $0.allSatisfy(\.isFinite) } && middleX.isFinite
+            [axis, depth, round, trunk ?? axis, reach ?? axis].allSatisfy { $0.count == count && $0.allSatisfy(\.isFinite) } && middleX.isFinite && (cover?.fits(count) ?? true)
         }
         /// Its vertex's share of the trunk's cylinder (none for what is not a leg).
         func trunkShare(_ vertex: Int) -> Double { trunk.map { vertex < $0.count ? Double($0[vertex]) : 0 } ?? 0 }
@@ -186,6 +188,14 @@ public enum RigFigureColumns {
             + (restX - axis) * (RigTorso.turnedScale(out,profile: profile,rotation: rotation) - 1) * blend
     }
 
+    /// figureColumnEdgeOffsetX: the same for the limb's own outline at a vertex's height, `edgeX` at rest: there it has no depth.
+    static func edgeOffsetX(_ edgeX: Double, vertex: Int, column: Binding, profile: RigTorsoProfile, rotation: RigTorso.Rotation, blend: Double) -> Double {
+        let axis = Double(column.axis[vertex])
+        let out = (axis - profile.centerX) * Double(column.round[vertex])
+        return RigTorso.turnedOffsetX(out,z: 0,profile: profile,rotation: rotation,blend: blend)
+            + (edgeX - axis) * (RigTorso.turnedScale(out,profile: profile,rotation: rotation) - 1) * blend
+    }
+
     /// Where a leg comes out from under the trunk's garments (legHem): `seat` for a trouser leg under its seat.
     enum Hem: Equatable { case seat, at(y: Double, joined: Bool) }
 
@@ -288,8 +298,10 @@ public enum RigFigureColumns {
         guard limbRoles.contains(source.role) else { return nil }
         let arm = source.role == "handwear"
         let hemY = source.role == "legwear" ? ground.flatMap { pairHem(source,layers: layers,art: { art($0) },ground: $0) } : nil
-        return bind(rest: rest,box: source.box,art: art(nil),ground: arm ? nil : ground.map { .init(hipY: $0.hipY,groundY: $0.groundY,hemY: hemY) },
+        var column = bind(rest: rest,box: source.box,art: art(nil),ground: arm ? nil : ground.map { .init(hipY: $0.hipY,groundY: $0.groundY,hemY: hemY) },
                     whole: arm && drawnBehind(layers,source: source,role: "topwear"),shoe: source.role == "footwear")
+        if column?.whole == true { column!.cover = RigSleeveCover.bind(rest: rest,source: source,own: art(nil),layers: layers,art: { art($0) }) }
+        return column
     }
 
     /// drawnBehind: whether a layer is drawn behind every layer of `role` (none: not). Not counting a garment's lining

@@ -1511,7 +1511,19 @@ impl Figure {
                         Some(column) => {
                             let own = column.offset_x(r[0] as f64, v, t, &arm, *blend);
                             let on = if body.figure_turn.is_some() { trunk } else { arm };
-                            torso::figure_sleeve_offset_x(r[0] as f64, own, t, &on, *blend, c.depth(t, r[1]), column.whole.then_some(column.middle_x)) as f32
+                            let (x, depth) = (r[0] as f64, c.depth(t, r[1]));
+                            let sleeve = |x: f64, own: f64| torso::figure_sleeve_offset_x(x, own, t, &on, *blend, depth, column.whole.then_some(column.middle_x));
+                            let offset = sleeve(x, own);
+                            // On the side turned away, what the garment over it hides of the sleeve stays under it.
+                            match column.cover.as_ref().filter(|cover| cover.holds(v, &on)) {
+                                Some(cover) => {
+                                    let edge = cover.arm[v] as f64;
+                                    let edge_offset = sleeve(edge, column.edge_offset_x(edge, v, t, &arm, *blend));
+                                    let garment = |x: f64| x + torso::offset_by([x, 0.0], t, &on, *blend, None, depth);
+                                    (cover.place(x + offset, v, edge_offset, garment) - x) as f32
+                                }
+                                None => offset as f32,
+                            }
                         }
                         None => torso::offset_by([torso::sleeve_anchor(self.sleeve_x.unwrap_or(cx) as f64, t), 0.0], t, &arm, *blend * torso::SLEEVE, None, 1.0) as f32,
                     }

@@ -120,7 +120,7 @@ private enum Made: String, CaseIterable, Sendable { case bakeFigure = "rust/fixt
     let given = 512 << 10
     let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
     let drawing = #"{"version": 1, "switches": [{"layers": ["crown", "band"], "axis": "headYaw", "past": 0.05, "back": 0, "under": "front-hair"}], "clips": [{"layers": ["ring"], "inside": ["ear-L"], "outside": ["back-hair"]}]}"#
-    let own = made == .ownFace ? try posedPackage(try #require(poseOracle()["cases"].array.last)) : nil
+    let own = made == .ownFace ? try posedPackage(try #require(poseOracle()["cases"].array.first { $0["name"].string == "of version 10, with eyes and a mouth of her own" })) : nil
     let asset = {
         switch made {
         case .dressed: try dressed()
