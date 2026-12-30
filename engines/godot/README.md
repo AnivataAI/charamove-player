@@ -23,8 +23,10 @@ carry them as they are: select the package's `atlas.png` in the FileSystem dock,
 Resources → "Filters to export non-resource files"). Or download the package to `user://` at run time and point
 `package` there.
 
-The node was called `MyriadFigure`, and its folder `addons/myriad_figure/`, before. Scenes and scripts with the old name
-still work: take the old folder out of the project when the new one goes in (both would register that name).
+The node was called `MyriadFigure`, and its folder `addons/myriad_figure/`, before. Scenes and scripts with the old
+name still work; take the old folder out of the project when the new one goes in, since both would register that name.
+The two names are two classes, neither the other's child: to move to the new one, change it in a scene and in the
+scripts that name the node's type together.
 
 Keep the project's `rendering/viewport/hdr_2d` off (its default): the figure is drawn and blended in gamma space, as
 the player draws her; with HDR 2D, Godot blends in linear light and her soft edges and shadows come out otherwise.

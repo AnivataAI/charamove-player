@@ -69,6 +69,8 @@ func png(width: Int, height: Int) throws -> Data {
     let shipped = try Data(contentsOf: RigContract.url()), upstream = try Data(contentsOf: repository.appendingPathComponent("contracts/merope_rig_contract.json"))
     #expect(shipped == upstream)
     #expect(try RigContract.read()["characterAsset"]["profiles"]["bust"]["rig"]["maxRigidArmRotationDegrees"].finiteNumber != nil)
+    // An app that carries the bundle itself copies it by this name; a wrong one would go unseen here, where SwiftPM's own is found.
+    #expect(RigContract.bundle.bundleURL.lastPathComponent == RigContract.bundleName)
 }
 
 @Test func jsonNumbersPast2To53KeepTheirDigits() throws {

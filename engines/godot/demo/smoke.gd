@@ -76,14 +76,16 @@ func _check() -> void:
 	figure.loop_seconds = -1.0
 	if figure.loop_seconds != 0.0:
 		problems.append("loop_seconds %f" % figure.loop_seconds)
-	problems.append_array(_check_old_name())
+	if not _old_name_opens():
+		problems.append("a scene saved with the node's old name does not open as it was")
 	if DisplayServer.get_name() != "headless":
 		problems.append_array(_check_pixels())
 	_finish(problems)
 
 
-## A scene saved while the node was called MyriadFigure opens with its figure as it was set, and she moves.
-func _check_old_name() -> PackedStringArray:
+## A scene saved while the node was called MyriadFigure opens with its figure as it was set, and she moves. (False on
+## a script error on the way too.)
+func _old_name_opens() -> bool:
 	var file := FileAccess.open("user://old-name.tscn", FileAccess.WRITE)
 	file.store_string("""[gd_scene format=3]
 
@@ -97,15 +99,13 @@ parameters/jaw = 0.4
 	DirAccess.remove_absolute("user://old-name.tscn")
 	if old.get_class() != "MyriadFigure":
 		old.free()
-		return ["a scene with the node's old name opens as something else"]
+		return false
 	root.add_child(old)
 	old.advance(1.0 / 60.0)
-	var problems := PackedStringArray()
-	if not old.is_loaded() or old.draw_count() < 15 or not is_equal_approx(old.get_parameter("jaw"), 0.4):
-		problems.append("the node under its old name: %d draws, jaw %f" % [old.draw_count(), old.get_parameter("jaw")])
+	var as_set: bool = old.is_loaded() and old.draw_count() >= 15 and is_equal_approx(old.get_parameter("jaw"), 0.4)
 	root.remove_child(old)
 	old.free()
-	return problems
+	return as_set
 
 
 ## Her skin and her irides in the frame read back: skin is pale and warm; an iris saturated blue, counted only in her
