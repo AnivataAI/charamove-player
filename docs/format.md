@@ -1986,7 +1986,7 @@ a gesture arm's layer on a side with a modelled arm may have `null`, as a pose w
 drawn as it rests. A player of 0.5.1 or before refuses a pose that has them there: a bust's, and a standing figure's with
 a gesture drawn flat on the same side). A layer has as many vertices as the player that wrote it meshes it with, and a
 pose of another number is refused. After 0.5.1 a standing figure's back hair keyed for the turn and the nod is meshed
-finer, and what is worn finer where its package gives it `chains`; after 0.5.3 so is front hair that such keys bend.
+finer, and what is worn finer where its package gives it `chains`; after 0.5.4 so is front hair that such keys bend.
 Poses of any of these are not read across the two.
 
 **Arm pose**: `side` (`"L"` or `"R"`), `now` and `leaving` (drawn arm or `null`), `cloths` (array, each `null` or
