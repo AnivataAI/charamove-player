@@ -22,8 +22,8 @@ extension JSONValue {
                 var given = try #require(value).object
                 let from = given.removeValue(forKey: "copy")
                 var layer = try #require(list.first { $0["name"] == from }).object
-                layer.merge(given) { _, new in new }
                 layer["z"] = .number(Double(list.count))
+                layer.merge(given) { _, new in new }
                 list.append(.object(layer))
             } else if rest.isEmpty { list[at] = try #require(value) } else { try list[at].put(rest, value) }
             self = .array(list)
