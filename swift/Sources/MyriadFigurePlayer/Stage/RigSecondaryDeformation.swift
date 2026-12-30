@@ -328,8 +328,20 @@ public enum RigSecondaryDeformation {
             // on the body where it covers it and is the arm's column beyond (torsoTurn.ts:59). (Where it lies on the body it
             // is as far round as the body under it, not as its arm.)
             if let column, let figureColumn = i.figureColumn {
-                p.x += RigTorso.figureSleeveOffsetX(rest.x, column: column, profile: f.torsoProfile, rotation: turn.map { f.torsoShellRotation.lagged($0.trunkLag(rest.y)) } ?? rotation,
-                                                    blend: f.torsoShellBlend, depthScale: frontDepth, behindAt: figureColumn.whole ? figureColumn.middleX : nil)
+                let onBody = turn.map { f.torsoShellRotation.lagged($0.trunkLag(rest.y)) } ?? rotation
+                let behindAt = figureColumn.whole ? figureColumn.middleX : nil
+                func sleeve(_ x: Double, _ own: Double) -> Double {
+                    RigTorso.figureSleeveOffsetX(x, column: own, profile: f.torsoProfile, rotation: onBody, blend: f.torsoShellBlend, depthScale: frontDepth, behindAt: behindAt)
+                }
+                let offset = sleeve(rest.x, column)
+                // On the side turned away, what the garment over it hides of the sleeve stays under it.
+                if let cover = figureColumn.cover, cover.holds(vertex, onBody) {
+                    let edge = Double(cover.arm[vertex])
+                    let edgeOffset = sleeve(edge, RigFigureColumns.edgeOffsetX(edge, vertex: vertex, column: figureColumn, profile: f.torsoProfile, rotation: rotation, blend: f.torsoShellBlend))
+                    p.x += RigSleeveCover.place(rest.x + offset, vertex: vertex, cover: cover, armOffset: edgeOffset, profile: f.torsoProfile, rotation: onBody, blend: f.torsoShellBlend, depthScale: frontDepth) - rest.x
+                } else {
+                    p.x += offset
+                }
             } else {
                 p.x += RigTorso.offsetX(RigTorso.sleeveAnchor(b.handwearAnchorX, profile: f.torsoProfile), profile: f.torsoProfile, rotation: rotation, blend: f.torsoShellBlend * RigTorso.sleeveTransmission)
             }

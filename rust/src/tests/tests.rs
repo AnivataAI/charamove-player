@@ -4452,6 +4452,88 @@ fn a_standing_figures_lean_turn_and_columns_are_the_webs() {
     }
 }
 
+/// A sleeve drawn in under an open garment: what is read off the drawing, and where her turn takes it, against the web's
+/// (`cover` in `fixtures/figure-oracle.json`).
+#[test]
+fn a_sleeve_stays_under_the_garment_over_it_as_on_the_web() {
+    use crate::columns::{Column, Limb};
+    use crate::package::TorsoProfile;
+    use crate::pitch::Rotation;
+    let oracle: serde_json::Value = serde_json::from_str(include_str!("../../fixtures/figure-oracle.json")).unwrap();
+    let near = |a: f64, b: &serde_json::Value, what: &str| {
+        let b = b.as_f64().unwrap();
+        assert!((a - b).abs() < 1e-6 * (1.0 + b.abs()), "{what}: {a} against {b}");
+    };
+    let torso = TorsoProfile { enabled: true, blend: 1.0, center_x: 150.0, radius_x: 60.0, radius_z: 45.0, yaw_follow_scale: None, neck_depth: Some(0.25) };
+    let art = |width: usize, height: usize, alpha: &dyn Fn(usize, usize) -> u8| crate::split::Art {
+        width,
+        height,
+        pixels: (0..width * height).flat_map(|at| [0, 0, 0, alpha(at % width, at / width)]).collect(),
+    };
+    let playback = Playback::read(&manifest_with(
+        vec![
+            layer("topwear-lining", "topwear", None, None, [80.0, 100.0, 140.0, 120.0]),
+            layer("handwear-L", "handwear", Some("L"), None, [80.0, 110.0, 45.0, 90.0]),
+            layer("handwear-R", "handwear", Some("R"), None, [180.0, 110.0, 45.0, 90.0]),
+            layer("topwear", "topwear", None, None, [80.0, 100.0, 140.0, 60.0]),
+        ],
+        json!({}),
+    ))
+    .unwrap();
+    let layers = &playback.layers;
+    let read = |i: usize| {
+        Some(match layers[i].name.as_str() {
+            "topwear" => art(140, 60, &|x, y| {
+                let panel = match y {
+                    20..24 => 14..60,
+                    40..43 => 14..20,
+                    43..46 => 28..36,
+                    _ => 14..36,
+                };
+                match x {
+                    4..6 | 105..128 => 255,
+                    _ if panel.contains(&x) => 255,
+                    36 => 100,
+                    37 => 30,
+                    _ => 0,
+                }
+            }),
+            "topwear-lining" => art(140, 120, &|_, _| 255),
+            _ => art(45, 90, &|x, y| if y >= 2 && (4..30).contains(&x) { 255 } else { 0 }),
+        })
+    };
+    assert_eq!(oracle["cover"].as_array().unwrap().len(), 2);
+    for (name, want) in ["handwear-L", "handwear-R"].into_iter().zip(oracle["cover"].as_array().unwrap()) {
+        let at = layers.iter().position(|l| l.name == name).unwrap();
+        let source = &layers[at];
+        let own = read(at);
+        let rows = crate::sleeve_cover::read(source, own.as_ref(), layers, &read).unwrap();
+        let points: Vec<[f32; 2]> = want["points"].as_array().unwrap().chunks(2).map(|p| [p[0].as_f64().unwrap() as f32, p[1].as_f64().unwrap() as f32]).collect();
+        let column = Column::bind(source, &Limb::read(source, own.as_ref()).behind().covered(rows), &points, None).unwrap();
+        let cover = column.cover.as_ref().unwrap();
+        near(cover.side, &want["side"], "side");
+        for (key, values) in [("inner", &cover.inner), ("outer", &cover.outer), ("arm", &cover.arm), ("share", &cover.share)] {
+            for (v, value) in values.iter().enumerate() {
+                near(*value as f64, &want[key][v], &format!("{name} {key} {v}"));
+            }
+        }
+        for (k, yaw) in [0.35, -0.35].into_iter().enumerate() {
+            let rotation = Rotation::of(yaw);
+            let garment = |x: f64| x + crate::torso::offset_by([x, 0.0], &torso, &rotation, 0.9, None, 0.8);
+            for (v, p) in points.iter().enumerate() {
+                let x = p[0] as f64;
+                let sleeve = |x: f64, own: f64| crate::torso::figure_sleeve_offset_x(x, own, &torso, &rotation, 0.9, 0.8, Some(column.middle_x));
+                let offset = sleeve(x, column.offset_x(x, v, &torso, &rotation, 0.9));
+                near(offset, &want["placed"][k][v][0], &format!("{name} {yaw} offset {v}"));
+                let edge = cover.arm[v] as f64;
+                let edge_offset = sleeve(edge, column.edge_offset_x(edge, v, &torso, &rotation, 0.9));
+                near(cover.place(x + offset, v, edge_offset, garment) - x, &want["placed"][k][v][1], &format!("{name} {yaw} placed {v}"));
+                assert_eq!(cover.holds(v, &rotation), cover.share[v] > 0.0 && cover.side * yaw > 0.0);
+            }
+        }
+    }
+}
+
 /// A leg under a skirt hands its top over to its own column by the skirt's hem; under trousers'
 /// seat (the same drawing as the leg) slowly, down to a third of the way: as `myriad-figure`
 /// reads them off the drawing (`legHem`, `pairHem`; `fixtures/figure-oracle.json`).
