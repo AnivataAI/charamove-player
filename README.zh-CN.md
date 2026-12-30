@@ -13,7 +13,7 @@
   <a href="https://github.com/Myriad-You/charamove-player/blob/main/README.md">English</a> · 简体中文 · <a href="https://github.com/Myriad-You/charamove-player/blob/main/README.ja.md">日本語</a>
 </p>
 
-Charamove Player 绘制的对象叫**形象**：把平面立绘分成图层后做成的 2.5D 角色，能转头、眨眼、说话，头发和衣服会随动作摆动。你给出头、眼睛和嘴的目标状态，播放器算出其余部分并逐帧画出。网页版是 npm 包 [`@myriad-you/figure-player`](https://www.npmjs.com/package/@myriad-you/figure-player)，Rust 版、Swift 版和 Godot 扩展也在本仓库。
+Charamove Player 绘制的对象叫**形象**：把平面立绘分成图层后做成的 2.5D 角色，能转头、眨眼、说话，头发和衣服会随动作摆动。你给出头、眼睛和嘴的目标状态，播放器算出其余部分并逐帧画出。网页版是 npm 包 [`@charamove/player`](https://www.npmjs.com/package/@charamove/player)，Rust 版、Swift 版和 Godot 扩展也在本仓库。
 
 > **预发布版本。** 1.0 之前，导出的名称和数据格式可能随版本变化。
 
@@ -40,8 +40,10 @@ Godot 扩展需要自行编译，而且还不能画出全部内容，例如光�
 ## 安装
 
 ```sh
-pnpm add @myriad-you/figure-player
+pnpm add @charamove/player
 ```
+
+0.5.3 及以前的包名是 `@myriad-you/figure-player`。换过来时要删掉旧包：一个应用里只能有一份播放器。
 
 需要支持 WebGL2 的浏览器，没有运行时依赖。原生版本的安装方法见各目录的 README。
 
@@ -50,7 +52,7 @@ pnpm add @myriad-you/figure-player
 一个形象由 `manifest.json` 和 `atlas.png` 组成。手上没有形象时，可以把[测试形象](https://github.com/Myriad-You/charamove-player/tree/main/src/fixtures/test-figure)的这两个文件复制到 `public/figure/` 试用。页面上要有一个用 CSS 设好尺寸的 `<canvas>`。
 
 ```ts
-import { FigurePlayer, isAnime25DPlayback } from '@myriad-you/figure-player'
+import { FigurePlayer, isAnime25DPlayback } from '@charamove/player'
 
 const canvas = document.querySelector('canvas')!
 const manifest = await (await fetch('/figure/manifest.json')).json()

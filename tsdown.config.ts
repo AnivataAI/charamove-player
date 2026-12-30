@@ -5,7 +5,7 @@ import { defineConfig } from 'tsdown'
 
 /** Kept by minifiers (`/*!`), so a bundle that takes any chunk keeps the third-party notice with it. */
 const LICENSE_BANNER = `/*!
- * @myriad-you/figure-player — MIT License, Copyright (c) 2026 Myriad Contributors.
+ * @charamove/player — MIT License, Copyright (c) 2026 Myriad Contributors.
  * Contains code derived from Anime2.5DRig (https://github.com/852wa/Anime2.5DRig), MIT License,
  * Copyright (c) 2026 hakoniwa, and from its research fork by izumix77
  * (https://github.com/izumix77/Anime2.5DRig), MIT License. Full texts: LICENSE and NOTICE in the package.

@@ -13,7 +13,7 @@
   <a href="https://github.com/Myriad-You/charamove-player/blob/main/README.md">English</a> · <a href="https://github.com/Myriad-You/charamove-player/blob/main/README.zh-CN.md">简体中文</a> · 日本語
 </p>
 
-Charamove Player が描画するデータを**フィギュア**と呼びます。平面のイラストをレイヤーに分けて動くようにした 2.5D キャラクターで、顔の向きを変え、まばたきし、話します。髪や服も動きに合わせて揺れます。頭、目、口をどう動かすかを指定すると、残りの動きはプレイヤーが計算し、1 フレームずつ描画します。Web 版は npm パッケージ [`@myriad-you/figure-player`](https://www.npmjs.com/package/@myriad-you/figure-player) です。Rust 版、Swift 版、Godot 拡張もこのリポジトリにあります。
+Charamove Player が描画するデータを**フィギュア**と呼びます。平面のイラストをレイヤーに分けて動くようにした 2.5D キャラクターで、顔の向きを変え、まばたきし、話します。髪や服も動きに合わせて揺れます。頭、目、口をどう動かすかを指定すると、残りの動きはプレイヤーが計算し、1 フレームずつ描画します。Web 版は npm パッケージ [`@charamove/player`](https://www.npmjs.com/package/@charamove/player) です。Rust 版、Swift 版、Godot 拡張もこのリポジトリにあります。
 
 > **プレリリース版です。** 1.0 までは、公開している名前やデータ形式がバージョンによって変わることがあります。
 
@@ -40,8 +40,10 @@ Godot 拡張はソースからビルドする必要があり、光など、ま�
 ## インストール
 
 ```sh
-pnpm add @myriad-you/figure-player
+pnpm add @charamove/player
 ```
+
+0.5.3 までのパッケージ名は `@myriad-you/figure-player` です。移行するときは古いパッケージを削除してください。一つのアプリケーションに入れられるプレーヤーは一つだけです。
 
 WebGL2 に対応したブラウザで動作し、実行時の依存パッケージはありません。ネイティブ版の導入方法は各フォルダの README をご覧ください（Rust 版と Swift 版は中国語）。
 
@@ -50,7 +52,7 @@ WebGL2 に対応したブラウザで動作し、実行時の依存パッケー�
 フィギュアは `manifest.json` と `atlas.png` の二つのファイルです。手元にない場合は、[テスト用フィギュア](https://github.com/Myriad-You/charamove-player/tree/main/src/fixtures/test-figure)の両ファイルを `public/figure/` にコピーして試せます。ページには、CSS で大きさを指定した `<canvas>` が必要です。
 
 ```ts
-import { FigurePlayer, isAnime25DPlayback } from '@myriad-you/figure-player'
+import { FigurePlayer, isAnime25DPlayback } from '@charamove/player'
 
 const canvas = document.querySelector('canvas')!
 const manifest = await (await fetch('/figure/manifest.json')).json()
