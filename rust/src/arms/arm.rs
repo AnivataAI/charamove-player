@@ -10,6 +10,7 @@
 use crate::driver::{Driver, Key};
 use crate::package::{Anchors, Atlas, Layer};
 use crate::shell::smooth;
+use crate::skin::patches_of;
 
 /// `maxRigidArmRotationDegrees` (core `merope_rig_contract.json`): how far a drawn arm turns at most.
 const MAXIMUM: f64 = 15.0 * std::f64::consts::PI / 180.0;
@@ -244,30 +245,6 @@ fn skin_tone([r, g, b]: [i32; 3]) -> bool {
     r > 100 && r > g + 3 && g > b - 12 && r - b > 8 && r - g < 85
 }
 
-/// `largestPatch`: the pixels of the largest patch of `marked`, rows of `width`: touching side by side or up and down.
-fn largest_patch(mut marked: Vec<bool>, width: usize) -> usize {
-    let (mut largest, mut open) = (0, Vec::new());
-    for start in 0..marked.len() {
-        if !std::mem::take(&mut marked[start]) {
-            continue;
-        }
-        open.push(start);
-        let mut size = 0;
-        while let Some(at) = open.pop() {
-            size += 1;
-            let x = at % width;
-            let beside = [(x > 0).then(|| at - 1), (x + 1 < width).then_some(at + 1), at.checked_sub(width), Some(at + width)];
-            for next in beside.into_iter().flatten() {
-                if marked.get_mut(next).is_some_and(std::mem::take) {
-                    open.push(next);
-                }
-            }
-        }
-        largest = largest.max(size);
-    }
-    largest
-}
-
 /// One arm as drawn (`RigArm`): where it hangs from, how thick and long it is, whether its sleeve
 /// drapes, and its elbow and wrist where the drawing shows them.
 #[derive(Debug, Clone, PartialEq)]
@@ -382,7 +359,7 @@ impl Arm {
             }
         }
         // One patch of skin is a hand or a forearm showing; the many small spots of a pale printed fabric are not.
-        let drape = !posed && lower > 0 && (largest_patch(skin, w) as f64 / lower as f64) < 0.05;
+        let drape = !posed && lower > 0 && (patches_of(&skin, w).1.into_iter().max().unwrap_or(0) as f64 / lower as f64) < 0.05;
         // Elbow and wrist wherever the arm is posed, inside the sleeve's box, a bone apart, with
         // drawing past each.
         let in_box = |j: [f64; 2]| j[0] >= lx - radius * 0.5 && j[0] <= lx + lw + radius * 0.5 && j[1] >= ly - radius * 0.5 && j[1] <= ly + lh + radius * 0.5;
@@ -849,16 +826,6 @@ mod tests {
         // Once set, it eases a quarter second behind.
         c.step(0.05, 0.0, 0.0, [false; 2], 1.0 / 60.0, true);
         assert!(c.sides[c.follower].open < 0.05, "{:?}", c.sides);
-    }
-
-    #[test]
-    fn the_largest_patch_of_skin_is_one_that_holds_together() {
-        // Corners do not join, nor a row's end the next one's start.
-        let of = |rows: [&str; 4]| largest_patch(rows.concat().chars().map(|c| c == '#').collect(), 6);
-        assert_eq!(of(["#.#.##", ".#.#..", "#.#.#.", "......"]), 2);
-        assert_eq!(of([".....#", "#.....", ".....#", "#....."]), 1);
-        assert_eq!(of(["###...", "#.#..#", "###..#", "..####"]), 14);
-        assert_eq!(of(["......"; 4]), 0);
     }
 
     fn arm() -> Arm {

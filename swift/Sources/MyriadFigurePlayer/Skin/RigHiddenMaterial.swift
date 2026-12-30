@@ -100,15 +100,21 @@ enum RigHiddenMaterial {
     /// Skin no more opaque than this is the soft edge of its drawing, not skin that shows (SHOWING).
     private static let showing: UInt8 = 192
     /// clearHiddenTemples: beside the eyes and above them the head is hair, down to the eyes' height. What the hair
-    /// covers there is cleared, outline and all, so the back hair behind the face shows; a column where skin shows at
-    /// rest keeps its skin from that height down. Nothing that shows at rest changes. Nil when nothing is cleared.
+    /// covers there is cleared, outline and all, so the back hair behind the face shows; a column where the face
+    /// shows at rest keeps its skin from that height down. What shows at rest stays, but for pinholes in the hair. Nil when nothing is cleared.
     static func clearTemples(face: RigLayerBounds, image: RigContactRaster, covers: [Cover], eyeL: RigEyeAnchor, eyeR: RigEyeAnchor) -> RigContactRaster? {
         let width = image.width, height = image.height, pixels = image.pixels
         guard width >= 4, height >= 4, pixels.count == width * height * 4 else { return nil }
         let pixelX = face.w / Double(width), pixelY = face.h / Double(height), count = width * height
         let covered = RigPixelMasks.covered(face,width: width,height: height,by: covers,threshold: 230)
+        // The face is the largest patch of what shows, or a few large ones. A sliver of skin past the locks, at the
+        // drawing's edge, is not the face going on under them.
+        let shows: [Bool] = (0..<count).map { covered[$0] == 0 && pixels[$0 * 4 + 3] > showing }
+        let (patch, sizes) = RigPixelMasks.patches(shows,width: width)
+        let least = 0.1 * Double(sizes.max() ?? 0), speck = 12 / (pixelX * pixelY)
+        let isFace: [Bool] = sizes.indices.map { $0 > 0 && Double(sizes[$0]) >= least }
         // The highest skin that shows in each column.
-        let seen = (0..<width).map { x in (0..<height).first { y in covered[y * width + x] == 0 && pixels[(y * width + x) * 4 + 3] > showing } ?? height }
+        let seen = (0..<width).map { x in (0..<height).first { y in isFace[patch[y * width + x]] } ?? height }
         let reach = max(0,RigHeadTurn.jsRound(8 / pixelX))
         var temple = [UInt8](repeating: 0,count: count), any = false
         for x in 0..<width {
@@ -119,15 +125,16 @@ enum RigHiddenMaterial {
             for k in max(0,x - reach)...min(width - 1,x + reach) { limit = min(limit,seen[k]) }
             for y in 0..<max(0,limit) {
                 let p = y * width + x
-                if covered[p] != 0 && pixels[p * 4 + 3] > 0 { temple[p] = 1; any = true }
+                let hair = covered[p] != 0 || (patch[p] > 0 && Double(sizes[patch[p]]) < speck && !isFace[patch[p]])
+                if hair && pixels[p * 4 + 3] > 0 { temple[p] = 1; any = true }
             }
         }
         guard any else { return nil }
-        // It fades in from the skin that stays, and goes all at once out to the drawing's edge: its soft edge too, which
-        // a lock not quite opaque leaves uncovered, is no skin to fade in from.
+        // It fades in from the face, and goes all at once out to the drawing's edge: neither the soft edge a lock not quite
+        // opaque leaves uncovered nor a sliver past the locks is skin to fade in from.
         let cleared: [UInt8] = (0..<count).map { p in
-            let alpha = pixels[p * 4 + 3], soft = covered[p] == 0 && alpha <= showing
-            return temple[p] != 0 || alpha == 0 || soft ? 1 : 0
+            let apart = covered[p] == 0 && !isFace[patch[p]]
+            return temple[p] != 0 || pixels[p * 4 + 3] == 0 || apart ? 1 : 0
         }
         let distance = RigPixelMasks.insideDistance(cleared,width: width,height: height), feather = max(1,6 / pixelX)
         var out = pixels

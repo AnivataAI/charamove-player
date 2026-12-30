@@ -65,8 +65,8 @@ const SHOWING: u8 = 192;
 
 /// `clearHiddenTemples`: beside the eyes and above them the head is hair, down to the eyes' height.
 /// What the hair covers there is cleared, outline and all, so the back hair behind the face shows;
-/// a column where skin shows at rest keeps its skin from that height down. Nothing that shows at
-/// rest changes. `eye_l` is the left eye's (x0, y0), `eye_r` the right's (x1, y0). None when nothing
+/// a column where the face shows at rest keeps its skin from that height down. What shows at rest
+/// stays, but for pinholes in the hair. `eye_l` is the left eye's (x0, y0), `eye_r` the right's (x1, y0). None when nothing
 /// is cleared.
 fn clear_temples(face: Bounds, image: &Art, covers: &[(Bounds, Art)], eye_l: [f64; 2], eye_r: [f64; 2]) -> Option<Art> {
     let (width, height, pixels) = (image.width, image.height, &image.pixels);
@@ -76,8 +76,15 @@ fn clear_temples(face: Bounds, image: &Art, covers: &[(Bounds, Art)], eye_l: [f6
     let (pixel_x, pixel_y) = (face[2] / width as f64, face[3] / height as f64);
     let count = width * height;
     let covered = covered(face, width, height, covers, 230);
+    // The face is the largest patch of what shows, or a few large ones. A sliver of skin past the locks, at the
+    // drawing's edge, is not the face going on under them.
+    let shows: Vec<bool> = (0..count).map(|p| covered[p] == 0 && pixels[p * 4 + 3] > SHOWING).collect();
+    let (patch, sizes) = patches_of(&shows, width);
+    let least = 0.1 * sizes.iter().max().map_or(0.0, |&n| n as f64);
+    let is_face = |p: usize| patch[p] > 0 && sizes[patch[p]] as f64 >= least;
+    let speck = 12.0 / (pixel_x * pixel_y);
     // The highest skin that shows in each column.
-    let seen: Vec<i64> = (0..width).map(|x| (0..height).find(|&y| covered[y * width + x] == 0 && pixels[(y * width + x) * 4 + 3] > SHOWING).unwrap_or(height) as i64).collect();
+    let seen: Vec<i64> = (0..width).map(|x| (0..height).find(|&y| is_face(y * width + x)).unwrap_or(height) as i64).collect();
     let reach = js_round(8.0 / pixel_x).max(0) as usize;
     let mut temple = vec![0u8; count];
     let mut any = false;
@@ -96,7 +103,7 @@ fn clear_temples(face: Bounds, image: &Art, covers: &[(Bounds, Art)], eye_l: [f6
         }
         for y in 0..limit.max(0) as usize {
             let p = y * width + x;
-            if covered[p] != 0 && pixels[p * 4 + 3] > 0 {
+            if (covered[p] != 0 || (patch[p] > 0 && (sizes[patch[p]] as f64) < speck && !is_face(p))) && pixels[p * 4 + 3] > 0 {
                 temple[p] = 1;
                 any = true;
             }
@@ -105,9 +112,9 @@ fn clear_temples(face: Bounds, image: &Art, covers: &[(Bounds, Art)], eye_l: [f6
     if !any {
         return None;
     }
-    // It fades in from the skin that stays, and goes all at once out to the drawing's edge: its soft edge too, which a
-    // lock not quite opaque leaves uncovered, is no skin to fade in from.
-    let cleared: Vec<u8> = (0..count).map(|p| (temple[p] != 0 || pixels[p * 4 + 3] == 0 || (covered[p] == 0 && pixels[p * 4 + 3] <= SHOWING)) as u8).collect();
+    // It fades in from the face, and goes all at once out to the drawing's edge: neither the soft edge a lock not quite
+    // opaque leaves uncovered nor a sliver past the locks is skin to fade in from.
+    let cleared: Vec<u8> = (0..count).map(|p| (temple[p] != 0 || pixels[p * 4 + 3] == 0 || (covered[p] == 0 && !is_face(p))) as u8).collect();
     let distance = inside_distance(&cleared, width, height);
     let feather = (6.0 / pixel_x).max(1.0);
     let mut out = pixels.clone();
@@ -548,6 +555,33 @@ pub(crate) fn inside_distance(mask: &[u8], width: usize, height: usize) -> Vec<f
     d
 }
 
+/// `patchesOf`: the patches `mask` falls into, rows of `width`, touching side by side or up and down: each pixel's, from 1
+/// in the order they start, 0 outside it, and how many pixels each has, `sizes[0]` being 0.
+pub(crate) fn patches_of(mask: &[bool], width: usize) -> (Vec<usize>, Vec<usize>) {
+    let (mut of, mut sizes, mut open) = (vec![0; mask.len()], vec![0], Vec::new());
+    for start in 0..mask.len() {
+        if !mask[start] || of[start] != 0 {
+            continue;
+        }
+        let (patch, mut size) = (sizes.len(), 0);
+        of[start] = patch;
+        open.push(start);
+        while let Some(at) = open.pop() {
+            size += 1;
+            let x = at % width;
+            let beside = [(x > 0).then(|| at - 1), (x + 1 < width).then_some(at + 1), at.checked_sub(width), Some(at + width)];
+            for next in beside.into_iter().flatten() {
+                if mask.get(next) == Some(&true) && of[next] == 0 {
+                    of[next] = patch;
+                    open.push(next);
+                }
+            }
+        }
+        sizes.push(size);
+    }
+    (of, sizes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -638,7 +672,7 @@ mod tests {
         let art = |v: &serde_json::Value| Art { width: v["width"].as_u64().unwrap() as usize, height: v["height"].as_u64().unwrap() as usize, pixels: crate::tests_support::base64(v["pixels"].as_str().unwrap()) };
         let bounds = |v: &serde_json::Value| ["x", "y", "w", "h"].map(|k| v[k].as_f64().unwrap());
         let cases = all["temples"].as_array().unwrap();
-        assert_eq!(cases.len(), 10);
+        assert_eq!(cases.len(), 13);
         for (n, c) in cases.iter().enumerate() {
             let covers: Vec<(Bounds, Art)> = c["covers"].as_array().unwrap().iter().map(|v| (bounds(&v["layer"]), art(v))).collect();
             let eye = |e: &serde_json::Value, x: &str| [e[x].as_f64().unwrap(), e["y0"].as_f64().unwrap()];
@@ -665,5 +699,15 @@ mod tests {
         assert_eq!(at(&plain, 30, 40), at(&image, 30, 40));
         // Nothing covered, nothing to do.
         assert!(fill_skin([0.0, 0.0, 60.0, 60.0], &image, &[]).is_none());
+    }
+
+    #[test]
+    fn a_patch_is_what_holds_together() {
+        // Corners do not join, nor a row's end the next one's start.
+        let of = |rows: [&str; 4]| patches_of(&rows.concat().chars().map(|c| c == '#').collect::<Vec<_>>(), 6).1.into_iter().max().unwrap();
+        assert_eq!(of(["#.#.##", ".#.#..", "#.#.#.", "......"]), 2);
+        assert_eq!(of([".....#", "#.....", ".....#", "#....."]), 1);
+        assert_eq!(of(["###...", "#.#..#", "###..#", "..####"]), 14);
+        assert_eq!(of(["......"; 4]), 0);
     }
 }

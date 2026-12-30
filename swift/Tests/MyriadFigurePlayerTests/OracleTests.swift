@@ -192,7 +192,7 @@ func nonEmpty(_ value: [Any]?, sourceLocation: SourceLocation = #_sourceLocation
         return .init(x: oracleNumber(b["x"]), y: oracleNumber(b["y"]), w: oracleNumber(b["w"]), h: oracleNumber(b["h"]), side: nil)
     }
     let cases = try #require(try figureOracle()["temples"] as? [[String: Any]])
-    #expect(cases.count == 10)
+    #expect(cases.count == 13)
     for (n, c) in cases.enumerated() {
         let covers = try #require(c["covers"] as? [[String: Any]]).map { (try bounds($0["layer"]), try raster($0)) }
         let l = try #require(c["eyeL"] as? [String: Any]), r = try #require(c["eyeR"] as? [String: Any])

@@ -76,9 +76,9 @@ private func bounds(_ l: RigPlaybackDocument.Layer) -> RigLayerBounds { .init(x:
     #expect(!RigArm.handTouchesHead(arms: [(bounds(sources[left]), geometry.artwork.images[left])], face: .init(x0: face.x0, y0: face.y0, x1: face.x1, y1: face.y1)))
 }
 
-@Test func theLargestPatchOfSkinIsOneThatHoldsTogether() {
-    // Corners do not join, nor a row's end the next one's start. (arm.rs's own cases.)
-    func of(_ rows: String...) -> Int { RigArm.largestPatch(rows.joined().map { $0 == "#" }, width: 6) }
+@Test func aPatchIsWhatHoldsTogether() {
+    // Corners do not join, nor a row's end the next one's start. (skin.rs's own cases.)
+    func of(_ rows: String...) -> Int { RigPixelMasks.patches(rows.joined().map { $0 == "#" }, width: 6).sizes.max()! }
     #expect(of("#.#.##", ".#.#..", "#.#.#.", "......") == 2)
     #expect(of(".....#", "#.....", ".....#", "#.....") == 1)
     #expect(of("###...", "#.#..#", "###..#", "..####") == 14)
