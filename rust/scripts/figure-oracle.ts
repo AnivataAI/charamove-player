@@ -318,7 +318,8 @@ for (const [name, colour] of [['skirt', [180, 40, 60]], ['seat', skin]] as const
 }
 {
   // clearHiddenTemples: a face drawn out under side locks to the skull's outline, at two scales and three eye heights;
-  // then under hair not quite opaque, here and there, over its soft edge.
+  // then under hair not quite opaque, here and there, over its soft edge; then under hair that leaves a sliver of the
+  // face at the drawing's edge, and pinholes of a few sizes; then under a lock that cuts it in two; then all under hair.
   let seed = 7
   const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648)
   const picture = (width: number, height: number, alpha: (u: number, v: number) => number, tone: number[]) => {
@@ -336,10 +337,14 @@ for (const [name, colour] of [['skirt', [180, 40, 60]], ['seat', skin]] as const
   // Its soft edge is as opaque as a soft edge may be on the left, a step more on the right; solid skin shows under the left lock.
   const soft = (u: number, v: number) => head(u, v) === 0.6 ? (u < 0.5 ? 192 : 193) / 255 : head(u, v)
   const hair = (u: number, v: number) => v > 0.75 || Math.abs(u - 0.5) < 0.1 || (v > 0.35 && u > 0.12 && u < 0.25) ? 0 : head(u, v) === 0.6 && Math.floor(v * 24) % 3 === 0 ? 0.8 : 1
-  for (const [faceW, faceH, width, height, eyes] of [[120, 160, 60, 80, [0.25, 0.42, 0.6]], [97, 131, 97, 131, [0.25, 0.42, 0.6]], [150, 190, 64, 77, [0.25, 0.42, 0.6]], [120, 160, 60, 80, [0.5]]] as const) {
+  const hole = (x: number, y: number) => (x === 12 && y === 24) || (x === 88 && y >= 40 && y < 51) || (x === 85 && y >= 60 && y < 72)
+  const apart = (u: number, v: number) => v > 0.6 || (u > 0.93 && v > 0.3 && v < 0.55) || hole(Math.floor(u * 100), Math.floor(v * 130)) ? 0 : 1
+  const split = (u: number, v: number) => v < 0.2 || (u > 0.6 && u < 0.72) ? 1 : 0
+  const one: Record<number, typeof apart> = { 100: apart, 101: split, 102: () => 1 }
+  for (const [faceW, faceH, width, height, eyes] of [[120, 160, 60, 80, [0.25, 0.42, 0.6]], [97, 131, 97, 131, [0.25, 0.42, 0.6]], [150, 190, 64, 77, [0.25, 0.42, 0.6]], [120, 160, 60, 80, [0.5]], [100, 130, 100, 130, [0.58]], [101, 130, 101, 130, [0.5]], [102, 90, 51, 45, [0.5]]] as const) {
     const face = { x: 100, y: 50, w: faceW, h: faceH }
-    const image = picture(width, height, eyes.length === 1 ? soft : head, [236, 204, 188])
-    const covers = eyes.length === 1 ? [{ layer: face, image: picture(width, height, hair, [60, 40, 50]) }] : [
+    const image = picture(width, height, eyes.length === 1 && !one[faceW] ? soft : head, [236, 204, 188])
+    const covers = eyes.length === 1 ? [{ layer: face, image: picture(width, height, one[faceW] ?? hair, [60, 40, 50]) }] : [
       { layer: { x: 90, y: 40, w: faceW * 0.45, h: faceH * 0.8 }, image: picture(31, 47, lock(0.15), [60, 40, 50]) },
       { layer: { x: 100 + faceW * 0.6, y: 44, w: faceW * 0.45, h: faceH * 0.75 }, image: picture(29, 45, lock(0.85), [60, 40, 50]) },
       { layer: { x: 100 + faceW * 0.3, y: 46, w: faceW * 0.4, h: faceH * 0.2 }, image: picture(17, 9, () => 1, [70, 50, 60]) },

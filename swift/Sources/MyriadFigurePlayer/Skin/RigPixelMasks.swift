@@ -54,6 +54,25 @@ public enum RigPixelMasks {
         } }
         return distance
     }
+    /// The patches `mask` falls into, rows of `width`, touching side by side or up and down: each pixel's, from 1 in the
+    /// order they start, 0 outside it, and how many pixels each has, `sizes[0]` being 0.
+    static func patches(_ mask: [Bool], width: Int) -> (of: [Int], sizes: [Int]) {
+        var of = [Int](repeating: 0,count: mask.count), sizes = [0], open = [Int]()
+        for start in mask.indices where mask[start] && of[start] == 0 {
+            let patch = sizes.count
+            var size = 0
+            of[start] = patch; open.append(start)
+            while let at = open.popLast() {
+                size += 1
+                let x = at % width
+                for next in [x > 0 ? at - 1 : -1, x < width - 1 ? at + 1 : -1, at - width, at + width] where mask.indices.contains(next) && mask[next] && of[next] == 0 {
+                    of[next] = patch; open.append(next)
+                }
+            }
+            sizes.append(size)
+        }
+        return (of,sizes)
+    }
     /// Math.round, then a Uint8ClampedArray store.
     public static func byte(_ value: Double) -> UInt8 {
         guard value.isFinite else { return value > 0 ? 255 : 0 }

@@ -2,7 +2,7 @@ import type { Steps } from '../bind/steps'
 import type { Anime25DEyeAnchor, Anime25DPlaybackLayer } from '../package/types'
 import type { CroppedLayerPixels } from '../render/webglRuntime'
 import { runSteps } from '../bind/steps'
-import { dilate, erode, maskInsideDistance } from './pixelMasks'
+import { dilate, erode, maskInsideDistance, patchesOf } from './pixelMasks'
 
 type Box = Pick<Anime25DPlaybackLayer, 'x' | 'y' | 'w' | 'h'>
 
@@ -23,6 +23,10 @@ const SHADOW_SHARE = 0.1
 const FEATHER = 6
 /** Skin that shows at rest keeps the temple this many canvas pixels to either side of it. */
 const SEEN_REACH = 8
+/** Skin that shows apart from the largest patch of it is the face too, cut in two by hair, from this share of that one. */
+const FACE_SHARE = 0.1
+/** Skin apart from the face and smaller than this many canvas pixels is a pinhole in the hair over it. */
+const SPECK = 12
 
 /**
  * The face under the hair is skin and only skin. A decomposition paints it
@@ -113,9 +117,9 @@ export function* fillHiddenSkinSteps(
  * A decomposition carries the face out under the side locks to the skull's
  * outline, and the plain skin painted there shows as a bare strip when a lock
  * swings off the temple. What the hair covers there is cleared, outline and
- * all, so the back hair behind the face shows instead; a column where skin
- * shows at rest keeps its skin from that height down. Nothing that shows at
- * rest changes. Null when nothing is cleared.
+ * all, so the back hair behind the face shows instead; a column where the
+ * face shows at rest keeps its skin from that height down. What shows at
+ * rest stays, but for pinholes in the hair. Null when nothing is cleared.
  */
 export function clearHiddenTemples(
   face: Box,
@@ -129,12 +133,19 @@ export function clearHiddenTemples(
   const pixelX = face.w / width
   const pixelY = face.h / height
   const covered = coveredBy(face, image, covers)
+  const shows = new Uint8Array(width * height)
+  for (let p = 0; p < width * height; p++) shows[p] = !covered[p] && pixels[p * 4 + 3] > SHOWING ? 1 : 0
+  // The face is the largest patch of what shows, or a few large ones. A sliver of skin past the locks, at the
+  // drawing's edge, is not the face going on under them.
+  const { of: patch, sizes } = patchesOf(shows, width)
+  const least = FACE_SHARE * sizes.reduce((a, b) => Math.max(a, b))
+  const isFace = (p: number) => patch[p] > 0 && sizes[patch[p]] >= least
+  const speck = SPECK / (pixelX * pixelY)
   // The highest skin that shows in each column.
   const seen = new Int32Array(width).fill(height)
   for (let x = 0; x < width; x++) {
     for (let y = 0; y < height; y++) {
-      const p = y * width + x
-      if (!covered[p] && pixels[p * 4 + 3] > SHOWING) {
+      if (isFace(y * width + x)) {
         seen[x] = y
         break
       }
@@ -151,17 +162,17 @@ export function clearHiddenTemples(
     for (let k = Math.max(0, x - reach); k <= Math.min(width - 1, x + reach); k++) limit = Math.min(limit, seen[k])
     for (let y = 0; y < limit; y++) {
       const p = y * width + x
-      if (covered[p] && pixels[p * 4 + 3] > 0) {
+      if ((covered[p] || (patch[p] > 0 && sizes[patch[p]] < speck && !isFace(p))) && pixels[p * 4 + 3] > 0) {
         temple[p] = 1
         templeCount++
       }
     }
   }
   if (templeCount === 0) return null
-  // It fades in from the skin that stays, and goes all at once out to the drawing's edge: its soft edge too, which a
-  // lock not quite opaque leaves uncovered, is no skin to fade in from.
+  // It fades in from the face, and goes all at once out to the drawing's edge: neither the soft edge a lock not quite
+  // opaque leaves uncovered nor a sliver past the locks is skin to fade in from.
   const cleared = new Uint8Array(width * height)
-  for (let p = 0; p < width * height; p++) cleared[p] = temple[p] || pixels[p * 4 + 3] === 0 || (!covered[p] && pixels[p * 4 + 3] <= SHOWING) ? 1 : 0
+  for (let p = 0; p < width * height; p++) cleared[p] = temple[p] || pixels[p * 4 + 3] === 0 || (!covered[p] && !isFace(p)) ? 1 : 0
   const distance = maskInsideDistance(cleared, width, height)
   const feather = Math.max(1, FEATHER / pixelX)
   const out = new Uint8ClampedArray(pixels)
