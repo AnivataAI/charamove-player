@@ -1517,20 +1517,21 @@ impl Figure {
                             let offset = sleeve(x, own);
                             // The arm's own edge `at` rest, in the turn.
                             let edge = |at: f32| sleeve(at as f64, column.edge_offset_x(at as f64, v, t, &arm, *blend));
+                            let mut across = offset;
                             // On the side turned away, what the garment over it hides of the sleeve stays under it.
-                            // On the other it stays joined to that garment.
                             if let Some(cover) = column.cover.as_ref().filter(|cover| cover.holds(v, &on)) {
                                 let garment = |x: f64| x + torso::offset_by([x, 0.0], t, &on, *blend, None, depth);
-                                (cover.place(x + offset, v, edge(cover.arm[v]), garment) - x) as f32
-                            } else if let Some(seam) = column.seam.as_ref().filter(|seam| seam.holds(v, &on)) {
-                                // (That garment rounds her chest as well.)
+                                across += cover.place(x + offset, v, edge(cover.arm[v]), garment) - x - offset;
+                            }
+                            // And its edge stays joined to that garment (which rounds her chest as well), wherever it
+                            // would part from it.
+                            if let Some(seam) = column.seam.as_ref().filter(|seam| seam.holds(v)) {
                                 let garment = seam.garment[v] as f64;
                                 let bust = body.bust.and_then(|c| c.shape.as_ref().map(|s| (s, c.volume, 1.0)));
                                 let turned = garment + torso::offset_by([garment, r[1] as f64], t, &on, *blend, bust, depth);
-                                (seam.place(x + offset, v, edge(seam.arm[v]), turned, on.sine * *blend) - x) as f32
-                            } else {
-                                offset as f32
+                                across += seam.place(x + offset, v, edge(seam.arm[v]), turned, on.sine * *blend) - x - offset;
                             }
+                            across as f32
                         }
                         None => torso::offset_by([torso::sleeve_anchor(self.sleeve_x.unwrap_or(cx) as f64, t), 0.0], t, &arm, *blend * torso::SLEEVE, None, 1.0) as f32,
                     }

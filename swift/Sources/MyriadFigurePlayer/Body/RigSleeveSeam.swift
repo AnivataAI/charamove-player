@@ -1,18 +1,19 @@
 import Foundation
 
-/// A standing figure's sleeve and the garment it hangs behind, on the side turned toward the viewer (sleeveSeam.ts). The two
-/// were cut from one picture and may meet edge to edge with nothing painted under. Turning, the garment rounds the chest as
-/// well as the trunk, and the arm, a coarser mesh, does not follow it to the pixel: they part, and what is behind her shows
-/// through at the armpit. So the arm's inner edge is drawn in under the garment as she turns, the rest of the sleeve
-/// following the less the further out, and its outer edge not at all. (Turned away, the garment comes over the arm instead:
-/// RigSleeveCover.)
+/// A standing figure's sleeve and the garment it hangs behind (sleeveSeam.ts). The two were cut from one picture and may
+/// meet edge to edge with nothing painted under. On the side turned toward the viewer the garment rounds the chest as well as
+/// the trunk, and the arm, a coarser mesh and a little behind it in a quick turn, does not follow it to the pixel: they part,
+/// and what is behind her shows through at the armpit. So wherever the arm's inner edge would part from the garment it is
+/// drawn in under it, the rest of the sleeve following the less the further out, and its outer edge not at all. (By how far
+/// they part, not by the way she faces, so nothing snaps as she turns through the front with her arm still behind. What the
+/// garment hides of a sleeve on the side turned away is RigSleeveCover's.)
 public enum RigSleeveSeam {
     /// SOLID_ALPHA: a pixel at least this opaque lets nothing behind it through to speak of.
     static let solidAlpha: UInt8 = 224
     /// TOUCH: the two meet in a row where they are no further apart than this share of the sleeve's width, its widest.
     static let touch = 0.02
-    /// LAP: how far in under the garment the arm's edge is kept, times the turn's sine: the first share of that width, but no
-    /// more than the second of its width there, or its narrow top would be bent at the shoulder.
+    /// LAP: how far in under the garment the arm's edge is kept on the side turned toward the viewer, times the turn's sine: the
+    /// first share of that width, but no more than the second of its width there, or its narrow top would be bent at the shoulder.
     static let lap = (0.2, 0.25)
     /// MOST: it is drawn in by no more than this share of the sleeve's width there.
     static let most = 0.5
@@ -35,9 +36,9 @@ public enum RigSleeveSeam {
         func fits(_ count: Int) -> Bool {
             side.isFinite && widest.isFinite && [garment, arm, far, share].allSatisfy { $0.count == count && $0.allSatisfy(\.isFinite) }
         }
-        /// Whether it holds at a vertex in a turn: on the side turned toward the viewer.
-        func holds(_ vertex: Int, _ rotation: RigTorso.Rotation) -> Bool {
-            vertex < share.count && share[vertex] > 0 && side * rotation.yawSine < 0
+        /// Whether it holds at a vertex.
+        func holds(_ vertex: Int) -> Bool {
+            vertex < share.count && share[vertex] > 0
         }
     }
 
@@ -117,7 +118,7 @@ public enum RigSleeveSeam {
         // Outward from the garment's edge: where the arm's own is now, and where it may be at most.
         let edge = arm + armOffset
         let now = side * (edge - turned)
-        let lapped = min(lap.0 * seam.widest, lap.1 * width) * abs(amount)
+        let lapped = min(lap.0 * seam.widest, lap.1 * width) * max(0, -side * amount)
         let kept = max(0, side * (arm - garment)) - lapped
         if now <= kept { return x }
         // (On past its inner edge as well, or in a mesh cell across that edge it would be drawn in too little.)

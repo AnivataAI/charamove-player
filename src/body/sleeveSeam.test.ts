@@ -2,6 +2,7 @@ import type { Anime25DSecondaryDeformationBinding, Anime25DSecondaryDeformationF
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { bindLimbColumn } from './figureColumns'
+import { FigureTurn } from './figureTurn'
 import { resolveAnime25DTorsoChestShape } from './torsoDeformation'
 import { turnWithTorso } from './torsoTurn'
 
@@ -30,15 +31,15 @@ const chest = resolveAnime25DTorsoChestShape({
   version: 2, enabled: true, source: 'ai-vision', centerX: 500, centerY: 360, radiusX: 180, radiusY: 120, visibleScale: 1, motionScale: 1, frequencyScale: 1, supportScale: 0.2, garmentMotionScale: 1, confidence: 1,
 })
 /** Where the turn takes a point of a layer. */
-function drawn(x: number, y: number, v: number, binding: object, rotation: ReturnType<typeof turn>, torsoChestShape: typeof chest = null): number {
-  const frame = { figure: { turn: null }, neckBottom: 100, chestRegionCenterY: 200, torsoProfile: profile, torsoShellRotation: rotation, torsoShellBlend: 1, torsoChestShape, chestVolumeScale: 1 }
+function drawn(x: number, y: number, v: number, binding: object, rotation: ReturnType<typeof turn>, torsoChestShape: typeof chest = null, follow: FigureTurn | null = null, torsoProfile = profile): number {
+  const frame = { figure: { turn: follow }, neckBottom: 100, chestRegionCenterY: 200, torsoProfile, torsoShellRotation: rotation, torsoShellBlend: 1, torsoChestShape, chestVolumeScale: 1 }
   const point = { x, y }
   turnWithTorso(point, x, y, v, { bodyTurnKeyform: null, ...binding } as unknown as Anime25DSecondaryDeformationBinding, frame as unknown as Anime25DSecondaryDeformationFrame, 1)
   return point.x
 }
 /** Where it draws a vertex of the sleeve, and where it would without the seam. */
-function turned(column: ReturnType<typeof bind>, v: number, rotation = toward, shape: typeof chest = null): [number, number] {
-  const at = (figureColumn: typeof column) => drawn(rest[v * 2]!, rest[v * 2 + 1]!, v, { figureColumn, torsoShellMode: 'sleeve' }, rotation, shape)
+function turned(column: ReturnType<typeof bind>, v: number, rotation = toward, shape: typeof chest = null, follow: FigureTurn | null = null, body = profile): [number, number] {
+  const at = (figureColumn: typeof column) => drawn(rest[v * 2]!, rest[v * 2 + 1]!, v, { figureColumn, torsoShellMode: 'sleeve' }, rotation, shape, follow, body)
   return [at(column), at({ ...column, seam: null })]
 }
 /** Where it draws the garment's edge. */
@@ -116,4 +117,27 @@ test('a sleeve\'s narrow top is drawn in by its own width there, not by the whol
   const at = vertex(680, 240)
   assert.equal(column.seam!.far[at], 700)
   assert.ok(Math.abs(turned(column, at)[0] - (garment() - 0.25 * Math.sin(0.45) * 20)) < 1e-3)
+})
+
+test('turned quickly through the front, her arm still behind, it stays joined in every frame and does not snap', () => {
+  // (A garment that comes out past her sides, where the arm goes by its own column alone.)
+  const body = { ...profile, radiusX: 150, radiusZ: 112 }
+  const column = bind(arm(() => 680))
+  for (const [from, to, frames] of [[-0.45, 0.45, 24], [0.45, -0.45, 24], [-0.45, 0, 12]] as const) {
+    const follow = new FigureTurn(360, 700, 600)
+    let [parted, last, snap] = [0, Number.NaN, 0]
+    for (let k = -60; k < frames + 60; k += 1) {
+      const t = Math.max(0, Math.min(1, k / frames))
+      const yaw = from + (to - from) * t * t * (3 - 2 * t)
+      follow.step(yaw)
+      follow.follow(1 / 60, true)
+      const [at, was] = turned(column, vertex(680, 400), turn(yaw), null, follow, body)
+      const edge = drawn(680, 400, 0, { torsoShellMode: 'full', topwear: true }, turn(yaw), null, follow, body)
+      parted = Math.max(parted, was - edge)
+      assert.ok(at - edge < 1e-3, `${from} to ${to}, frame ${k}: ${at - edge}`)
+      snap = Math.max(snap, Math.abs(at - edge - last) || 0)
+      last = at - edge
+    }
+    assert.ok(parted > 1 && snap < 3, `${from} to ${to}: ${parted}, ${snap}`)
+  }
 })

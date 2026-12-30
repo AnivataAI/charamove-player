@@ -4546,7 +4546,7 @@ fn a_sleeve_stays_joined_to_the_garment_over_it_as_on_the_web() {
         let b = b.as_f64().unwrap();
         assert!((a - b).abs() < 1e-6 * (1.0 + b.abs()), "{what}: {a} against {b}");
     };
-    let torso = TorsoProfile { enabled: true, blend: 1.0, center_x: 150.0, radius_x: 60.0, radius_z: 45.0, yaw_follow_scale: None, neck_depth: Some(0.25) };
+    let torso = TorsoProfile { enabled: true, blend: 1.0, center_x: 150.0, radius_x: 28.0, radius_z: 21.0, yaw_follow_scale: None, neck_depth: Some(0.25) };
     let art = |width: usize, height: usize, alpha: &dyn Fn(usize, usize) -> u8| crate::split::Art {
         width,
         height,
@@ -4605,19 +4605,19 @@ fn a_sleeve_stays_joined_to_the_garment_over_it_as_on_the_web() {
                 near(*value as f64, &want[key][v], &format!("{name} {key} {v}"));
             }
         }
-        for (k, yaw) in [0.35, 0.06, -0.06, -0.35].into_iter().enumerate() {
-            let rotation = Rotation::of(yaw);
+        for (k, yaws) in want["turns"].as_array().unwrap().iter().enumerate() {
+            let [rotation, behind] = [0, 1].map(|i| Rotation::of(yaws[i].as_f64().unwrap()));
             let garment = |x: f64| x + crate::torso::offset_by([x, 0.0], &torso, &rotation, 0.9, None, 0.8);
             let sleeve = |x: f64, own: f64| crate::torso::figure_sleeve_offset_x(x, own, &torso, &rotation, 0.9, 0.8, Some(column.middle_x));
             for (v, p) in points.iter().enumerate() {
                 let x = p[0] as f64;
-                let offset = sleeve(x, column.offset_x(x, v, &torso, &rotation, 0.9));
-                near(offset, &want["placed"][k][v][0], &format!("{name} {yaw} offset {v}"));
+                let offset = sleeve(x, column.offset_x(x, v, &torso, &behind, 0.9));
+                near(offset, &want["placed"][k][v][0], &format!("{name} {k} offset {v}"));
                 let arm = seam.arm[v] as f64;
-                let edge = sleeve(arm, column.edge_offset_x(arm, v, &torso, &rotation, 0.9));
+                let edge = sleeve(arm, column.edge_offset_x(arm, v, &torso, &behind, 0.9));
                 let turned = garment(seam.garment[v] as f64);
-                near(seam.place(x + offset, v, edge, turned, rotation.sine * 0.9) - x, &want["placed"][k][v][1], &format!("{name} {yaw} placed {v}"));
-                assert_eq!(seam.holds(v, &rotation), seam.share[v] > 0.0 && seam.side * yaw < 0.0);
+                near(seam.place(x + offset, v, edge, turned, rotation.sine * 0.9) - x, &want["placed"][k][v][1], &format!("{name} {k} placed {v}"));
+                assert_eq!(seam.holds(v), seam.share[v] > 0.0);
             }
         }
     }

@@ -2,12 +2,13 @@ import type { CoverArt, CoverLayer } from './sleeveCover'
 import { garmentsOver, nearestRow, sideOf, SLEEVE_ROWS } from './sleeveCover'
 
 /**
- * A standing figure's sleeve and the garment it hangs behind, on the side turned toward the viewer. The two were cut
- * from one picture and may meet edge to edge with nothing painted under. Turning, the garment rounds the chest as
- * well as the trunk, and the arm, a coarser mesh, does not follow it to the pixel: they part, and what is behind her
- * shows through at the armpit. So the arm's inner edge is drawn in under the garment as she turns, the rest of
- * the sleeve following the less the further out, and its outer edge not at all. (Turned away, the garment comes
- * over the arm instead: sleeveCover.)
+ * A standing figure's sleeve and the garment it hangs behind. The two were cut from one picture and may meet edge to
+ * edge with nothing painted under. On the side turned toward the viewer the garment rounds the chest as well as the
+ * trunk, and the arm, a coarser mesh and a little behind it in a quick turn, does not follow it to the pixel: they part,
+ * and what is behind her shows through at the armpit. So wherever the arm's inner edge would part from the garment it is
+ * drawn in under it, the rest of the sleeve following the less the further out, and its outer edge not at all. (By how
+ * far they part, not by the way she faces, so nothing snaps as she turns through the front with her arm still behind.
+ * What the garment hides of a sleeve on the side turned away is sleeveCover's.)
  */
 
 /** A pixel at least this opaque lets nothing behind it through to speak of. */
@@ -15,7 +16,7 @@ const SOLID_ALPHA = 224
 /** The two meet in a row where they are no further apart than this share of the sleeve's width, its widest. */
 const TOUCH = 0.02
 /**
- * How far in under the garment the arm's edge is kept, times the turn's sine: the first share of that width, but no
+ * How far in under the garment the arm's edge is kept on the side turned toward the viewer, times the turn's sine: the first share of that width, but no
  * more than the second of its width there, or its narrow top would be bent at the shoulder.
  */
 const LAP = [0.2, 0.25] as const
@@ -139,7 +140,7 @@ export function joinedSleeveX(
   // Outward from the garment's edge: where the arm's own is now, and where it may be at most.
   const edge = arm + armOffset
   const now = side * (edge - turned)
-  const kept = Math.max(0, side * (arm - seam.garment[vertex])) - Math.min(LAP[0] * seam.widest, LAP[1] * width) * Math.abs(amount)
+  const kept = Math.max(0, side * (arm - seam.garment[vertex])) - Math.min(LAP[0] * seam.widest, LAP[1] * width) * Math.max(0, -side * amount)
   if (now <= kept) return x
   // (On past its inner edge as well, or in a mesh cell across that edge it would be drawn in too little.)
   const out = Math.max(-1, Math.min(1, (side * (x - edge)) / width))

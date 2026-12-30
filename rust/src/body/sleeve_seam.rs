@@ -1,12 +1,12 @@
-//! A standing figure's sleeve and the garment it hangs behind, on the side turned toward the viewer
-//! (`sleeveSeam.ts`). The two were cut from one picture and may meet edge to edge with nothing painted under.
-//! Turning, the garment rounds her chest as well as her trunk, and the arm, a coarser mesh, does not follow it to
-//! the pixel: they part, and what is behind her shows through at the armpit. So the arm's inner edge is drawn in
-//! under the garment as she turns, the rest of the sleeve following the less the further out, and its outer edge
-//! not at all. (Turned away, the garment comes over the arm instead: `sleeve_cover`.)
+//! A standing figure's sleeve and the garment it hangs behind (`sleeveSeam.ts`). The two were cut from one picture
+//! and may meet edge to edge with nothing painted under. On the side turned toward the viewer the garment rounds her
+//! chest as well as her trunk, and the arm, a coarser mesh and a little behind it in a quick turn, does not follow it
+//! to the pixel: they part, and what is behind her shows through at the armpit. So wherever the arm's inner edge would
+//! part from the garment it is drawn in under it, the rest of the sleeve following the less the further out, and its
+//! outer edge not at all. (By how far they part, not by the way she faces, so nothing snaps as she turns through the
+//! front with her arm still behind. What the garment hides of a sleeve on the side turned away is `sleeve_cover`'s.)
 
 use crate::package::Layer;
-use crate::pitch::Rotation;
 use crate::sleeve_cover::{nearest, opacity, side_of, ROWS};
 use crate::split::Art;
 
@@ -14,8 +14,9 @@ use crate::split::Art;
 const SOLID_ALPHA: u8 = 224;
 /// `TOUCH`: the two meet in a row where they are no further apart than this share of the sleeve's width, its widest.
 const TOUCH: f64 = 0.02;
-/// `LAP`: how far in under the garment the arm's edge is kept, times the turn's sine: the first share of that
-/// width, but no more than the second of its width there, or its narrow top would be bent at the shoulder.
+/// `LAP`: how far in under the garment the arm's edge is kept on the side turned toward the viewer, times the
+/// turn's sine: the first share of that width, but no more than the second of its width there, or its narrow top would
+/// be bent at the shoulder.
 const LAP: (f64, f64) = (0.2, 0.25);
 /// `MOST`: it is drawn in by no more than this share of the sleeve's width there.
 const MOST: f64 = 0.5;
@@ -126,9 +127,9 @@ impl Rows {
 }
 
 impl Seam {
-    /// Whether it holds at a vertex in a turn: on the side turned toward the viewer.
-    pub(crate) fn holds(&self, vertex: usize, rotation: &Rotation) -> bool {
-        self.share.get(vertex).is_some_and(|s| *s > 0.0) && self.side * rotation.sine < 0.0
+    /// Whether it holds at a vertex.
+    pub(crate) fn holds(&self, vertex: usize) -> bool {
+        self.share.get(vertex).is_some_and(|s| *s > 0.0)
     }
 
     /// `joinedSleeveX`: where a sleeve's point drawn at `x` in the turn goes to keep it joined to the garment:
@@ -144,7 +145,7 @@ impl Seam {
         // Outward from the garment's edge: where the arm's own is now, and where it may be at most.
         let edge = arm + arm_offset;
         let now = side * (edge - turned);
-        let kept = (side * (arm - garment)).max(0.0) - (LAP.0 * self.widest).min(LAP.1 * width) * amount.abs();
+        let kept = (side * (arm - garment)).max(0.0) - (LAP.0 * self.widest).min(LAP.1 * width) * (-side * amount).max(0.0);
         if now <= kept {
             return x;
         }
