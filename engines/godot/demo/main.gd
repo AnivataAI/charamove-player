@@ -28,7 +28,7 @@ func _process(_delta: float) -> void:
 	figure.set_parameter("headYaw", at.x * 0.6)
 	figure.set_parameter("headPitch", -at.y * 0.4)
 	figure.set_parameter("gazeX", at.x)
-	figure.set_parameter("gazeY", -at.y)
+	figure.set_parameter("gazeY", at.y)
 	var smile := 1.0 if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) else 0.0
 	figure.set_parameter("eyeSmile", smile * 0.7)
 	figure.set_parameter("lipCurve", smile * 0.6)

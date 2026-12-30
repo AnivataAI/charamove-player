@@ -3,7 +3,7 @@
 This document specifies the Charamove figure package: the data a host hands to the figure player so that it can draw
 and animate a layered 2.5D figure. It is written for a third party implementing a reader or a writer.
 
-The reference implementation is Charamove Player: this repository, the package `@myriad-you/figure-player`. Where this
+The reference implementation is Charamove Player: this repository, the package `@charamove/player`. Where this
 document names a source file (for example `src/package/types.ts`), that file is normative for anything this document
 leaves out. Where the two disagree, report it: the disagreement is a defect in one of them.
 
@@ -2028,7 +2028,7 @@ figure the pose is drawn on.
 - Booleans: `breathing`, `torsoBreath`, `hairWind`, `physics`, `idleSway`, `autoBlink`, `followPointer`, `thinking`,
   `singing`, `talking`.
 
-Their ranges are `DRIVER_LIMITS` in `src/motion/driver.ts`. `docs/driver.json` (`@myriad-you/figure-player/driver.json`)
+Their ranges are `DRIVER_LIMITS` in `src/motion/driver.ts`. `docs/driver.json` (`@charamove/player/driver.json`)
 lists every field with its rest and range, and as `poseV1Key` its version 1 key where §9.3 renames it, as data for a
 host in another language; `driverManifest()` in `./contract` returns the same. `bodyLift` 1 is as far as a performance
 lifts a figure; it goes on to 2.4 for a host that asks, and each figure takes only as much as its body has to give

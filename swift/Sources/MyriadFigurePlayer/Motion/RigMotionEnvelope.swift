@@ -71,7 +71,7 @@ public enum RigMotionEnvelope {
             target.angleX = add(target.angleX,side * pitchAmount * 0.34)
             target.angleZ = add(target.angleZ,side * pitchAmount * 0.2)
             target.eyeX = add(target.eyeX,side * pitchAmount * 0.16)
-            target.eyeY = add(target.eyeY,direction * pitchAmount * 0.12)
+            target.eyeY = add(target.eyeY,-direction * pitchAmount * 0.12)
             target.body = add(target.body,direction * pitchAmount * 0.26)
             if p.armMotion {
                 target.armY = add(target.armY,pitchAmount * 0.24)

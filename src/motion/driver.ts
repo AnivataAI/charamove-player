@@ -36,7 +36,7 @@ export interface Anime25DDriver {
   maniac: number
   silly: number
   lovestruck: number
-  /** Where the irises look, −1…1: across and down the picture. */
+  /** Where the irises look, −1…1: across and down the picture (`gazeY` + is down; `headPitch` + raises the face). */
   gazeX: number
   gazeY: number
   /** The brows' height: + raises them. */
@@ -118,7 +118,7 @@ export interface Anime25DDriver {
   idleSway: boolean
   /** Blinks on their own, at a random pace and after large gaze shifts (the basic driving). */
   autoBlink: boolean
-  /** The head and eyes follow the pointer given to setPointer() (the basic driving). */
+  /** The head and eyes follow the pointer given to setPointer(), both the same way (the basic driving). */
   followPointer: boolean
   /** The figure is thinking. Not read by the stage; a driving may keep it as part of what it was asked to be. */
   thinking: boolean

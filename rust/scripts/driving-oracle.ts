@@ -34,7 +34,8 @@ type Step =
  * the silly face over a talking mouth and the maniac face (a look under each, and no blink for it, but one asked
  * for), the pointer followed in and out, a pose the envelope holds back, wide eyes, idling switched off mid-blink (a
  * blink asked for as her eyes leave off staring, its wait as asked, not as shown; a look taken with her blinks off)
- * and on again, the special eyes. Some values out of range, clamped.
+ * and on again, the special eyes, and the pointer going up and down, a long look only by head and eyes together (a
+ * blink with it). Some values out of range, clamped.
  */
 const SCRIPT: Array<[number, Step]> = [
   [1.0, { set: { headYaw: 0.6, gazeX: -0.8, gazeY: 0.3 } }],
@@ -61,8 +62,12 @@ const SCRIPT: Array<[number, Step]> = [
   [10.2, { set: { idleSway: true, autoBlink: true, followPointer: false, headYaw: -0.5, torsoTurn: 0, bodyLean: 0, headPitch: 0.4, eyeDizzy: 0.8, anger: 1 } }],
   [11.0, { set: { eyeDizzy: 0, anger: 0, eyeSqueeze: 1 } }],
   [11.5, { set: { eyeSqueeze: 0, speechless: 1, mouthRound: 0.7 } }],
+  [13.2, { set: { speechless: 0, mouthRound: 0, headYaw: 0, headPitch: 0, followPointer: true } }],
+  [13.2, { pointer: [0, 0, true] }],
+  [14.3, { pointer: [0, -0.36, true] }],
+  [15.2, { pointer: [0, 0.1, true] }],
 ]
-const SECONDS = 13.2
+const SECONDS = 15.6
 
 /** Frame lengths, repeated: steady 60, steady 30, quick 144, and frames long enough to take several substeps. */
 const RATES: Record<string, number[]> = {

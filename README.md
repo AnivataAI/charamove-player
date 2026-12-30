@@ -13,7 +13,7 @@
   English · <a href="https://github.com/Myriad-You/charamove-player/blob/main/README.zh-CN.md">简体中文</a> · <a href="https://github.com/Myriad-You/charamove-player/blob/main/README.ja.md">日本語</a>
 </p>
 
-Charamove Player draws **figures**: flat drawings split into layers, which can turn their head, blink and speak, and whose hair and clothes swing as they move. You set where the head, eyes and mouth should go, and the player works out the rest and draws each frame. The web version is the npm package [`@myriad-you/figure-player`](https://www.npmjs.com/package/@myriad-you/figure-player). Rust and Swift versions and a Godot extension are in this repository too.
+Charamove Player draws **figures**: flat drawings split into layers, which can turn their head, blink and speak, and whose hair and clothes swing as they move. You set where the head, eyes and mouth should go, and the player works out the rest and draws each frame. The web version is the npm package [`@charamove/player`](https://www.npmjs.com/package/@charamove/player). Rust and Swift versions and a Godot extension are in this repository too.
 
 > **Pre-release.** Until 1.0, exported names and data formats may change between versions.
 
@@ -40,8 +40,10 @@ The Godot extension has to be built from source and does not draw everything yet
 ## Install
 
 ```sh
-pnpm add @myriad-you/figure-player
+pnpm add @charamove/player
 ```
+
+Up to 0.5.3 the package was called `@myriad-you/figure-player`. When you move over, remove the old one: an application must have only one copy of the player.
 
 It runs in browsers with WebGL2 and has no runtime dependencies. For the native versions, follow the README in each folder; those for Rust and Swift are in Chinese.
 
@@ -50,7 +52,7 @@ It runs in browsers with WebGL2 and has no runtime dependencies. For the native 
 A figure is a `manifest.json` and an `atlas.png`. To try the player without one of your own, copy both files from the [test figure](https://github.com/Myriad-You/charamove-player/tree/main/src/fixtures/test-figure) into `public/figure/`. The page needs a `<canvas>` with a size set in CSS.
 
 ```ts
-import { FigurePlayer, isAnime25DPlayback } from '@myriad-you/figure-player'
+import { FigurePlayer, isAnime25DPlayback } from '@charamove/player'
 
 const canvas = document.querySelector('canvas')!
 const manifest = await (await fetch('/figure/manifest.json')).json()

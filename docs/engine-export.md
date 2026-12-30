@@ -153,7 +153,7 @@ play as sprite animation. `frames/index.json`:
 ### 4.1 Recording frames
 
 The frames are drawn by this player and read back from its canvas (`recordFigureFrames` in
-`src/pose/frameRecorder.ts`, exported from `@myriad-you/figure-player/workbench`). It runs in any page with
+`src/pose/frameRecorder.ts`, exported from `@charamove/player/workbench`). It runs in any page with
 WebGL2: the studio's webview, or headless Chromium from the script below. The recorder keeps its own clock (each frame
 is one tick of `1 / fps` seconds) and seeds what is left to chance, so the same package and options make the same frames
 on the same browser and GPU. A frame the same as one already made (a held pose) is written once and named again.
@@ -226,7 +226,7 @@ figure's artwork, in `figure/` and `frames/`, is not licensed by them; it stays 
 
 ### Web
 
-Use Charamove Player itself (`@myriad-you/figure-player`, the README): it reads `figure/manifest.json` and
+Use Charamove Player itself (`@charamove/player`, the README): it reads `figure/manifest.json` and
 `figure/atlas.png` directly and draws the figure live. The frames are not needed.
 
 ### Anything else
