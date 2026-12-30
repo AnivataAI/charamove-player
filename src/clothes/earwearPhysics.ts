@@ -5,7 +5,7 @@ import type {
 } from './layerAttachment'
 import type { PendulumTuning } from './partPhysics'
 import { movingPartIn, PENDULUM_DEFAULT, pendulumTuning } from './partPhysics'
-import { cutFrom } from './partSplit'
+import { cutFrom, isParted } from './partSplit'
 import { RestBrake } from './restBrake'
 
 /**
@@ -23,7 +23,8 @@ export function bindHangingPhysics(
   // A part drawn alone in its layer, or cut out to one, swings its layer; one
   // drawn with other things only marks where its host sways or is cut.
   const part = movingPartIn(playback.partProfile, source.name)
-  const own = part && (part.separate || cutFrom(source) !== undefined)
+  const alone = part?.separate && !isParted(source, playback.partProfile!.parts.indexOf(part))
+  const own = part && (alone || cutFrom(source) !== undefined)
   if (part && own && attachment && source.role === 'headwear' && cutFrom(source) === undefined) {
     // A head ornament is pinned in the hair: only what hangs from it swings.
     const from = ornamentHangStart(source, readPixels(source))

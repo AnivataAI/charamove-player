@@ -3,6 +3,7 @@ import type { Anime25DPart, Anime25DPartProfile, Anime25DPlaybackLayer } from '.
 import type { Anime25DOwnTexture } from '../render/renderer'
 import type { CroppedLayerPixels } from '../render/webglRuntime'
 import { runSteps } from '../bind/steps'
+import { resolveAnime25DLayerSemantics } from '../package/anime25dLayerSemantics'
 import { texelsFiner } from '../render/atlasSampling'
 import { createPixelTexture } from '../render/pixelTexture'
 import { isSplitPiece } from './piecePlay'
@@ -57,12 +58,21 @@ const BOX_SLACK = 0.75
 const ABOVE_ANCHOR = 0.15
 /** Where it hangs from may be lower than the inventory says, by these shares of its box. */
 const ANCHOR_DROPS = [0, 0.08, 0.16, 0.24, 0.32]
+/** A part alone in its layer covers at least this share of it, however loose the inventory's box is. */
+const ALONE_SHARE = 0.6
 /** Layers a piece may be drawn into. */
 const HOST_ROLES = new Set(['front-hair', 'back-hair', 'headwear', 'neckwear', 'neck', 'topwear', 'bottomwear', 'legwear', 'footwear', 'handwear', 'objects'])
 /** Layers that go with the head; a piece hung from the head is drawn in one of them, and only such a piece. */
 const HEAD_ROLES = new Set(['front-hair', 'back-hair', 'headwear'])
 
 const cutHosts = new WeakMap<Anime25DPlaybackLayer, string>()
+/** Layers said to be a part alone that it was cut out of, and those parts' places in the inventory: they are not them. */
+const partedHosts = new WeakMap<Anime25DPlaybackLayer, ReadonlySet<number>>()
+
+/** Whether the part at `index` of the inventory was cut out of a layer said to be it alone. */
+export function isParted(source: Anime25DPlaybackLayer, index: number): boolean {
+  return partedHosts.get(source)?.has(index) ?? false
+}
 
 /** The layer a piece's own layer was cut out of: what it hangs from. */
 export function cutFrom(source: Anime25DPlaybackLayer): string | undefined {
@@ -86,6 +96,29 @@ export function partOfLayer(profile: Anime25DPartProfile | undefined, name: stri
   return profile?.parts.find((part) => part.layer === name) ?? null
 }
 
+/**
+ * Whether a dangling part said to be alone in its layer is drawn there with other things: it covers too little of it.
+ * The inventory calls a gem on a choker the choker's layer alone, and the whole choker would swing as the gem. Not a
+ * head ornament, whose box may be only what hangs from it (ornamentHangStart), nor one given its chains. If it cannot be
+ * told apart there, it was alone after all, or as good as: the layer swings as it is said to.
+ */
+function sharesLayer(part: Readonly<Anime25DPart>, layers: readonly Anime25DPlaybackLayer[]): boolean {
+  if (!part.separate || part.motion !== 'dangle' || part.chains) return false
+  const layer = layers.find((each) => each.name === part.layer)
+  if (!layer || isSplitPiece(layer)) return false
+  const { role } = resolveAnime25DLayerSemantics(layer)
+  if (role === 'headwear' || !HOST_ROLES.has(role)) return false
+  const [x0, y0, x1, y1] = part.box
+  const w = Math.min(x1, layer.x + layer.w) - Math.max(x0, layer.x)
+  const h = Math.min(y1, layer.y + layer.h) - Math.max(y0, layer.y)
+  return Math.max(0, w) * Math.max(0, h) < ALONE_SHARE * layer.w * layer.h
+}
+
+/** Whether a part is looked for in its layer, to be cut out: one that shares it, whatever the inventory says. */
+function isLookedFor(part: Readonly<Anime25DPart>, layers: readonly Anime25DPlaybackLayer[], canvas: { width: number; height: number }): boolean {
+  return cutsOut(sharesLayer(part, layers) ? { ...part, separate: false } : part, canvas)
+}
+
 /** Whether a part is a hanging piece to cut out of the layer it shares. */
 export function cutsOut(part: Readonly<Anime25DPart>, canvas: { width: number; height: number }): boolean {
   const [x0, y0, x1, y1] = part.box
@@ -101,7 +134,7 @@ export function largestPieces(
   profile: Anime25DPartProfile | undefined,
   canvas: { width: number; height: number },
 ): Anime25DPlaybackLayer[][] {
-  return (profile?.parts ?? []).filter((part) => cutsOut(part, canvas)).map((part) => {
+  return (profile?.parts ?? []).filter((part) => isLookedFor(part, layers, canvas)).map((part) => {
     const window = pieceWindow(part)
     return layers.filter((layer) => mayHost(part, layer, layers)).flatMap((host) => {
       const x = Math.max(host.x, window[0])
@@ -706,9 +739,10 @@ export function* splitHangingPartSteps(
   read: (layer: Anime25DPlaybackLayer) => CroppedLayerPixels | null,
 ): Steps<SplitPart[]> {
   const cut: SplitPart[] = []
+  const parted = new Map<Anime25DPlaybackLayer, Set<number>>()
   const hostPixels = new Map<Anime25DPlaybackLayer, CroppedLayerPixels>()
   for (const [index, part] of (profile?.parts ?? []).entries()) {
-    if (!cutsOut(part, canvas)) continue
+    if (!isLookedFor(part, layers, canvas)) continue
     const host = hostOf(part, layers, read)
     // An inventory that hangs it from the head but finds it in the clothes (or
     // the other way) has mistaken what it is: an "earring" on the collar is a brooch.
@@ -741,8 +775,10 @@ export function* splitHangingPartSteps(
     if (source.x < window[0] || source.y < window[1] || source.x + source.w > window[2] || source.y + source.h > window[3]) continue
     hostPixels.set(host, result.host)
     cutHosts.set(source, host.name)
+    if (part.separate) parted.set(host, (parted.get(host) ?? new Set()).add(index))
     cut.push({ host, hostPixels: result.host, pixels: result.piece, source })
   }
+  for (const layer of layers) partedHosts.set(layer, parted.get(layer) ?? new Set())
   // A host cut twice keeps both cuts: each later piece reads it with the earlier ones out.
   for (const piece of cut) piece.hostPixels = hostPixels.get(piece.host) ?? piece.hostPixels
   return cut

@@ -27,6 +27,8 @@ const BOX_SLACK: f64 = 0.75;
 const ABOVE_ANCHOR: f64 = 0.15;
 const ANCHOR_DROPS: [f64; 5] = [0.0, 0.08, 0.16, 0.24, 0.32];
 const REACH_OUT: usize = 12;
+/// A part alone in its layer covers at least this share of it, however loose the inventory's box is (`ALONE_SHARE`).
+const ALONE_SHARE: f64 = 0.6;
 /// Layers a piece may be drawn into, and those that go with the head (`HOST_ROLES`, `HEAD_ROLES`).
 const HOST_ROLES: [&str; 11] = ["front-hair", "back-hair", "headwear", "neckwear", "neck", "topwear", "bottomwear", "legwear", "footwear", "handwear", "objects"];
 const HEAD_ROLES: [&str; 3] = ["front-hair", "back-hair", "headwear"];
@@ -58,6 +60,30 @@ pub(crate) fn cut_index(name: &str) -> Option<usize> {
     let rest = name.strip_prefix("part:")?;
     let digits = rest.chars().take_while(|c| c.is_ascii_digit()).count();
     (digits > 0 && rest[digits..].starts_with(':')).then(|| rest[..digits].parse().unwrap_or(usize::MAX))
+}
+
+/// Whether a dangling part said to be alone in its layer is drawn there with other things (`sharesLayer`): it covers too
+/// little of it. The inventory calls a gem on a choker the choker's layer alone, and the whole choker would swing as the
+/// gem. Not a head ornament, whose box may be only what hangs from it, nor one given its chains. If it cannot be told
+/// apart there, it was alone after all, or as good as: the layer swings as it is said to.
+fn shares_layer(part: &Part, layers: &[Layer]) -> bool {
+    if !part.separate || part.motion != PartMotion::Dangle || part.chains.is_some() || !part.valid() {
+        return false;
+    }
+    let Some(layer) = layers.iter().find(|l| part.layer.as_deref() == Some(l.name.as_str())) else { return false };
+    if crate::pieces::is_split(layer) || layer.role == "headwear" || !HOST_ROLES.contains(&layer.role.as_str()) {
+        return false;
+    }
+    let ([x, y, w, h], b) = (layer.rect(), &part.bounds);
+    let across = (b[2] as f64).min(x + w) - (b[0] as f64).max(x);
+    let down = (b[3] as f64).min(y + h) - (b[1] as f64).max(y);
+    across.max(0.0) * down.max(0.0) < ALONE_SHARE * w * h
+}
+
+/// Whether a part is looked for in its layer, to be cut out (`isLookedFor`): one that shares it, whatever the inventory
+/// says.
+fn looked_for(part: &Part, layers: &[Layer], canvas: [f64; 2]) -> bool {
+    if shares_layer(part, layers) { cuts_out(&Part { separate: false, ..part.clone() }, canvas) } else { cuts_out(part, canvas) }
 }
 
 /// A dangling part not alone in its layer and no bigger than 3% of the canvas (`cutsOut`).
@@ -105,6 +131,12 @@ pub(crate) fn split(playback: &mut Playback, pixels: &mut Pixels) {
     for layer in &mut playback.layers {
         layer.atlas.y *= scale;
         layer.atlas.h *= scale;
+    }
+    // A layer a part was cut out of is not that part alone, whatever the inventory says (`isParted`).
+    for part in cuts.iter().filter_map(|cut| cut_index(&cut.source.name)) {
+        if let Some(part) = playback.part_profile.as_mut().and_then(|p| p.parts.get_mut(part)) {
+            part.separate = false;
+        }
     }
     // Each piece drawn just after its host, the later ones over the earlier.
     let mut inserted = vec![0; playback.layers.len()];
@@ -251,7 +283,7 @@ struct Piece {
 fn cut(layers: &[Layer], parts: &[Part], canvas: [f64; 2], height: usize, read: impl Fn(&Layer) -> Option<Art>) -> Vec<Piece> {
     let mut cuts: Vec<Piece> = Vec::new();
     let mut host_pixels: HashMap<usize, Art> = HashMap::new();
-    for (index, part) in parts.iter().enumerate().filter(|(_, p)| cuts_out(p, canvas)) {
+    for (index, part) in parts.iter().enumerate().filter(|(_, p)| looked_for(p, layers, canvas)) {
         // An inventory that hangs it from the head but finds it in the clothes (or the other way)
         // has mistaken what it is.
         let Some(host_id) = host(part, layers, &read) else { continue };
@@ -989,6 +1021,31 @@ mod tests {
         assert_eq!(host(&gem(), std::slice::from_ref(&piece), &read), None);
         let class = Layer { piece: Some("neckwear".into()), ..choker };
         assert_eq!(host(&gem(), std::slice::from_ref(&class), &read), Some(0));
+    }
+
+    #[test]
+    fn a_gem_said_to_be_alone_on_a_choker_shares_it() {
+        let layer = |role: &str, piece: Option<&str>| -> Layer {
+            let layer = serde_json::json!({
+                "name": "neckwear", "role": role, "group": "body", "x": 0, "y": 0, "w": 60, "h": 60, "piece": piece,
+                "atlas": {"x": 0, "y": 0, "w": 1, "h": 1}
+            });
+            serde_json::from_value(layer).unwrap()
+        };
+        let choker = layer("neckwear", None);
+        let said = Part { separate: true, ..gem() };
+        assert!(shares_layer(&said, std::slice::from_ref(&choker)));
+        // Off its layer, it covers none of it; covering 0.6 of it or more, it is the layer's all.
+        assert!(shares_layer(&Part { bounds: vec![70.0, 70.0, 130.0, 130.0], ..said.clone() }, std::slice::from_ref(&choker)));
+        assert!(shares_layer(&Part { bounds: vec![-9.0, 0.0, 60.0, 35.0], ..said.clone() }, std::slice::from_ref(&choker)));
+        assert!(!shares_layer(&Part { bounds: vec![-9.0, 0.0, 60.0, 36.0], ..said.clone() }, std::slice::from_ref(&choker)));
+        let chains = serde_json::from_value(serde_json::json!([{ "joints": [[30, 18], [30, 44]] }])).unwrap();
+        assert!(!shares_layer(&Part { chains: Some(chains), ..said.clone() }, std::slice::from_ref(&choker)));
+        assert!(!shares_layer(&Part { motion: PartMotion::Sway, ..said.clone() }, std::slice::from_ref(&choker)));
+        assert!(!shares_layer(&Part { layer: None, ..said.clone() }, std::slice::from_ref(&choker)));
+        for other in [layer("headwear", None), layer("earwear", None), layer("neckwear", Some("neckwear:choker"))] {
+            assert!(!shares_layer(&said, &[other]));
+        }
     }
 
     #[test]

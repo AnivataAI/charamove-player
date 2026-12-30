@@ -16,6 +16,8 @@ public enum RigPartSplit {
     static let sideOpen = 0.75, minFree = 0.4, againstRows = 4, string = 16, strungShare = 0.2, hangGap = 0.08
     static let hangAspect = 0.8, seedAspect = 0.5, boxSlack = 0.75, aboveAnchor = 0.15, anchorDrops = [0,0.08,0.16,0.24,0.32], reachOut = 12
     /// Layers a piece may be drawn into, and those that go with the head (HOST_ROLES, HEAD_ROLES).
+    /// ALONE_SHARE: a part alone in its layer covers at least this share of it, however loose the inventory's box is.
+    static let aloneShare = 0.6
     static let hostRoles: Set<String> = ["front-hair","back-hair","headwear","neckwear","neck","topwear","bottomwear","legwear","footwear","handwear","objects"]
     static let headRoles: Set<String> = ["front-hair","back-hair","headwear"]
     public static let neighbours = [(-1,0),(1,0),(0,-1),(0,1)]
@@ -33,6 +35,27 @@ public enum RigPartSplit {
     public static func partOfLayer(_ profile: RigPlaybackDocument.PartProfile?, name: String) -> RigPlaybackDocument.Part? {
         if let index = cutIndex(name) { return profile.flatMap { $0.parts.indices.contains(index) ? $0.parts[index] : nil } }
         return profile?.parts.first { $0.layer == name }
+    }
+    /// sharesLayer: whether a dangling part said to be alone in its layer is drawn there with other things: it covers too
+    /// little of it. The inventory calls a gem on a choker the choker's layer alone, and the whole choker would swing as
+    /// the gem. Not a head ornament, whose box may be only what hangs from it, nor one given its chains. If it cannot be
+    /// told apart there, it was alone after all, or as good as: the layer swings as it is said to.
+    static func sharesLayer(_ part: RigPlaybackDocument.Part, layers: [RigPlaybackDocument.Layer]) -> Bool {
+        guard part.separate, part.motion == .dangle, part.chains == nil, let layer = layers.first(where: { $0.name == part.layer }) else { return false }
+        guard !RigPieces.isSplit(layer), layer.role != "headwear", hostRoles.contains(layer.role) else { return false }
+        let across: Double = min(part.box[2],layer.x + layer.w) - max(part.box[0],layer.x)
+        let down: Double = min(part.box[3],layer.y + layer.h) - max(part.box[1],layer.y)
+        return max(0,across) * max(0,down) < aloneShare * layer.w * layer.h
+    }
+    /// isLookedFor: whether a part is looked for in its layer, to be cut out: one that shares it, whatever the inventory says.
+    static func lookedFor(_ part: RigPlaybackDocument.Part, layers: [RigPlaybackDocument.Layer], canvas: RigPlaybackDocument.Size) -> Bool {
+        cutsOut(sharesLayer(part,layers: layers) ? part.shared : part,canvas: canvas)
+    }
+    /// isParted: the inventory once the parts at `cut` are out of their layers: a layer one was cut out of is not that part
+    /// alone, whatever the package says.
+    static func parted(_ profile: RigPlaybackDocument.PartProfile?, cut: [Int]) -> RigPlaybackDocument.PartProfile? {
+        guard let profile, cut.contains(where: { profile.parts.indices.contains($0) && profile.parts[$0].separate }) else { return profile }
+        return .init(version: profile.version,source: profile.source,parts: profile.parts.enumerated().map { cut.contains($0.offset) ? $0.element.shared : $0.element })
     }
     /// cutsOut: a dangling part not alone in its layer and no bigger than 3% of the canvas.
     public static func cutsOut(_ part: RigPlaybackDocument.Part, canvas: RigPlaybackDocument.Size) -> Bool {
@@ -370,7 +393,8 @@ public enum RigPartSplit {
     /// cut twice keeps both cuts: each later piece reads it with the earlier ones out. `read` gives binding pixels.
     public static func split(layers: [(id: Int, layer: RigPlaybackDocument.Layer)], profile: RigPlaybackDocument.PartProfile?, canvas: RigPlaybackDocument.Size, read: (Int) -> RigContactRaster?) -> [Cut] {
         var cuts = [Cut](), hostPixels = [Int:RigContactRaster]()
-        for (index,part) in (profile?.parts ?? []).enumerated() where cutsOut(part,canvas: canvas) {
+        let all = layers.map(\.layer)
+        for (index,part) in (profile?.parts ?? []).enumerated() where lookedFor(part,layers: all,canvas: canvas) {
             // An inventory that hangs it from the head but finds it in the clothes (or the other way) has mistaken what it is.
             guard let (hostID,host) = Self.host(part,layers: layers,read: read), (part.bone == "head") == headRoles.contains(host.role),
                   let art = hostPixels[hostID] ?? read(hostID), art.valid else { continue }
