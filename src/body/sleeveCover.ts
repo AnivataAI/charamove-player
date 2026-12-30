@@ -14,7 +14,8 @@ import { anime25DTorsoShellOffsetX } from './torsoDeformation'
  */
 
 /** Read in this many rows down the arm's drawing, as its column is. */
-const ROWS = 48
+export const SLEEVE_ROWS = 48
+const ROWS = SLEEVE_ROWS
 /** A pixel at least this opaque is drawn. */
 const DRAWN_ALPHA = 48
 /** A row is taken to be covered no further than its neighbours this many rows either way: a shirt's hem ends between two. */
@@ -40,13 +41,43 @@ export interface SleeveCoverBinding {
   share: Float32Array
 }
 
-interface CoverLayer { name: string; role: string; x: number; y: number; w: number; h: number; z?: number }
-type CoverArt = Readonly<{ width: number; height: number; pixels: Uint8ClampedArray }> | null
+export interface CoverLayer { name: string; role: string; x: number; y: number; w: number; h: number; z?: number }
+export type CoverArt = Readonly<{ width: number; height: number; pixels: Uint8ClampedArray }> | null
 
-function drawn(layer: Readonly<CoverLayer>, art: NonNullable<CoverArt>, x: number, y: number): boolean {
-  const px = Math.floor(((x - layer.x) / layer.w) * art.width)
-  const py = Math.floor(((y - layer.y) / layer.h) * art.height)
-  return px >= 0 && py >= 0 && px < art.width && py < art.height && art.pixels[(py * art.width + px) * 4 + 3] >= DRAWN_ALPHA
+/** A garment of the trunk, and how opaque it is at a point of the canvas. */
+interface Garment { layer: Readonly<CoverLayer>; at: (x: number, y: number) => number }
+
+/** The trunk's garments of those drawn over an arm. */
+export function garmentsOver(layers: readonly Readonly<CoverLayer>[], art: (layer: Readonly<CoverLayer>) => CoverArt): Garment[] {
+  const over: Garment[] = []
+  for (const layer of layers) {
+    if (layer.role !== 'topwear' || isAnime25DLiningPiece(layer.name) || !(layer.w > 1 && layer.h > 1)) continue
+    const own = art(layer)
+    if (!own || !(own.width > 0 && own.height > 0)) continue
+    over.push({ layer, at: (x, y) => {
+      const px = Math.floor(((x - layer.x) / layer.w) * own.width)
+      const py = Math.floor(((y - layer.y) / layer.h) * own.height)
+      return px >= 0 && py >= 0 && px < own.width && py < own.height ? own.pixels[(py * own.width + px) * 4 + 3] : 0
+    } })
+  }
+  return over
+}
+
+/** The side of the body an arm is on, by the garments over it: 1 toward +x. */
+export function sideOf(arm: Readonly<CoverLayer>, over: readonly Garment[]): number {
+  let from = Infinity
+  let to = -Infinity
+  for (const { layer } of over) { from = Math.min(from, layer.x); to = Math.max(to, layer.x + layer.w) }
+  return arm.x + arm.w / 2 >= (from + to) / 2 ? 1 : -1
+}
+
+/** The nearest row to `row` that has a value. */
+export function nearestRow(values: Float64Array, row: number): number {
+  for (let k = 1; k < ROWS; k += 1) {
+    if (row - k >= 0 && !Number.isNaN(values[row - k])) return row - k
+    if (row + k < ROWS && !Number.isNaN(values[row + k])) return row + k
+  }
+  return row
 }
 
 /** Reads what covers an arm drawn behind the trunk's garments, for the points in `rest`; null when nothing does. */
@@ -58,16 +89,12 @@ export function bindSleeveCover(
 ): SleeveCoverBinding | null {
   const own = art(source)
   if (!own || !(own.width > 0 && own.height > 0) || !(source.w > 1 && source.h > 1)) return null
-  const over = layers
-    .filter((layer) => layer.role === 'topwear' && !isAnime25DLiningPiece(layer.name) && layer.w > 1 && layer.h > 1)
-    .map((layer) => ({ layer, pixels: art(layer)! }))
-    .filter((entry) => entry.pixels && entry.pixels.width > 0 && entry.pixels.height > 0)
+  const over = garmentsOver(layers, art)
   if (!over.length) return null
   let from = Infinity
   let to = -Infinity
   for (const { layer } of over) { from = Math.min(from, layer.x); to = Math.max(to, layer.x + layer.w) }
-  const middle = source.x + source.w / 2
-  const side = middle >= (from + to) / 2 ? 1 : -1
+  const side = sideOf(source, over)
   from = Math.floor(from)
   to = Math.ceil(to)
   // Every edge as a distance outward from the canvas's zero, so that "inner" is the smaller on either side.
@@ -92,7 +119,7 @@ export function bindSleeveCover(
     let most = 0
     let start = Number.NaN
     for (let x = from; x <= to; x += 1) {
-      const cloth = x < to && over.some(({ layer, pixels }) => drawn(layer, pixels, x + 0.5, y))
+      const cloth = x < to && over.some((garment) => garment.at(x + 0.5, y) >= DRAWN_ALPHA)
       if (cloth && Number.isNaN(start)) start = x
       if (cloth || Number.isNaN(start)) continue
       const covered = Math.min(x, right) - Math.max(start, left)
@@ -117,19 +144,12 @@ export function bindSleeveCover(
   }
   if (!share.includes(1)) return null
   // A row with nothing over it takes the nearest one's that has, the less the further it is; one with no arm, its neighbour's arm.
-  const nearest = (values: Float64Array, row: number): number => {
-    for (let k = 1; k < ROWS; k += 1) {
-      if (row - k >= 0 && !Number.isNaN(values[row - k])) return row - k
-      if (row + k < ROWS && !Number.isNaN(values[row + k])) return row + k
-    }
-    return row
-  }
   const covered = inner.slice()
   const measured = arm.slice()
   for (let row = 0; row < ROWS; row += 1) {
-    if (Number.isNaN(measured[row])) arm[row] = measured[nearest(measured, row)]
+    if (Number.isNaN(measured[row])) arm[row] = measured[nearestRow(measured, row)]
     if (!Number.isNaN(covered[row])) continue
-    const at = nearest(covered, row)
+    const at = nearestRow(covered, row)
     edge[row] = edge[at]
     outer[row] = outer[at]
     share[row] = Math.max(0, 1 - Math.abs(row - at) / FADE_ROWS)

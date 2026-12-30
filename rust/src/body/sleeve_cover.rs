@@ -12,7 +12,7 @@ use crate::pitch::Rotation;
 use crate::split::Art;
 
 /// `ROWS`: read in this many rows down the arm's drawing, as its column is.
-const ROWS: usize = 48;
+pub(crate) const ROWS: usize = 48;
 /// `DRAWN_ALPHA`: a pixel at least this opaque is drawn.
 const DRAWN_ALPHA: u8 = 48;
 /// `NEIGHBOURS`: a row is taken to be covered no further than its neighbours this many rows either way.
@@ -47,15 +47,56 @@ pub(crate) struct Cover {
     pub(crate) share: Vec<f32>,
 }
 
-fn drawn(layer: &Layer, art: &Art, x: f64, y: f64) -> bool {
+/// How opaque a garment is at a point of the canvas.
+pub(crate) fn opacity(layer: &Layer, art: &Art, x: f64, y: f64) -> u8 {
     let [lx, ly, w, h] = layer.rect();
     let px = ((x - lx) / w * art.width as f64).floor();
     let py = ((y - ly) / h * art.height as f64).floor();
-    px >= 0.0 && py >= 0.0 && px < art.width as f64 && py < art.height as f64 && art.pixels[(py as usize * art.width + px as usize) * 4 + 3] >= DRAWN_ALPHA
+    if px >= 0.0 && py >= 0.0 && px < art.width as f64 && py < art.height as f64 {
+        art.pixels[(py as usize * art.width + px as usize) * 4 + 3]
+    } else {
+        0
+    }
+}
+
+/// `garmentsOver`: her trunk's garments, of those drawn over an arm.
+pub(crate) fn garments<'a>(layers: &'a [Layer], art: &dyn Fn(usize) -> Option<Art>) -> Vec<(&'a Layer, Art)> {
+    layers
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.role == "topwear" && !crate::shoulder::lining(&l.name) && l.w > 1.0 && l.h > 1.0)
+        .filter_map(|(i, l)| art(i).filter(|a| a.width > 0 && a.height > 0).map(|a| (l, a)))
+        .collect()
+}
+
+/// The canvas the garments span, across.
+fn span(over: &[(&Layer, Art)]) -> (f64, f64) {
+    let from = over.iter().map(|(l, _)| l.rect()[0]).fold(f64::INFINITY, f64::min);
+    let to = over.iter().map(|(l, _)| l.rect()[0] + l.rect()[2]).fold(f64::NEG_INFINITY, f64::max);
+    (from, to)
+}
+
+/// `sideOf`: the side of her body an arm is on, by the garments over it: 1 toward +x.
+pub(crate) fn side_of(arm: &Layer, over: &[(&Layer, Art)]) -> f64 {
+    let (from, to) = span(over);
+    let [x, _, w, _] = arm.rect();
+    if x + w / 2.0 >= (from + to) / 2.0 { 1.0 } else { -1.0 }
+}
+
+/// What the rows down an arm's drawing say at each of its vertices `rest`, between them smoothly.
+pub(crate) fn at_rows(values: &[f64], sign: f64, source: &Layer, rest: &[[f32; 2]]) -> Vec<f32> {
+    let [_, top, _, height] = source.rect();
+    rest.iter()
+        .map(|p| {
+            let at = ((p[1] as f64 - top) / height * ROWS as f64 - 0.5).clamp(0.0, (ROWS - 1) as f64);
+            let row = (ROWS - 2).min(at.floor() as usize);
+            (sign * (values[row] + (values[row + 1] - values[row]) * (at - row as f64))) as f32
+        })
+        .collect()
 }
 
 /// The nearest row that has a value.
-fn nearest(values: &[f64], row: usize) -> usize {
+pub(crate) fn nearest(values: &[f64], row: usize) -> usize {
     for k in 1..ROWS {
         if row >= k && !values[row - k].is_nan() {
             return row - k;
@@ -67,25 +108,18 @@ fn nearest(values: &[f64], row: usize) -> usize {
     row
 }
 
-/// `bindSleeveCover`: reads what covers an arm drawn behind her trunk's garments; none when nothing does.
-pub(crate) fn read(source: &Layer, own: Option<&Art>, layers: &[Layer], art: &dyn Fn(usize) -> Option<Art>) -> Option<Rows> {
+/// `bindSleeveCover`: reads what covers an arm drawn behind her trunk's garments (`over`); none when nothing does.
+pub(crate) fn read(source: &Layer, own: Option<&Art>, over: &[(&Layer, Art)]) -> Option<Rows> {
     let own = own.filter(|a| a.width > 0 && a.height > 0)?;
     let [sx, sy, sw, sh] = source.rect();
     if !(sw > 1.0 && sh > 1.0) {
         return None;
     }
-    let over: Vec<(&Layer, Art)> = layers
-        .iter()
-        .enumerate()
-        .filter(|(_, l)| l.role == "topwear" && !crate::shoulder::lining(&l.name) && l.w > 1.0 && l.h > 1.0)
-        .filter_map(|(i, l)| art(i).filter(|a| a.width > 0 && a.height > 0).map(|a| (l, a)))
-        .collect();
     if over.is_empty() {
         return None;
     }
-    let from = over.iter().map(|(l, _)| l.rect()[0]).fold(f64::INFINITY, f64::min);
-    let to = over.iter().map(|(l, _)| l.rect()[0] + l.rect()[2]).fold(f64::NEG_INFINITY, f64::max);
-    let side = if sx + sw / 2.0 >= (from + to) / 2.0 { 1.0 } else { -1.0 };
+    let side = side_of(source, over);
+    let (from, to) = span(over);
     let (from, to) = (from.floor() as i64, to.ceil() as i64);
     let mut inner = vec![f64::NAN; ROWS];
     let mut outer = vec![f64::NAN; ROWS];
@@ -104,7 +138,7 @@ pub(crate) fn read(source: &Layer, own: Option<&Art>, layers: &[Layer], art: &dy
         let mut most = 0.0;
         let mut start: Option<f64> = None;
         for x in from..=to {
-            let cloth = x < to && over.iter().any(|(l, a)| drawn(l, a, x as f64 + 0.5, y));
+            let cloth = x < to && over.iter().any(|(l, a)| opacity(l, a, x as f64 + 0.5, y) >= DRAWN_ALPHA);
             let x = x as f64;
             match (cloth, start) {
                 (true, None) => start = Some(x),
@@ -166,16 +200,7 @@ pub(crate) fn read(source: &Layer, own: Option<&Art>, layers: &[Layer], art: &dy
 impl Rows {
     /// The same at the arm's vertices `rest`.
     pub(crate) fn bind(&self, source: &Layer, rest: &[[f32; 2]]) -> Cover {
-        let [_, top, _, height] = source.rect();
-        let at = |values: &[f64], sign: f64| {
-            rest.iter()
-                .map(|p| {
-                    let at = ((p[1] as f64 - top) / height * ROWS as f64 - 0.5).clamp(0.0, (ROWS - 1) as f64);
-                    let row = (ROWS - 2).min(at.floor() as usize);
-                    (sign * (values[row] + (values[row + 1] - values[row]) * (at - row as f64))) as f32
-                })
-                .collect()
-        };
+        let at = |values: &[f64], sign: f64| at_rows(values, sign, source, rest);
         Cover { side: self.side, inner: at(&self.inner, self.side), outer: at(&self.outer, self.side), arm: at(&self.arm, self.side), share: at(&self.share, 1.0) }
     }
 }

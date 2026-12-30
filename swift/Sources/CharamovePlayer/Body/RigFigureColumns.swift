@@ -55,9 +55,11 @@ public enum RigFigureColumns {
         public let reach: [Float]?
         /// Such an arm's part under the garment over it (RigSleeveCover).
         public var cover: RigSleeveCover.Binding? = nil
+        /// Where such an arm meets that garment (RigSleeveSeam).
+        public var seam: RigSleeveSeam.Binding? = nil
 
         func fits(_ count: Int) -> Bool {
-            [axis, depth, round, trunk ?? axis, reach ?? axis].allSatisfy { $0.count == count && $0.allSatisfy(\.isFinite) } && middleX.isFinite && (cover?.fits(count) ?? true)
+            [axis, depth, round, trunk ?? axis, reach ?? axis].allSatisfy { $0.count == count && $0.allSatisfy(\.isFinite) } && middleX.isFinite && (cover?.fits(count) ?? true) && (seam?.fits(count) ?? true)
         }
         /// Its vertex's share of the trunk's cylinder (none for what is not a leg).
         func trunkShare(_ vertex: Int) -> Double { trunk.map { vertex < $0.count ? Double($0[vertex]) : 0 } ?? 0 }
@@ -300,7 +302,11 @@ public enum RigFigureColumns {
         let hemY = source.role == "legwear" ? ground.flatMap { pairHem(source,layers: layers,art: { art($0) },ground: $0) } : nil
         var column = bind(rest: rest,box: source.box,art: art(nil),ground: arm ? nil : ground.map { .init(hipY: $0.hipY,groundY: $0.groundY,hemY: hemY) },
                     whole: arm && drawnBehind(layers,source: source,role: "topwear"),shoe: source.role == "footwear")
-        if column?.whole == true { column!.cover = RigSleeveCover.bind(rest: rest,source: source,own: art(nil),layers: layers,art: { art($0) }) }
+        if column?.whole == true {
+            let own = art(nil)
+            column!.cover = RigSleeveCover.bind(rest: rest,source: source,own: own,layers: layers,art: { art($0) })
+            column!.seam = RigSleeveSeam.bind(rest: rest,source: source,own: own,layers: layers,art: { art($0) })
+        }
         return column
     }
 

@@ -334,13 +334,21 @@ public enum RigSecondaryDeformation {
                     RigTorso.figureSleeveOffsetX(x, column: own, profile: f.torsoProfile, rotation: onBody, blend: f.torsoShellBlend, depthScale: frontDepth, behindAt: behindAt)
                 }
                 let offset = sleeve(rest.x, column)
+                // The arm's own edge `at` rest, in the turn.
+                func edge(_ at: Float) -> Double {
+                    let own = RigFigureColumns.edgeOffsetX(Double(at), vertex: vertex, column: figureColumn, profile: f.torsoProfile, rotation: rotation, blend: f.torsoShellBlend)
+                    return sleeve(Double(at), own)
+                }
+                p.x += offset
                 // On the side turned away, what the garment over it hides of the sleeve stays under it.
                 if let cover = figureColumn.cover, cover.holds(vertex, onBody) {
-                    let edge = Double(cover.arm[vertex])
-                    let edgeOffset = sleeve(edge, RigFigureColumns.edgeOffsetX(edge, vertex: vertex, column: figureColumn, profile: f.torsoProfile, rotation: rotation, blend: f.torsoShellBlend))
-                    p.x += RigSleeveCover.place(rest.x + offset, vertex: vertex, cover: cover, armOffset: edgeOffset, profile: f.torsoProfile, rotation: onBody, blend: f.torsoShellBlend, depthScale: frontDepth) - rest.x
-                } else {
-                    p.x += offset
+                    p.x += RigSleeveCover.place(rest.x + offset, vertex: vertex, cover: cover, armOffset: edge(cover.arm[vertex]), profile: f.torsoProfile, rotation: onBody, blend: f.torsoShellBlend, depthScale: frontDepth) - rest.x - offset
+                }
+                // And its edge stays joined to that garment (which rounds the chest as well), wherever it would part from it.
+                if let seam = figureColumn.seam, seam.holds(vertex) {
+                    let garment = SIMD2(Double(seam.garment[vertex]), rest.y)
+                    let turned = RigTorso.project(garment, profile: f.torsoProfile, rotation: onBody, blend: f.torsoShellBlend, chest: f.torsoChestShape, volumeScale: f.chestVolumeScale, depthScale: frontDepth)
+                    p.x += RigSleeveSeam.place(rest.x + offset, vertex: vertex, seam: seam, armOffset: edge(seam.arm[vertex]), turned: turned.x, amount: onBody.yawSine * f.torsoShellBlend) - rest.x - offset
                 }
             } else {
                 p.x += RigTorso.offsetX(RigTorso.sleeveAnchor(b.handwearAnchorX, profile: f.torsoProfile), profile: f.torsoProfile, rotation: rotation, blend: f.torsoShellBlend * RigTorso.sleeveTransmission)

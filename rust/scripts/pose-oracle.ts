@@ -361,7 +361,7 @@ const CASES: Case[] = [
   },
   {
     // Her top a cardigan's panel over the inner side of an arm drawn behind it, a charm on the sleeve there: turned away, the
-    // sleeve and what is on it stay under the panel; turned toward you they are the arm's.
+    // sleeve and what is on it stay under the panel; turned toward you they are the arm's, its edge kept joined to it.
     name: 'turned, a sleeve under an open panel',
     figure: TEST,
     changes: [
