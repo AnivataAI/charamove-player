@@ -1,5 +1,5 @@
-; The MyriadFigure plugin's demo: the test figure, looking toward the pointer. Run engines/godot/stage.sh first: it
-; builds the plugin into addons/myriad_figure/bin/ and copies the test figure into figure/.
+; The CharamoveFigure plugin's demo: the test figure, looking toward the pointer. Run engines/godot/stage.sh first: it
+; builds the plugin into addons/charamove_figure/bin/ and copies the test figure into figure/.
 
 config_version=5
 

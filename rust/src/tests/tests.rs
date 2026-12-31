@@ -2934,7 +2934,7 @@ fn her_blinks_keep_the_typescript_clock() {
     }
 }
 
-/// The same package written as version 8 (myriad-figure-player `docs/format.md`): its identity in
+/// The same package written as version 8 (charamove-player `docs/format.md`): its identity in
 /// `credits`, the axes of its pose corrections renamed.
 pub(crate) fn as_eight(manifest: &[u8]) -> serde_json::Value {
     let mut m: serde_json::Value = serde_json::from_slice(manifest).unwrap();
@@ -4925,7 +4925,7 @@ fn the_stage_given_a_driver_settles_her_where_it_says() {
 fn the_stage_is_drawn_premultiplied_and_centred() {
     let Some((_one_at_a_time, device, queue)) = gpu() else {
         // CI sets this, so a GPU it cannot find fails instead of passing unseen.
-        assert!(std::env::var_os("MYRIAD_REQUIRE_GPU").is_none(), "MYRIAD_REQUIRE_GPU is set and no GPU adapter was found");
+        assert!(std::env::var_os("CHARAMOVE_REQUIRE_GPU").is_none(), "CHARAMOVE_REQUIRE_GPU is set and no GPU adapter was found");
         eprintln!("no GPU here; skipped");
         return;
     };
@@ -4969,7 +4969,7 @@ fn the_stage_is_drawn_premultiplied_and_centred() {
 #[test]
 fn a_layer_a_cloth_is_lifted_off_is_drawn_behind_her_face_without_it() {
     let Some((_one_at_a_time, device, queue)) = gpu() else {
-        assert!(std::env::var_os("MYRIAD_REQUIRE_GPU").is_none(), "MYRIAD_REQUIRE_GPU is set and no GPU adapter was found");
+        assert!(std::env::var_os("CHARAMOVE_REQUIRE_GPU").is_none(), "CHARAMOVE_REQUIRE_GPU is set and no GPU adapter was found");
         eprintln!("no GPU here; skipped");
         return;
     };
@@ -5030,7 +5030,7 @@ fn a_layer_a_cloth_is_lifted_off_is_drawn_behind_her_face_without_it() {
 #[test]
 fn the_atlas_on_the_gpu_is_the_packages_own_size_and_her_painted_mouth_its_own_picture() {
     let Some((_one_at_a_time, device, queue)) = gpu() else {
-        assert!(std::env::var_os("MYRIAD_REQUIRE_GPU").is_none(), "MYRIAD_REQUIRE_GPU is set and no GPU adapter was found");
+        assert!(std::env::var_os("CHARAMOVE_REQUIRE_GPU").is_none(), "CHARAMOVE_REQUIRE_GPU is set and no GPU adapter was found");
         eprintln!("no GPU here; skipped");
         return;
     };
@@ -5123,7 +5123,7 @@ fn the_atlas_on_the_gpu_is_the_packages_own_size_and_her_painted_mouth_its_own_p
 #[test]
 fn a_piece_cut_out_of_a_layer_is_drawn_from_its_own_picture_without_levels() {
     let Some((_one_at_a_time, device, queue)) = gpu() else {
-        assert!(std::env::var_os("MYRIAD_REQUIRE_GPU").is_none(), "MYRIAD_REQUIRE_GPU is set and no GPU adapter was found");
+        assert!(std::env::var_os("CHARAMOVE_REQUIRE_GPU").is_none(), "CHARAMOVE_REQUIRE_GPU is set and no GPU adapter was found");
         eprintln!("no GPU here; skipped");
         return;
     };

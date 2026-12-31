@@ -1,4 +1,4 @@
-//! Charamove Player's native core (`myriad_figure_player::FigureCore`) behind a C interface, for a game engine's plugin
+//! Charamove Player's native core (rust/, `FigureCore`) behind a C interface, for a game engine's plugin
 //! or any program that can call C. The interface is include/charamove_player.h, with what a host has to know of
 //! errors, memory and threads; this file is its functions, one for one. Nothing here is any engine's.
 
@@ -11,7 +11,7 @@ mod figure;
 
 use abi::{BAD_PACKAGE, BROKEN, INVALID_ARGUMENT, OK, Status};
 use figure::{Figure, c_text, parameters};
-use myriad_figure_player::RigError;
+use figure_player::RigError;
 
 #[cfg(not(panic = "unwind"))]
 compile_error!("a panic is caught at the interface: build with panic = \"unwind\"");
@@ -118,7 +118,7 @@ pub extern "C" fn charamove_abi_version() -> u32 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn charamove_version() -> *const c_char {
-    static VERSION: std::sync::LazyLock<CString> = std::sync::LazyLock::new(|| c_text(myriad_figure_player::VERSION));
+    static VERSION: std::sync::LazyLock<CString> = std::sync::LazyLock::new(|| c_text(figure_player::VERSION));
     VERSION.as_ptr()
 }
 

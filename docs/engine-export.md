@@ -2,7 +2,7 @@
 
 A figure goes to a game engine as a **bundle**: the figure package as it is (docs/format.md), the list of
 parameters that move it, optionally the figure pre-drawn as sequence frames, and the player's license, in one folder
-or zip. One program writes bundles, the Rust crate in `export/` (`myriad_figure_export`), so the studio, scripts and
+or zip. One program writes bundles, the Rust crate in `export/` (`charamove_export`), so the studio, scripts and
 CI make the same bundle from the same package.
 
 Why our own bundle and not a generic 2D skeleton format: a figure is not bones and slots. Its head turns by turn
@@ -109,7 +109,7 @@ it; a host may remove both.
   ```json
   {
     "version": 1,
-    "core": "myriad-figure-player (rust/), FigureCore",
+    "core": "charamove-player (rust/), FigureCore",
     "unsupported": [{ "name": "gesture-arms", "about": "…", "numbers": ["handWaveRateL", "…"], "switches": [] }]
   }
   ```
@@ -186,7 +186,7 @@ From a shell (Chromium from `pnpm exec playwright install chromium`):
 pnpm record-frames <package dir> <out dir> [--width W] [--height H] [--fps N] [--clips idle,blink] [--software] [--check]
 ```
 
-It writes `index.json` and the frames into the new `<out dir>`, ready for `myriad-figure-export --frames <out dir>`.
+It writes `index.json` and the frames into the new `<out dir>`, ready for `charamove-export --frames <out dir>`.
 Frames default to the package's canvas, scaled down to 768 pixels wide where it is wider, at 30 fps. The figure is
 fitted inside the frame and centred; the player draws it at most twice its canvas's size, so in a frame larger than
 that it stays that size. `--software` draws with SwiftShader, on a machine without a GPU (CI does). `--check` fails if
@@ -205,7 +205,7 @@ figure's artwork, in `figure/` and `frames/`, is not licensed by them; it stays 
 ### Godot 4
 
 - With the plugin (`engines/godot/`, its README): build it (`engines/godot/stage.sh --release`), copy
-  `engines/godot/demo/addons/myriad_figure/` into the project, add a `MyriadFigure` node and set its `package` to
+  `engines/godot/demo/addons/charamove_figure/` into the project, add a `CharamoveFigure` node and set its `package` to
   the bundle's folder (or its `figure/`). It draws the figure live with the native core (§8) and exposes every
   parameter in `parameters.json` by its `name` as a property; it blinks, breathes and sways by itself unless those
   switches are turned off. Godot 4.4 or later; for an exported game, see its README on carrying the package.
@@ -238,10 +238,10 @@ Play the frames, or read the package with the native core (§8) and draw what it
 
 ## 7. Writing a bundle
 
-From Rust (the studio links this crate by git revision, as it links `myriad-figure-edit`):
+From Rust (the studio links this crate by git revision, as it links `charamove-edit`):
 
 ```rust
-use myriad_figure_export::{ExportError, Frames, Options, Package, bundle, safe_name, write_dir, write_zip_file};
+use charamove_export::{ExportError, Frames, Options, Package, bundle, safe_name, write_dir, write_zip_file};
 
 let frames = Frames::read_dir(&frames_dir)?; // or Frames { index, files } built in memory
 let files = bundle(
@@ -270,12 +270,12 @@ bundle is called after the package's folder unless `--name` is given.
 ## 8. The native core
 
 An engine plugin does not draw with the player's renderer; it asks the Rust crate (`rust/`,
-`myriad_figure_player::FigureCore`) for each frame as numbers and draws them with the engine's own meshes and
+`charamove_player::FigureCore`) for each frame as numbers and draws them with the engine's own meshes and
 shaders. Nothing in it is any engine's: Godot's plugin wraps it first, Unity's (`engines/unity/`) the same.
 A plugin that is not in Rust calls it through its C interface, `engines/native/` (§8.1).
 
 ```rust
-use myriad_figure_player::FigureCore;
+use charamove_player::FigureCore;
 
 let mut core = FigureCore::read_for_frames(&manifest_bytes, &atlas_bytes, seed)?;
 let layout = core.layout();          // once: atlas, UVs, triangles, layers

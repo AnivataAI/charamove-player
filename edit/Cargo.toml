@@ -1,7 +1,7 @@
 [package]
-name = "myriad-figure-edit"
+name = "charamove-edit"
 version = "0.1.0"
-description = "Applies an edit record to a Myriad figure package: the one program every host saves an edited figure with."
+description = "Applies an edit record to a figure package: the one program every host saves an edited figure with."
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"

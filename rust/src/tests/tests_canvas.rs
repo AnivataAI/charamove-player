@@ -16,10 +16,10 @@ use crate::tests_pose::read_back;
 const SAMPLE_POSITIONS: [[f64; 2]; 4] = [[0.375, 0.125], [0.875, 0.375], [0.125, 0.625], [0.625, 0.875]];
 
 /// `rig` drawn with `pose` at `positions` into a `w` × `h` target, read back: straight rows of
-/// premultiplied RGBA. None where this machine has no GPU (which `MYRIAD_REQUIRE_GPU` does not allow).
+/// premultiplied RGBA. None where this machine has no GPU (which `CHARAMOVE_REQUIRE_GPU` does not allow).
 fn drawn(rig: &Rig, pose: &Pose, positions: &[[f32; 2]], (w, h): (u32, u32)) -> Option<Vec<u8>> {
     let Some((_one_at_a_time, device, queue)) = gpu() else {
-        assert!(std::env::var_os("MYRIAD_REQUIRE_GPU").is_none(), "MYRIAD_REQUIRE_GPU is set and no GPU adapter was found");
+        assert!(std::env::var_os("CHARAMOVE_REQUIRE_GPU").is_none(), "CHARAMOVE_REQUIRE_GPU is set and no GPU adapter was found");
         eprintln!("no GPU here; skipped");
         return None;
     };
@@ -188,7 +188,7 @@ fn a_vertex_is_put_on_her_canvas_where_the_webs_is() {
     // Both places of this shader where a point of her canvas is drawn, the thinking sticker's too, go by the one function.
     assert_eq!((source.matches("out.position = ").count(), source.matches("out.position = on_canvas(p);").count()), (2, 2));
     let Some((_one_at_a_time, device, queue)) = gpu() else {
-        assert!(std::env::var_os("MYRIAD_REQUIRE_GPU").is_none(), "MYRIAD_REQUIRE_GPU is set and no GPU adapter was found");
+        assert!(std::env::var_os("CHARAMOVE_REQUIRE_GPU").is_none(), "CHARAMOVE_REQUIRE_GPU is set and no GPU adapter was found");
         eprintln!("no GPU here; skipped");
         return;
     };

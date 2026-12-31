@@ -11,7 +11,7 @@ export/target/
 engines/native/target/
 engines/godot/target/
 engines/godot/demo/.godot/
-engines/godot/demo/addons/myriad_figure/bin/
+engines/godot/demo/addons/charamove_figure/bin/
 engines/godot/demo/figure/
 __pycache__/
 engines/unity/Runtime/Libraries/macOS/*.dylib

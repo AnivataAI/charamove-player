@@ -1,5 +1,5 @@
 [package]
-name = "myriad-figure-native"
+name = "charamove-native"
 version = "0.1.0"
 description = "Charamove Player's native core (rust/, FigureCore) behind a C interface: for a game engine's plugin or any program that can call C."
 edition = "2024"
@@ -16,8 +16,8 @@ crate-type = ["cdylib", "rlib"]
 doc = false
 
 [dependencies]
-# (Without its renderer: the engine draws.)
-myriad-figure-player = { path = "../../rust", default-features = false }
+# (Without its renderer: the engine draws. Under another name here: this library is itself `charamove_player`.)
+figure_player = { package = "charamove-player", path = "../../rust", default-features = false }
 serde_json = "1"
 
 [profile.release]

@@ -19,8 +19,8 @@
 //! With `LOOP` a number of seconds, what moves her by itself is to come round whole in it (`FigurePlayer::set_loop`).
 //! With `GLINTS` set, the highlights found on her jewellery and each frame's glints are written to stderr.
 
-use myriad_figure_player::package::Playback;
-use myriad_figure_player::{ATLAS_FORMAT, BasicDriving, BasicFigure, Driver, Driving, FigurePlayer, FigurePose, MotionEnvelope, Prepared, Renderer, Rig, Switches};
+use charamove_player::package::Playback;
+use charamove_player::{ATLAS_FORMAT, BasicDriving, BasicFigure, Driver, Driving, FigurePlayer, FigurePose, MotionEnvelope, Prepared, Renderer, Rig, Switches};
 use serde_json::Value;
 
 /// The basic driving, but for the thinking sticker and the jaw's boost, which it leaves at 0.
@@ -192,7 +192,7 @@ fn main() {
         renderer
     };
     let light_atlas = |renderer: &mut Renderer, [manifest, atlas]: &[Vec<u8>; 2]| {
-        let (w, h, atlas) = myriad_figure_player::light::atlas_of(manifest, atlas).unwrap();
+        let (w, h, atlas) = charamove_player::light::atlas_of(manifest, atlas).unwrap();
         if let Some(path) = std::env::var_os("LIGHT_ATLAS_OUT") {
             std::fs::write(path, &atlas).unwrap();
         }

@@ -39,7 +39,7 @@ async function pageScript(): Promise<string> {
     entryPoints: [fileURLToPath(new URL('check-gl.page.ts', import.meta.url))],
     bundle: true,
     format: 'iife',
-    globalName: 'MyriadGl',
+    globalName: 'CharamoveGl',
     platform: 'browser',
     target: 'es2022',
     write: false,
@@ -81,10 +81,10 @@ async function main(): Promise<void> {
     })
     await page.goto('http://figure.test/')
     await page.addScriptTag({ content: await pageScript() })
-    const refused = await page.evaluate('MyriadGl.webgl2()') as string | null
+    const refused = await page.evaluate('CharamoveGl.webgl2()') as string | null
     if (refused) throw new Error(`${engine}: ${refused}`)
     const request = JSON.stringify({ manifest, width: WIDTH, height: HEIGHT })
-    const report = await page.evaluate(`MyriadGl.check(${request})`) as GlReport
+    const report = await page.evaluate(`CharamoveGl.check(${request})`) as GlReport
     console.log(`${engine} on ${report.renderer}: ${report.compiled} shaders compiled (${report.sources} different), ${report.linked} programs linked`)
     console.log(`  programs: ${report.programs.join(', ')}`)
     for (const [name, changed] of Object.entries(report.lights)) console.log(`  ${name}: ${changed} pixels changed`)

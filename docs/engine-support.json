@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "core": "myriad-figure-player (rust/), FigureCore",
+  "core": "charamove-player (rust/), FigureCore",
   "unsupported": [
     {
       "name": "gesture-arms",
