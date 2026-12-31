@@ -156,6 +156,8 @@ namespace Charamove
         /// <summary>Draws a frame into the picture, `height` pixels high.</summary>
         internal void Draw(in Native.Frame frame, int height, bool bustFade)
         {
+            // Another figure's frame: its points are not as many as are read here.
+            if (frame.vertex_count != points.Length) return;
             Fit(height);
             for (var i = 0; i < points.Length; i++) points[i] = new Vector3(frame.positions[2 * i], frame.positions[2 * i + 1]);
             mesh.SetVertexBufferData(points, 0, 0, points.Length, 0, Quietly);

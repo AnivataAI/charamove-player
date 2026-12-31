@@ -330,6 +330,12 @@ namespace Charamove
                 Fail($"the native library charamove_player cannot be used (see the package's README, Building): {error.Message}");
                 return;
             }
+            catch (Exception error)
+            {
+                // Her core may be the new figure already, which the picture held is not of: neither is kept.
+                Fail($"{package.name} cannot be drawn: {error.Message}");
+                return;
+            }
             if (picture != null) next.TakeOver(picture);
             picture?.Dispose();
             picture = next;
