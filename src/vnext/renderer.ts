@@ -32,6 +32,8 @@ export interface VnextView { x: number, y: number, scale: number }
 
 /** Half a ring's front is what the drawing shows; from here on round, in radians from facing the viewer, it is painted anew. */
 const RING_FRONT = Math.PI / 3
+/** What is laid out flat once has the drawing's own front in it, and takes over from there sooner: what shade the drawing has at a shoe's edge is not paint. */
+const ONCE_FRONT = 0.7
 
 /** Half a line's width at most, in samples: every sample looks this far about it, so a view very close up has finer lines. */
 const WIDEST_PEN = 10
@@ -939,6 +941,7 @@ export class VnextRenderer {
     picture('u_behind', part.behind)
     gl.uniform1i(at.u_seenBehind!, Number(!!part.behind))
     gl.uniform1i(at.u_flanks!, Number(!!part.flanks))
+    gl.uniform1f(at.u_farOwn!, smoothstep(40, 70, turned))
     gl.uniform1f(at.u_aroundBack!, part.aroundBack ? smoothstep(6, 30, turned) : 0)
     picture('u_raised', part.raised?.picture)
     const around = part.raised?.around
@@ -1092,6 +1095,7 @@ function traitsOf({ role, material, side, hang, coat }: VnextPart, { legs }: Vne
   if (role === 'body') return TRAIT.body | TRAIT.above
   if (role === 'trunk' && material === 'cloth') return TRAIT.above
   if (role === 'pelvis' || role === 'skirt') return TRAIT.below | (legs!.trousers ? TRAIT.trousers : 0) | (role === 'pelvis' ? TRAIT.pelvis : 0)
+  if (role === 'onLeg' || role === 'onFoot') return TRAIT.onLeg
   return role === 'trunk' && (material === 'band' || material === 'garment' || material === 'ornament') ? TRAIT.worn | (isSheet({ hang, coat }) ? TRAIT.sheet : 0) : 0
 }
 
@@ -1232,8 +1236,8 @@ export function sidesOf(drawn: Float32Array, ring: number, foot: boolean, once =
     const behind = away > Math.PI / 2 + 0.01
     for (let v = i; v < side.length; v += ring) {
       side[v] = behind ? 10 + (away - Math.PI / 2) / (Math.PI / 2) : (away - RING_FRONT) / (Math.PI / 2 - RING_FRONT)
-      around[v * 2 + 1] = Math.min(1, Math.max(0, (away - RING_FRONT) / 0.12)) + (behind ? 1 : 0)
-      if ((!foot && !once) || away <= RING_FRONT) continue
+      around[v * 2 + 1] = Math.min(1, Math.max(0, (away - (once ? ONCE_FRONT : RING_FRONT)) / 0.12)) + (behind ? 1 : 0)
+      if (!once && (!foot || away <= RING_FRONT)) continue
       // A shoe has its buckle once: what stands at its edge is carried back, not the whole of it folded.
       const first = v - i
       let [low, high] = [Infinity, -Infinity]

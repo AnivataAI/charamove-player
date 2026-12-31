@@ -24,9 +24,10 @@ export const KIND = { skin: 1, cloth: 2, band: 3, garment: 4, ornament: 5, head:
  * What the search for lines and shade is told of a part besides its kind: that it is the trunk's skin, or worn on the
  * trunk over what lies close to it; that it goes on from the trunk below the waist, or is what of the trunk goes on
  * there; that this is one cloth with it whatever its colour; that it is the pelvis; that it is an arm or a hand, and on
- * which side; that it is a hand; that it is a cape; that it was taken apart from one drawing and hangs on what is worn as a sheet.
+ * which side; that it is a hand; that it is a cape; that it was taken apart from one drawing and hangs on what is worn as a sheet;
+ * that it lies on a leg or a foot and goes with it.
  */
-export const TRAIT = { body: 1, worn: 2, below: 4, above: 8, trousers: 16, pelvis: 32, onLeft: 64, onRight: 128, hand: 256, cape: 512, sheet: 1024 } as const
+export const TRAIT = { body: 1, worn: 2, below: 4, above: 8, trousers: 16, pelvis: 32, onLeft: 64, onRight: 128, hand: 256, cape: 512, sheet: 1024, onLeg: 2048 } as const
 
 /** In what is told of a part (TRAIT), from this bit on: how much nearer it is held than it is, more by as much as makes it never less than nothing. */
 export const BIAS_BIT = 16
@@ -421,6 +422,7 @@ uniform Picture u_back;
 uniform Picture u_behind; // of a skirt or a leg: its far side as it is seen from without
 uniform bool u_seenBehind;
 uniform bool u_flanks; // whether its sides are laid out flat in that picture
+uniform float u_farOwn; // how much of its far side ends where that does itself
 uniform float u_aroundBack; // how much of what of its front lies at her side is painted as its back goes on, now that she has turned
 uniform bvec3 u_has;     // a plain picture, a back, rings painted anew
 ${lit ? LIT_BODY : ''}uniform vec4 u_lifted;   // how far each arm is from hanging; the drawing x that parts them, or none below 0; its own arm's
@@ -601,8 +603,9 @@ void main() {
   vec4 own = ${read('u_picture', 'drawn')};
   float alpha = own.a;
   vec3 color = own.rgb;
-  // What is worn round her and has a picture of its back is there as far as that goes, not only as far as its front.
-  if (u_has.y && u_low.x == 0 && u_worn.x == 0 && back > 0.5 && inside(u_back, drawn)) alpha = max(alpha, texel(u_back, drawn).a);
+  // What is worn round her and has a picture of its back is there as far as that goes, not only as far as its front: once she has
+  // turned, for till then the two share an outline, and it is the front's.
+  if (u_farOwn > 0.0 && u_has.y && u_low.x == 0 && u_worn.x == 0 && back > 0.5 && inside(u_back, drawn)) alpha = max(alpha, texel(u_back, drawn).a * u_farOwn);
   // Where the coat was drawn over a skirt, the drawing's skirt has a line of the coat's edge, to be seen once that swings aside.
   if (u_aside > 0.0 && inside(u_coat, drawn)) {
     vec2 edge = vec2(texel(u_coat, drawn + vec2(3.0, 0.0)).a - texel(u_coat, drawn - vec2(3.0, 0.0)).a, texel(u_coat, drawn + vec2(0.0, 3.0)).a - texel(u_coat, drawn - vec2(0.0, 3.0)).a);
@@ -1614,6 +1617,8 @@ float shadeFrom(ivec2 at, ivec2 off, uint here, int kind) {
   if (partOf(tag) == 0 || k == ${KIND.skin} || k == ${KIND.head} || partOf(tag) == partOf(here)) return 0.0;
   // Cloth that goes on from above the waist to below it throws no shade there, nor does the seat on the legs of its trousers.
   if (is(partOf(tag), ${TRAIT.pelvis}u) && k == kind || is(partOf(here), ${TRAIT.below}u) && is(partOf(tag), ${TRAIT.above}u)) return 0.0;
+  // What lies on a leg goes with it, and its shade there is in the drawing.
+  if (is(partOf(tag), ${TRAIT.onLeg}u) && kind == ${KIND.skin}) return 0.0;
   // The hand that grows out of an arm throws none on it.
   if (k == ${KIND.hand} && kind == ${KIND.skin} && (is(partOf(here), ${TRAIT.onLeft}u) && is(partOf(tag), ${TRAIT.onLeft}u) || is(partOf(here), ${TRAIT.onRight}u) && is(partOf(tag), ${TRAIT.onRight}u))) return 0.0;
   float gap = depthOf(tag) - depthOf(here);
