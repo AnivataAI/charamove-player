@@ -305,7 +305,7 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
     strandWeights: hair.strandWeights,
     alongStrand: hair.alongStrand,
     springs: hair.springs,
-    hairHang: hair.springs ? bindHairHang(hair.springs.map(spring => spring.lengthRatio), hair.frontHair, playback.anchors.face, source.y + source.h, lowerLidY(playback.anchors), hair.frontHair ? null : backHairBesideFace(playback, readBindingPixels)) : null,
+    hairHang: hair.springs && !source.tuft ? bindHairHang(hair.springs.map(spring => spring.lengthRatio), hair.frontHair, playback.anchors.face, source.y + source.h, lowerLidY(playback.anchors), hair.frontHair ? null : backHairBesideFace(playback, readBindingPixels)) : null,
     shellMode,
     hairlinePinWeights,
     torsoShellMode,
@@ -336,7 +336,7 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
     baseRole,
     rest,
     deformed: deformationPolicy.localDynamic || swing.piecePhysics?.given ? rest.slice() : rest,
-    hairSurface: source.phys === 'hair' && ['front-hair', 'back-hair'].includes(source.role) && hair.springs && hair.alongStrand
+    hairSurface: source.phys === 'hair' && ['front-hair', 'back-hair'].includes(source.role) && !source.tuft && hair.springs && hair.alongStrand
       ? bindHairSurface(rest, swung?.indices ?? indices, hair.alongStrand, hairlinePinWeights, swung?.between)
       : undefined,
     hairTails: source.phys === 'hair' && source.role === 'back-hair' && hair.springs ? bindHairTails(rest, source.tails, swung?.between) : null,
@@ -566,7 +566,7 @@ export function bindLayerAttachments(
   shareEarringHosts(layers, playback, readBindingPixels)
   shareHatAnchor(layers, playback, readBindingPixels)
   // By what each ornament is held by in the end: a hat's pieces all by one's.
-  alignHairHangs(layers, playback.anchors)
+  alignHairHangs(layers, playback.anchors, playback.hairAsOne)
   bindHairTogether(layers, playback.anchors.face)
   for (const child of layers) {
     const sources = new Set([

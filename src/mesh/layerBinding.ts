@@ -1,4 +1,5 @@
 import type { Anime25DHairSpringBinding } from '../hair/hairPhysics'
+import type { TuftPoint } from '../hair/standingTuft'
 import type {
   Anime25DPlaybackAnchors,
   Anime25DPlaybackLayer,
@@ -13,6 +14,7 @@ import {
   hairStrandDynamics,
   rearStrandCharacters,
 } from '../hair/hairPhysics'
+import { bindStandingTuft, tuftShares } from '../hair/standingTuft'
 import { localToAtlasUv } from './atlasUv'
 import { buildGarmentMesh } from './garmentMesh'
 import { evenLayerCell, GARMENT_MESH_ROLES, resolveLayerGrid } from './layerGrid'
@@ -243,6 +245,7 @@ function bindHair(
     }
   }
   extensions.push('hair-length-dynamics')
+  if (source.tuft) return standingTuftBinding(source, source.tuft, rest, face, layerZ)
   if (frontHair) extensions.push('front-hair-upper-parallax')
   const strandCount = strands.length
   let spacing = 120
@@ -348,6 +351,19 @@ function bindHair(
       dampingScale: dynamics[index].dampingScale,
       ...(character ?? tied?.[index] ?? {}),
     })),
+  }
+}
+
+/** A tuft standing off the head: all of it by one spring, each vertex its share (standingTuft.ts). */
+function standingTuftBinding({ role, strands }: Pick<Anime25DPlaybackLayer, 'role' | 'strands'>, points: readonly TuftPoint[], rest: Float32Array, { y0, y1 }: { y0: number, y1: number }, layerZ: number) {
+  const { x, rootY } = strands[0]
+  return {
+    frontHair: role === 'front-hair',
+    frontHairParallaxScale: null,
+    strandWeights: tuftShares(rest, points, y1 - y0),
+    alongStrand: new Float32Array(rest.length / 2).fill(1),
+    bangWeights: null,
+    springs: [{ supportX: 0, supportY: 0, rootX: x, rootY, chain: createHairChain(x, rootY, x, rootY + 1, 1), tuft: bindStandingTuft(y1 - y0), phase: layerZ, lengthRatio: 1, amplitudeScale: 1, stiffnessScale: 1, dampingScale: 1 }],
   }
 }
 

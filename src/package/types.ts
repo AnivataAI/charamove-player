@@ -76,6 +76,8 @@ export interface Anime25DPlaybackLayer {
   h: number
   atlas: { x: number; y: number; w: number; h: number }
   strands: Anime25DStrand[]
+  /** A tuft standing off the head and bowed over: points along it from its root, each with its share of the sway. Its one strand's root is the bow's middle (standingTuft.ts). */
+  tuft?: [number, number, number][]
   /** The tails a layer of rear hair is tied in, which a turn of the head bends besides (docs/format.md §5.3.8; hairTails.ts). */
   tails?: Anime25DTail[]
   /** Drawn by the import tool rather than the artist; the runtime may redraw it. */
@@ -501,6 +503,8 @@ export interface Anime25DPlayback extends Anime25DPlaybackContent<PoseCorrection
   pieces?: Anime25DPieceTable
   /** Version 10 only: how its layers are drawn beyond their array order (docs/format.md §5.15). Read it with drawingOf. */
   drawing?: Anime25DDrawing
+  /** No package has it: the vNext player asks by it for short back hair to hang as one with the front hair (alignHairHangs), which the other players do not do. */
+  hairAsOne?: boolean
 }
 
 /** A package of version 8: the current version's kind and credits, without pieces. */

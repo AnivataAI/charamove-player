@@ -685,7 +685,7 @@ export function playedAs(manifest: Pick<VnextHeadManifest, 'jawAsDrawn'>, docume
 
 /** A head from its manifest, the package it names, and where that package's atlas is. */
 export function makeVnextHead(manifest: VnextHeadManifest, document: Anime25DPlaybackDocument, atlas: string): VnextHead {
-  const playback = playedAs(manifest, document)
+  const playback: Anime25DPlayback = { ...playedAs(manifest, document), hairAsOne: true }
   if (!playback.layers.some(layer => layer.role === 'face')) throw new VnextPackageError('playback', 'This head package has no face')
   const names = new Set(headLayers(playback).map(({ name }) => name))
   for (const [i, { layer, over = [], by = [], armsUnder = [], armTips = [], rests = [] }] of (manifest.ornaments ?? []).entries()) {

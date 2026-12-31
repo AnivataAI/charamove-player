@@ -1,6 +1,8 @@
 import type { HairChain, HairChainTuning } from './hairChain'
+import type { StandingTuft } from './standingTuft'
 import { breezeAt } from '../motion/loopRate'
 import { stepHairChain } from './hairChain'
+import { stepStandingTuft } from './standingTuft'
 
 const COMPOSITE_TAIL_START = 0.2
 const COMPOSITE_TAIL_END = 0.45
@@ -57,6 +59,8 @@ export interface Anime25DHairSpringBinding {
   rootX: number
   rootY: number
   chain: HairChain
+  /** One that stands sways by this in place of the chain. */
+  tuft?: StandingTuft
   phase: number
   /** The lock's length over the face's height. */
   lengthRatio: number
@@ -220,6 +224,10 @@ export function stepAnime25DHairLayerSprings(
       const breeze =
         windAmplitude * breezeAt(frame.time, spring.phase, frame.loop ?? 0)
       const wind = frame.gust ? breeze + frame.gust : breeze
+      if (spring.tuft) {
+        stepStandingTuft(spring.tuft, spring.rootX + spring.supportX, spring.rootY + spring.supportY, wind, frame.faceScale, elapsedSeconds)
+        continue
+      }
       // Longer locks swing slower, as a pendulum does.
       chainTuning.omega = base.omega * Math.sqrt(spring.stiffnessScale) * (spring.frequencyScale ?? 1)
       chainTuning.damping = base.damping * (spring.dampingRatioScale ?? 1)

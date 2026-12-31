@@ -40,6 +40,7 @@ import {
 import { hairChainOffset, hairChainTurn, LOCK_HALF_WIDTH_SHARE } from '../hair/hairChain'
 import { hairHangOffset, headRollShare } from '../hair/hairHang'
 import { keepTogether } from '../hair/hairTogether'
+import { tuftSway } from '../hair/standingTuft'
 import { followHeadBelow } from '../head/neckFollow'
 import { applyPoseCorrections } from '../head/poseCorrections'
 import { deformAnime25DShellPoint, shellTurnBlend } from '../head/shellDeformation'
@@ -620,6 +621,14 @@ export function deformAnime25DHairPoint(
     !alongStrand ||
     !frame.expression.physics
   ) {
+    return
+  }
+  const { tuft } = springs[0]
+  if (tuft) {
+    tuftSway(tuft, chainPoint)
+    const share = strandWeights[vertex] * frame.expression.fhAmp / DEFAULT_FRONT_HAIR_SWAY
+    point.x += (chainPoint.x * frame.bodyRotationCosine + chainPoint.y * frame.bodyRotationSine) * share
+    point.y += (-chainPoint.x * frame.bodyRotationSine + chainPoint.y * frame.bodyRotationCosine) * share
     return
   }
   const along = alongStrand[vertex]

@@ -350,7 +350,7 @@ export function placeAddedLayers(
     }
   }
   forget(live, gone)
-  alignHairHangs(live, context.playback.anchors)
+  alignHairHangs(live, context.playback.anchors, context.playback.hairAsOne)
   releaseCompiledGpu(context.gl, [...gone], null, null)
   added.entries = entries
   return live

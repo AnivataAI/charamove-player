@@ -99,6 +99,28 @@ test('all front hair comes to hang at one rate, and working the hangs out again 
   assert.equal(pinned.back!.kept, 1)
 })
 
+test('short back hair asked to go as one with the front hair hangs as the freest of that does, and an ornament on both holds it back no more', () => {
+  const pinned = pinnedOn(6, 6)
+  const fronts = [0.5, 2.2].map((ratio) => bindHairHang([ratio], true, FACE, 380, 170)!)
+  const layers = [
+    ...fronts.map((hairHang) => ({ source: { role: 'front-hair' }, secondaryDeformation: { hairHang } })),
+    { source: { role: 'back-hair' }, secondaryDeformation: { hairHang: pinned.back } },
+    { source: { role: 'headwear' }, attachment: { pinnedTo: pinned }, secondaryDeformation: {} },
+  ] as unknown as Parameters<typeof alignHairHangs>[0]
+  const anchors = { face: FACE, neckPivot: { x: 0, y: NECK.neckPivotY }, neckBottom: NECK.neckBottom } as unknown as Parameters<typeof alignHairHangs>[1]
+  const slowest = Math.min(...fronts.map(({ rate }) => rate))
+  alignHairHangs(layers, anchors, true)
+  const { kept, rate, free, short, bound } = pinned.back!
+  assert.equal(kept, 1)
+  assert.ok(short > 0.8 && short < 1)
+  assert.ok(Math.abs(rate - (bound!.rate + (slowest - bound!.rate) * short)) < 1e-9)
+  // Done again it starts from the hair as it was bound.
+  const once = free.slice()
+  alignHairHangs(layers, anchors, true)
+  assert.equal(pinned.back!.kept, kept)
+  assert.deepEqual(pinned.back!.free, once)
+})
+
 test('an ornament hangs with its hair where all of that hair reaches the canvas cut', () => {
   const pinned = pinnedOn(0, 6)
   const frame = { expression: { physics: true } } as unknown as Anime25DSecondaryDeformationFrame

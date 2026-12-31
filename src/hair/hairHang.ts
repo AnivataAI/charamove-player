@@ -68,6 +68,10 @@ export interface HairHang {
   kept: number
   /** How fast it comes to hang as the head tilts, rad/s, critically damped. All front hair goes at one rate (alignHairHangs). */
   rate: number
+  /** How short it is: 1 for a bob or a fringe, 0 for hair down the back. Short back hair hangs with the locks before it (hangAlike). */
+  short: number
+  /** What it was bound with, before it was fitted to other hair; absent where it was not. */
+  bound?: Readonly<Pick<HairHang, 'brow' | 'free' | 'freeTurned' | 'rate'>>
   /** The head's roll and the body's lean it hangs from by now, and how fast they go; `settled` false before the first. */
   roll: HangLag
   lean: HangLag
@@ -191,6 +195,7 @@ export function bindHairHang(
     // Tilted to the right it goes behind the face from its left side.
     most: beside ? [most(beside.right), most(beside.left)] : [Infinity, Infinity],
     kept: 1,
+    short: 1 - long,
     rate: hairHangRate(Math.max(...lengthRatios), frontHair) * (1 + (REAR_LONG_SOONER - 1) * long ** 3),
     roll: { at: 0, speed: 0 },
     lean: { at: 0, speed: 0 },
@@ -198,6 +203,25 @@ export function bindHairHang(
     x: new Float64Array(HANG_STEPS + 1),
     y: new Float64Array(HANG_STEPS + 1),
   }
+}
+
+/**
+ * Has back hair hang as the front hair beside it does, `front` being the lock that hangs freest, as far as it is short:
+ * a bob is one head of hair, and where its sides are drawn part on one layer and part on the other, each going its own
+ * way as the head tilts, they come apart along the edge between them.
+ */
+export function hangAlike(rear: HairHang, front: Readonly<HairHang>): void {
+  const { short } = rear
+  const own = rear.bound ??= { brow: rear.brow.slice(), free: rear.free.slice(), freeTurned: rear.freeTurned, rate: rear.rate }
+  const at = (values: Float64Array, y: number) => values[Math.max(0, Math.min(values.length - 1, Math.floor((y - front.heldY) / front.stepY)))]!
+  const mixed = (own: number, other: number) => own + (other - own) * short
+  for (let step = 0; step < HANG_STEPS; step++) {
+    const y = rear.heldY + rear.stepY * (step + 0.5)
+    rear.brow[step] = mixed(own.brow[step]!, at(front.brow, y))
+    rear.free[step] = mixed(own.free[step]!, at(front.free, y))
+  }
+  rear.freeTurned = mixed(own.freeTurned, front.freeTurned)
+  rear.rate = mixed(own.rate, front.rate)
 }
 
 /**

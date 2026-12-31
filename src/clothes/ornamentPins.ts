@@ -3,7 +3,7 @@ import type { HairCarryFrame, HairHang } from '../hair/hairHang'
 import type { MovedPoint } from '../mesh/attachmentMesh'
 import type { Anime25DPlaybackAnchors } from '../package/types'
 import type { Anime25DSecondaryDeformationFrame } from '../stage/secondaryDeformation'
-import { hairHangOffset, writeHairHang } from '../hair/hairHang'
+import { hairHangOffset, hangAlike, writeHairHang } from '../hair/hairHang'
 import { turnOf } from '../mesh/attachmentMesh'
 import { DEFAULT_FRONT_HAIR_SWAY, DEFAULT_REAR_HAIR_SWAY } from '../motion/driver'
 
@@ -143,15 +143,20 @@ export function hangKept({ pins }: Readonly<PinnedHair>, faceHeight: number, nec
 
 /**
  * Fits the hangs of a figure's hair to one another, once its ornaments are bound: all front hair comes to hang at one
- * rate, the slowest of them, so that a fringe and the locks beside it stay together meanwhile; and all back hair hangs
- * back only as far as the ornaments lying on both can follow. Done again it starts from the hair as it was bound.
+ * rate, the slowest of them, so that a fringe and the locks beside it stay together meanwhile; short back hair, if it is
+ * to go as `one` with them, hangs as the freest of those does (hangAlike); and all back hair hangs back only as far as the ornaments lying on both can follow. Done again it starts from the hair as it was bound.
  */
-export function alignHairHangs(layers: readonly Pick<Anime25DGpuLayer, 'source' | 'attachment' | 'secondaryDeformation'>[], anchors: Readonly<Anime25DPlaybackAnchors>): void {
+export function alignHairHangs(layers: readonly Pick<Anime25DGpuLayer, 'source' | 'attachment' | 'secondaryDeformation'>[], anchors: Readonly<Anime25DPlaybackAnchors>, one = false): void {
   const { face, neckPivot, neckBottom } = anchors
   const hangs = (role: string) => layers.flatMap(({ source, secondaryDeformation: { hairHang } }) => source.role === role && hairHang ? [hairHang] : [])
   const front = hangs('front-hair')
   const rate = Math.min(...front.map((hang) => hang.rate))
   for (const hang of front) hang.rate = rate
+  const total = (hang: HairHang) => hang.free.reduce((sum, share) => sum + share, 0)
+  const side = front.reduce<HairHang | null>((most, hang) => most && total(most) >= total(hang) ? most : hang, null)
+  if (one && side) {
+    for (const hang of hangs('back-hair')) hangAlike(hang, side)
+  }
   const kept = Math.min(1, ...layers.map(({ attachment }) =>
     attachment?.pinnedTo ? hangKept(attachment.pinnedTo, face.y1 - face.y0, { neckPivotY: neckPivot.y, neckBottom }) : 1))
   for (const hang of hangs('back-hair')) hang.kept = kept

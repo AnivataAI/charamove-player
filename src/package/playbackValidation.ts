@@ -27,6 +27,7 @@ export const MAX_NAME = 512
 export const MAX_TAG = 64
 /** The narrowest drawing the mesh grid can still cut into cells (layerBinding drops lines closer than 0.05). */
 const MIN_LAYER_EDGE = 0.5
+const MAX_TUFT_POINTS = 64
 /** The import tool finds at most ten strands in a lock. */
 const MAX_STRANDS = 32
 /** A package's part inventory lists at most 12. */
@@ -121,6 +122,7 @@ function isPlaybackLayer(value: unknown): value is Anime25DPlaybackLayer {
     isBetween(value.h, MIN_LAYER_EDGE, MAX_PLAYBACK_EDGE) &&
     isAtlasRect(value.atlas) &&
     isStrands(value.strands) &&
+    (value.tuft === undefined || isTuft(value.tuft)) &&
     (value.tails === undefined || areTails(value.tails)) &&
     (value.synthetic === undefined || typeof value.synthetic === 'boolean') &&
     (value.armVariant === undefined || isArmVariant(value.armVariant, value.w, value.h))
@@ -133,6 +135,12 @@ export function isAtlasRect(value: unknown): boolean {
     isShare(value.w) && isShare(value.h) &&
     value.w > 0 && value.h > 0 &&
     value.x + value.w <= 1 + 1e-6 && value.y + value.h <= 1 + 1e-6
+}
+
+/** Points along a tuft, each with its share of its sway. */
+function isTuft(value: unknown): boolean {
+  return Array.isArray(value) && value.length > 1 && value.length <= MAX_TUFT_POINTS && everyItem(value, point =>
+    Array.isArray(point) && point.length === 3 && isCoordinate(point[0]) && isCoordinate(point[1]) && isBetween(point[2], 0, 1))
 }
 
 /** Left to right, no two in one place: a lock's own spacing is measured between them. */

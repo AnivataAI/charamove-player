@@ -28,7 +28,7 @@ interface Lock {
   hairSurface?: { indices: Uint16Array }
   secondaryDeformation: {
     frontHair: boolean
-    springs: readonly { chain: HairChain; rootX: number; amplitudeScale: number }[] | null
+    springs: readonly { chain: HairChain; rootX: number; amplitudeScale: number; tuft?: unknown }[] | null
     strandWeights: Float32Array | null
     alongStrand: Float32Array | null
     hairlinePinWeights?: Float32Array | null
@@ -79,7 +79,7 @@ type Shares = Map<number, number>
 /** Binds the front hair's locks to one another, over her `face`; one lock alone has none to part from. */
 export function bindHairTogether(layers: readonly Lock[], face: Readonly<Face>): void {
   const faceHeight = face.y1 - face.y0
-  const locks = layers.filter(({ secondaryDeformation: { frontHair, springs, strandWeights, alongStrand } }) => frontHair && springs?.length && strandWeights && alongStrand)
+  const locks = layers.filter(({ secondaryDeformation: { frontHair, springs, strandWeights, alongStrand } }) => frontHair && springs?.length && !springs[0]!.tuft && strandWeights && alongStrand)
   for (const { secondaryDeformation } of locks) secondaryDeformation.hairTogether = null
   if (locks.length < 2) return
   const cell = CELL * faceHeight
