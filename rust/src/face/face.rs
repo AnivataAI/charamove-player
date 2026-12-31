@@ -1304,6 +1304,7 @@ impl Figure {
                     Collar::Front { contact, .. } => (*contact, true),
                 }),
                 chest: frame.chest.as_ref().filter(|_| part.topwear),
+                bust: frame.chest.as_ref(),
                 // A sleeve shrugs up with her arms (`swingArm`: 8 px at full `armY`).
                 shrug: (part.torso == Some(TorsoMode::Sleeve)).then(|| c.d[Key::armY] as f32 * 8.0 * c.f),
                 center: (cx, cy),
@@ -1514,16 +1515,23 @@ impl Figure {
                             let (x, depth) = (r[0] as f64, c.depth(t, r[1]));
                             let sleeve = |x: f64, own: f64| torso::figure_sleeve_offset_x(x, own, t, &on, *blend, depth, column.whole.then_some(column.middle_x));
                             let offset = sleeve(x, own);
+                            // The arm's own edge `at` rest, in the turn.
+                            let edge = |at: f32| sleeve(at as f64, column.edge_offset_x(at as f64, v, t, &arm, *blend));
+                            let mut across = offset;
                             // On the side turned away, what the garment over it hides of the sleeve stays under it.
-                            match column.cover.as_ref().filter(|cover| cover.holds(v, &on)) {
-                                Some(cover) => {
-                                    let edge = cover.arm[v] as f64;
-                                    let edge_offset = sleeve(edge, column.edge_offset_x(edge, v, t, &arm, *blend));
-                                    let garment = |x: f64| x + torso::offset_by([x, 0.0], t, &on, *blend, None, depth);
-                                    (cover.place(x + offset, v, edge_offset, garment) - x) as f32
-                                }
-                                None => offset as f32,
+                            if let Some(cover) = column.cover.as_ref().filter(|cover| cover.holds(v, &on)) {
+                                let garment = |x: f64| x + torso::offset_by([x, 0.0], t, &on, *blend, None, depth);
+                                across += cover.place(x + offset, v, edge(cover.arm[v]), garment) - x - offset;
                             }
+                            // And its edge stays joined to that garment (which rounds her chest as well), wherever it
+                            // would part from it.
+                            if let Some(seam) = column.seam.as_ref().filter(|seam| seam.holds(v)) {
+                                let garment = seam.garment[v] as f64;
+                                let bust = body.bust.and_then(|c| c.shape.as_ref().map(|s| (s, c.volume, 1.0)));
+                                let turned = garment + torso::offset_by([garment, r[1] as f64], t, &on, *blend, bust, depth);
+                                across += seam.place(x + offset, v, edge(seam.arm[v]), turned, on.sine * *blend) - x - offset;
+                            }
+                            across as f32
                         }
                         None => torso::offset_by([torso::sleeve_anchor(self.sleeve_x.unwrap_or(cx) as f64, t), 0.0], t, &arm, *blend * torso::SLEEVE, None, 1.0) as f32,
                     }
@@ -1626,6 +1634,8 @@ struct OnBody<'a> {
     /// A collar's: whether it follows her neck up its contour, and whether it is the front.
     collar: Option<(bool, bool)>,
     chest: Option<&'a ChestFrame>,
+    /// Her chest whatever this is, for what follows the clothes over it.
+    bust: Option<&'a ChestFrame>,
     shrug: Option<f32>,
     center: (f32, f32),
     standing: bool,

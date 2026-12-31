@@ -166,6 +166,73 @@ private func near(_ a: Double, _ b: Any?, _ what: String) {
     }
 }
 
+@Test func aSleeveStaysJoinedToTheGarmentOverItAsOnTheWeb() throws {
+    let oracle = try figureOracle()
+    let torso = RigTorsoProfile(enabled: true, blend: 1, centerX: 150, radiusX: 28, radiusZ: 21, yawFollowScale: nil, neckDepth: 0.25)
+    let garment = Columns.Limb(name: "topwear", role: "topwear", x: 80, y: 100, w: 140, h: 60, z: 2)
+    func soft(_ width: Int, _ height: Int, _ alpha: (Int, Int) -> UInt8) -> RigContactRaster {
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        for y in 0..<height { for x in 0..<width { pixels[(y * width + x) * 4 + 3] = alpha(x, y) } }
+        return .init(width: width, height: height, pixels: pixels)
+    }
+    let cloth = soft(140, 60) { x, _ in (20..<100).contains(x) ? 255 : x == 19 || x == 100 ? 100 : 0 }
+    func reach(_ y: Int) -> Int {
+        if y < 14 { return 40 }
+        if y < 26 { return 48 }
+        if y < 32 { return 39 }
+        return y < 38 ? 33 : 44
+    }
+    let wants = try #require(oracle["seam"] as? [[String: Any]])
+    #expect(wants.count == 2)
+    for (name, want) in zip(["handwear-L", "handwear-R"], wants) {
+        let right = name == "handwear-R"
+        let source = Columns.Limb(name: name, role: "handwear", x: right ? 160.375 : 60, y: 110, w: 60, h: 90, z: 1)
+        let arm = soft(60, 90) { x, y in
+            let from = right ? 59 - x : x
+            if y < 3 || from < 4 { return 0 }
+            if from < reach(y) { return 255 }
+            return from < 58 && (14..<26).contains(y) ? 90 : 0
+        }
+        let numbers = try #require(want["points"] as? [Any]).map { Float(oracleNumber($0)) }
+        let points = stride(from: 0, to: numbers.count, by: 2).map { SIMD2(numbers[$0], numbers[$0 + 1]) }
+        let bound = Columns.bindLimb(rest: points, source: source, layers: [source, garment], art: { layer in layer?.name == "topwear" ? cloth : arm }, ground: nil)
+        let column = try #require(bound)
+        let seam = try #require(column.seam)
+        #expect(column.fits(points.count) && !column.fits(points.count + 1))
+        near(seam.side, want["side"], "\(name) side")
+        near(seam.widest, want["widest"], "\(name) widest")
+        for (key, values) in [("garment", seam.garment), ("arm", seam.arm), ("far", seam.far), ("share", seam.share)] {
+            let expected = try #require(want[key] as? [Any])
+            #expect(expected.count == values.count)
+            for (v, value) in values.enumerated() { near(Double(value), expected[v], "\(name) \(key) \(v)") }
+        }
+        let placed = try #require(want["placed"] as? [[[Any]]])
+        let turns = try #require(want["turns"] as? [[Any]])
+        for (k, yaws) in turns.enumerated() {
+            func turn(_ of: Int) -> RigTorso.Rotation {
+                let yaw = oracleNumber(yaws[of])
+                return .init(active: yaw != 0, yawSine: sin(yaw), yawCosine: cos(yaw))
+            }
+            let rotation = turn(0), behind = turn(1)
+            func sleeve(_ x: Double, _ own: Double) -> Double {
+                RigTorso.figureSleeveOffsetX(x, column: own, profile: torso, rotation: rotation, blend: 0.9, depthScale: 0.8, behindAt: column.middleX)
+            }
+            for (v, p) in points.enumerated() {
+                let x = Double(p.x)
+                let offset = sleeve(x, Columns.offsetX(x, vertex: v, column: column, profile: torso, rotation: behind, blend: 0.9))
+                near(offset, placed[k][v][0], "\(name) \(k) offset \(v)")
+                let edge = Double(seam.arm[v])
+                let edgeOffset = sleeve(edge, Columns.edgeOffsetX(edge, vertex: v, column: column, profile: torso, rotation: behind, blend: 0.9))
+                let garment = Double(seam.garment[v])
+                let turned = garment + RigTorso.offsetX(garment, profile: torso, rotation: rotation, blend: 0.9, depthScale: 0.8)
+                let at = RigSleeveSeam.place(x + offset, vertex: v, seam: seam, armOffset: edgeOffset, turned: turned, amount: rotation.yawSine * 0.9)
+                near(at - x, placed[k][v][1], "\(name) \(k) placed \(v)")
+                #expect(seam.holds(v) == (seam.share[v] > 0))
+            }
+        }
+    }
+}
+
 @Test func aLimbIsReadOffItsDrawingNotItsBox() throws {
     let rest = lattice(legBox, 12, 10)
     let column = try #require(Columns.bind(rest: rest, box: legBox, art: leaningLeg(), ground: stance))
