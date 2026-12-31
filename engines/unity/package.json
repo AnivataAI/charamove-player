@@ -1,6 +1,6 @@
 {
   "name": "com.charamove.player",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "displayName": "Charamove Player",
   "description": "Draws a Charamove figure, a 2.5D character that turns, blinks and speaks, live in a Unity scene.",
   "unity": "2022.3",
