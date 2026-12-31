@@ -266,14 +266,57 @@ function whole({ w, h }: SceneImage): { x: number, y: number, w: number, h: numb
   return { x: 0, y: 0, w, h }
 }
 
+const MOST_ACROSS = 4096
+
+/** Lays `places` in rows of `width`, each as tall as its first; how far down they go. */
+function inRows(places: readonly VnextPicture[], width: number): number {
+  let [x, y, row] = [0, 0, 0]
+  for (const place of places) {
+    if (x + place.w > width) {
+      x = 0
+      y += row
+      row = 0
+    }
+    place.u = x
+    place.v = y
+    x += place.w
+    row = Math.max(row, place.h)
+  }
+  return y + row
+}
+
+/** Lays each of `places` as high up in `width` as there is room from `from` down, none under another; how far down they go. */
+function asHighUp(places: readonly VnextPicture[], width: number, from: number): number {
+  // How far down each column is taken.
+  const taken = new Uint32Array(width).fill(from)
+  let low = from
+  for (const place of places) {
+    let [u, v] = [0, Infinity]
+    for (let x = 0; x + place.w <= width; x++) {
+      // A place begins where another ends: at the left, or where the columns change their depth.
+      if (x > 0 && taken[x] === taken[x - 1]) continue
+      let top = 0
+      for (let c = x; c < x + place.w && top < v; c++) top = Math.max(top, taken[c]!)
+      if (top < v) [u, v] = [x, top]
+    }
+    place.u = u
+    place.v = v
+    taken.fill(v + place.h, u, u + place.w)
+    low = Math.max(low, v + place.h)
+  }
+  return low
+}
+
 /** Every picture of a figure in one atlas, and again with its blood on in another of the same layout. */
 class Atlas {
-  private readonly pictures: { place: VnextPicture, image: SceneImage, from: { x: number, y: number } }[] = []
+  private readonly pictures: { place: VnextPicture, image: SceneImage, from: { x: number, y: number }, late: boolean }[] = []
+  /** Whether what is added now is laid below all else: what is made anew to go round her does not then move the drawing's own pictures, and she stands to the last bit as before. */
+  late = false
   constructor(private readonly file: Uint8Array) {}
 
   add(image: SceneImage, keep = this.shown(image)): VnextPicture {
     const place = { x: image.x + keep.x, y: image.y + keep.y, w: keep.w, h: keep.h, u: 0, v: 0 }
-    this.pictures.push({ place, image, from: keep })
+    this.pictures.push({ place, image, from: keep, late: this.late })
     return place
   }
 
@@ -288,26 +331,24 @@ class Atlas {
     return this.add(image, { x: picture.x - image.x, y: picture.y - image.y, w: picture.w, h: picture.h })
   }
 
-  /** Puts the pictures in rows, tallest first, in the narrowest width that is no narrower than the whole is tall. */
+  /**
+   * Puts the pictures in rows, tallest first, in the narrowest width that is no narrower than the whole is tall; and
+   * what is late below them, each as high up as it goes. Where rows leave too much empty, all of them go so.
+   */
   private layOut(): { width: number, height: number } {
-    const order = this.pictures.toSorted((a, b) => b.place.h - a.place.h || b.place.w - a.place.w)
-    for (let width = 512; width <= 4096; width += 256) {
-      let [x, y, row] = [0, 0, 0]
+    const order = this.pictures.toSorted((a, b) => Number(a.late) - Number(b.late) || b.place.h - a.place.h || b.place.w - a.place.w)
+    const own = order.filter(each => !each.late).map(({ place }) => place)
+    const late = order.filter(each => each.late).map(({ place }) => place)
+    for (let width = 512; width <= MOST_ACROSS; width += 256) {
       if (order.some(({ place }) => place.w > width)) continue
-      for (const { place } of order) {
-        if (x + place.w > width) {
-          x = 0
-          y += row
-          row = 0
-        }
-        place.u = x
-        place.v = y
-        x += place.w
-        row = Math.max(row, place.h)
-      }
-      if (y + row <= width) return { width, height: y + row }
+      const rows = inRows(own, width)
+      if (rows > width) continue
+      const height = asHighUp(late, width, rows)
+      if (height <= (late.length > 0 ? MOST_ACROSS : width)) return { width, height }
     }
-    throw new Error('the pictures do not fit an atlas of 4096 by 4096')
+    const height = asHighUp([...own, ...late], MOST_ACROSS, 0)
+    if (height > MOST_ACROSS) throw new Error(`the pictures do not fit an atlas of ${MOST_ACROSS} by ${MOST_ACROSS}`)
+    return { width: MOST_ACROSS, height }
   }
 
   paint(): { atlas: Pixels, blood: Pixels | null } {
@@ -616,7 +657,9 @@ function packFigure(from: string, out: string, webp: number | null): void {
     }
     part.triangles = geometry.indices(triangles, 3)
     // The legs' are kept as they are: their sides are painted past where their own shows, as far as the picture goes.
+    atlas.late = !!p.low && !!p.bow || p.key.startsWith('pendant')
     part.picture = atlas.add(p.tex!, ...(p.low || p.round || p.wholeBack ? [whole(p.tex!)] : [atlas.shown(p.tex!, p.back)]))
+    atlas.late ||= !!p.low
     // A ring's plain picture is read elsewhere than its own, so it is kept whole; others only where their own shows.
     if (p.plain && role !== 'skirt') part.plain = p.ring ? atlas.add(p.plain) : atlas.addLike(p.plain, part.picture)
     if (p.round) {
@@ -654,6 +697,7 @@ function packFigure(from: string, out: string, webp: number | null): void {
     if (p.mid !== undefined) part.split = p.mid
     if (p.neck?.length) part.neck = p.neck
     if (p.pin) part.pin = [p.pin[0], lens.height(p.pin[1], p.pin[2]), p.pin[2]]
+    atlas.late = false
     return part
   })
   const arms = ([0, 1] as const).map((side): VnextArm => {
