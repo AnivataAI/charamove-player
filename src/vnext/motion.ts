@@ -34,7 +34,7 @@ import { LegsMotion, place as placed, ringHeights, RoundLeg } from './legs'
 import { Broadly, lightFor, pixelsToMm, takesOf } from './lit'
 import { liftOver } from './lockover'
 import { MakesWay } from './makesway'
-import { cross, DEG, dot, inOrder, minus, mix, rotation, smoothstep, transform, turnAffine, turnAngle, unit } from './math'
+import { cross, DEG, dot, inOrder, minus, mix, rotation, shorterWay, smoothstep, transform, turnAffine, turnAngle, unit } from './math'
 import { besides, evenNormals, facingLight, inflate, LIGHT, lightOn, normals } from './mesh'
 import { OrnamentMotion, stiffly } from './ornament'
 import { easeVnextPose, standingPose } from './pose'
@@ -706,7 +706,7 @@ export class FigureMotion {
       hips,
       legs: posed,
       lines: posed.map((leg, side) => legs.line(side as VnextSide, leg, hips)) as [LegLine, LegLine],
-      away: Math.abs(pose.turn) + Math.abs(hip.yaw),
+      away: Math.abs(shorterWay(pose.turn, 360)) + Math.abs(hip.yaw),
       turnedLegs: bent.map(leg => Math.max(turnAngle(leg.thigh), turnAngle(leg.shin)) / DEG) as [number, number],
       turnedFeet: posed.map(leg => turnAngle(leg.foot) / DEG) as [number, number],
     }
@@ -751,7 +751,7 @@ export class FigureMotion {
     const { trunk } = this
     trunk.setPose(pose)
     this.placeOrnaments(steps * STEP, loose?.ornaments, head?.() ?? null)
-    this.turned = Math.abs(pose.turn) + Math.abs(pose.yaw) + 0.7 * Math.abs(pose.head.yaw)
+    this.turned = Math.abs(shorterWay(pose.turn, 360)) + Math.abs(pose.yaw) + 0.7 * Math.abs(pose.head.yaw)
     this.nodded = this.underHead ? Math.abs(pose.head.nod) : 0
     const carryArm = trunk.carrierAt(ARM_LEVEL)
     const carryCharm = trunk.carrierAt(CHARM_LEVEL)

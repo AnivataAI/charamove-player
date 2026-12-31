@@ -5,6 +5,7 @@
 import type { Fickle } from './clothclock'
 import type { VnextPart, VnextPlace } from './format'
 import { soft, swingOf } from './lively'
+import { shorterWay } from './math'
 import { Seats } from './seat'
 
 /** A mesh as it is worn: where its points are now, the same array from frame to frame. */
@@ -486,7 +487,7 @@ export class Dangle implements Fickle {
       const pushed = new Float64Array(count)
       const lost = 1 / (1 + rubs * h)
       const faces = Math.atan2(face.now[9]!, face.now[11]!) + turn
-      const round = (turn - state.turn) / ticks
+      const round = shorterWay(turn - state.turn) / ticks
       const [cr, sr] = [Math.cos(round), Math.sin(round)]
       const turns = Math.atan2(Math.sin(faces - state.faced[0]!), Math.cos(faces - state.faced[0]!)) / seconds
       const kick = (turns - state.faced[1]!) / ticks

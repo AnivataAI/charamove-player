@@ -115,6 +115,21 @@ test('cloth is the same to the bit however many frames are drawn, and each time'
   for (const other of ends.slice(1)) assert.deepEqual(other, ends[0])
 })
 
+test('once round is no more to cloth where the angle is told anew from the other side', () => {
+  const [on, told] = [0, 1].map((anew) => {
+    const cloth = new HangingCloth(skirt(300), PLEATED)
+    let furthest = 0
+    go(cloth, 6, (t) => {
+      const turn = 2 * Math.PI * eased(t / 4)
+      return { turn: anew && turn > Math.PI ? turn - 2 * Math.PI : turn }
+    }, () => { furthest = Math.max(furthest, Math.abs(behind(cloth, 9))) })
+    return { points: Array.from(cloth.points), furthest }
+  })
+  assert.ok(Math.abs(told!.furthest - on!.furthest) < 1e-6, `${told!.furthest} against ${on!.furthest}`)
+  const off = Math.max(...told!.points.map((v, i) => Math.abs(v - on!.points[i]!)))
+  assert.ok(off < 0.05, `${off} off`)
+})
+
 test('cloth stays out of what is under it', () => {
   const net = skirt(0.35)
   const least = (i: number) => Math.hypot(net.rest[i * 3]! - MIDDLE, net.rest[i * 3 + 2]!) - 5

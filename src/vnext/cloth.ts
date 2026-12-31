@@ -8,6 +8,7 @@ import type { Made, Material } from './fabric'
 import { Bending } from './bending'
 import { furthest, goesBack, hardlyMoves, WIDE } from './clothskin'
 import { LIVELY, make, SHEARS, standing, STANDS } from './fabric'
+import { shorterWay } from './math'
 
 /** Steps a second. */
 export const CLOTH_RATE = 480
@@ -389,7 +390,7 @@ export class HangingCloth {
       this.solid?.at(1, drive.goal)
       return
     }
-    const turned = drive.turn - this.turn
+    const turned = shorterWay(drive.turn - this.turn)
     const stands = drive.wind === 0 && hardlyMoves(goalLast, drive.goal, turned, seconds, this.net.metre)
     const still = stands && !drive.stirred && !this.whose.some(v => v > 0)
     this.turn = drive.turn

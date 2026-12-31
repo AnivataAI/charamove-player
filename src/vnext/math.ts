@@ -5,6 +5,11 @@ export type Affine = Float64Array
 
 export const DEG = Math.PI / 180
 
+/** The same turn told as the shorter way round, in what a `whole` one is: 359 degrees one way is one the other. */
+export function shorterWay(turn: number, whole = 2 * Math.PI): number {
+  return turn - whole * Math.round(turn / whole)
+}
+
 /** 0 at `a`, 1 at `b`, eased at both ends. */
 export function smoothstep(a: number, b: number, x: number): number {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)))

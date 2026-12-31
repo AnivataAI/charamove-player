@@ -12,7 +12,7 @@ import { TubeBending } from './bending'
 import { CLINGS, PRESSES } from './cloth'
 import { goesBack, hardlyMoves } from './clothskin'
 import { asFolds, LIVELY, make, standing, STANDS } from './fabric'
-import { clamp, smoothstep } from './math'
+import { clamp, shorterWay, smoothstep } from './math'
 
 /** Steps a second. */
 export const SLEEVE_RATE = 240
@@ -520,7 +520,7 @@ export class SleeveCloth {
       speed.fill(0)
     }
     if (drive.trunk) this.body?.pose(drive.trunk)
-    const turned = drive.turn - this.turn
+    const turned = shorterWay(drive.turn - this.turn)
     const still = drive.wind === 0 && drive.near === this.near && hardlyMoves(goalLast, drive.goal, turned, seconds, this.net.metre)
     this.turn = drive.turn
     const before = this.left

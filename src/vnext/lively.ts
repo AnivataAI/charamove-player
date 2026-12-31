@@ -1,6 +1,8 @@
 // What hangs small from her swings, by its true size, too little to be seen. A package may tell how many times further
 // than that it is to swing: some of that by swinging slower, the rest by being thrown harder.
 
+import { shorterWay } from './math'
+
 /** It swings no slower for it than this, in seconds there and back. */
 const SLOWEST = 0.9
 /** The livelier, the more is lost, up to this share of what would let it only just swing: past once, and then it hangs. */
@@ -25,7 +27,7 @@ export function soft(v: number, most = MOST_SWUNG): number {
  */
 export function goRound(round: Float64Array, x: number, z: number, turn: number, middle: number, anew = false): void {
   if (anew) round.set([turn, 0, 0])
-  const by = turn - round[0]!
+  const by = shorterWay(turn - round[0]!)
   round[0] = turn
   round[1]! += z * by
   round[2]! -= (x - middle) * by
