@@ -10,6 +10,13 @@ import { clamp, CURVE_STEPS, lineAt, lineOf, mix, newLine, slopeAt, smoothstep, 
 // drawing. A blink and a smile are the one motion to two lines.
 
 export type OwnEyePart = 'lash' | 'white' | 'shut' | 'smile'
+/** A piece of the lash in a layer of its own: the fold over the lid, or the lower lashes. */
+export type OwnLashPiece = 'crease' | 'lower'
+
+/** Which piece of the lash a layer of that name is; undefined for the lash itself. */
+export function ownLashPiece(name: string): OwnLashPiece | undefined {
+  return /^eyelash-(crease|lower)(?:-|$)/.exec(name)?.[1] as OwnLashPiece | undefined
+}
 
 /** The lids are closed to this share of the eye's height with `lid` 0, before they shut. */
 const SQUINT = 0.85
@@ -40,6 +47,12 @@ const WIDE_UPPER_LIFT = 0.2
 const WIDE_LOWER_DROP = 0.06
 /** Where the lids are nearer than this share of the eye's height is its corner: what the lash has under it there closes with them. */
 const CORNER_GAP = 0.5
+/** The fold over the lid is skin, not lash: closing, it stays behind by this much of the lid's way at its middle, and at its ends goes with it. */
+const CREASE_STAYS = 0.3
+/** The lashes' tips: what of the lash is this far past the outer corner, of the eye's width, or this far over the lid's edge, of its height, and further. */
+const TIP_FROM = 0.96
+const TIP_BY = 0.3
+const SPIKE_BY = 0.3
 
 export interface OwnEyeBinding {
   side: 'L' | 'R'
@@ -71,6 +84,8 @@ export interface OwnEyeNow {
   scale: number
   dropY: number
   turn: number
+  /** How far the lashes' tips are thrown up, px. */
+  tips: number
   opacity: Record<OwnEyePart, number>
 }
 
@@ -86,7 +101,7 @@ export function bindOwnEye(own: Readonly<OwnEye>, side: 'L' | 'R', eye: Anime25D
     lashWidth: own.lashWidth,
     lineWidth: own.lineWidth,
     two: own.shut !== undefined,
-    now: { open: 1, asDrawn: true, upper: newLine(), lower: newLine(), loose: 1, scale: 1, dropY: 0, turn: 0, opacity: { lash: 1, white: 1, shut: 0, smile: 0 } },
+    now: { open: 1, asDrawn: true, upper: newLine(), lower: newLine(), loose: 1, scale: 1, dropY: 0, turn: 0, tips: 0, opacity: { lash: 1, white: 1, shut: 0, smile: 0 } },
   }
 }
 
@@ -103,7 +118,7 @@ export function ownEyeShutting(open: number): number {
 }
 
 /** Takes the driver's eye for this frame. */
-export function poseOwnEye(own: OwnEyeBinding, driver: Readonly<Anime25DDriver>, faceScale: number): void {
+export function poseOwnEye(own: OwnEyeBinding, driver: Readonly<Anime25DDriver>, faceScale: number, jelly?: Readonly<{ lid: number, tips: number }>): void {
   const { now, open, lower, shut, smile, height, eye } = own
   const left = own.side === 'L'
   const lid = clamp(Math.min(left ? driver.lidL : driver.lidR, eyeTakeoverOpenLimit(eyeTakeover(driver))), 0, 1)
@@ -111,7 +126,10 @@ export function poseOwnEye(own: OwnEyeBinding, driver: Readonly<Anime25DDriver>,
   const s = share(driver.eyeSmile)
   const wide = share(driver.eyeWide)
   now.open = g
-  now.asDrawn = g === 1 && s === 0 && wide === 0
+  // Past open the lid gives and comes back; on its way it is where the driver has it.
+  const give = (jelly?.lid ?? 0) * smoothstep((g - 0.7) / 0.3)
+  now.tips = (jelly?.tips ?? 0) * height * now.loose * g
+  now.asDrawn = g === 1 && s === 0 && wide === 0 && give === 0 && now.tips === 0
   // The corners are drawn in to the line's ends late, when there is little left between the lids for them to pull along.
   const spread = 1 - (1 - g) ** 2
   now.upper.x0 = now.lower.x0 = mix(mix(shut.x0, smile.x0, s), open.x0, spread)
@@ -126,7 +144,7 @@ export function poseOwnEye(own: OwnEyeBinding, driver: Readonly<Anime25DDriver>,
   for (let i = 0; i <= CURVE_STEPS; i++) {
     const across = (2 * i / CURVE_STEPS - 1) / 1.25
     const arch = 1 - 0.55 * across * across
-    const drop = height * arch * (s * SMILE_UPPER_DROP - wide * WIDE_UPPER_LIFT)
+    const drop = height * arch * (s * SMILE_UPPER_DROP - wide * WIDE_UPPER_LIFT - give)
     const upper = mix(mix(shut.y[i]!, smile.y[i]!, s), open.y[i]! + drop, g)
     let under = lower.y[i]! + wide * height * WIDE_LOWER_DROP * arch - meets * arch
     if (s > 0) under = higher(under, smile.y[i]! + waits, rounding)
@@ -149,7 +167,7 @@ export function poseOwnEye(own: OwnEyeBinding, driver: Readonly<Anime25DDriver>,
 }
 
 /** Moves a point of one of the eye's layers, at rest at `point`, to where the eye has it this frame. */
-export function deformOwnEyePoint(own: Readonly<OwnEyeBinding>, part: OwnEyePart, point: { x: number, y: number }): void {
+export function deformOwnEyePoint(own: Readonly<OwnEyeBinding>, part: OwnEyePart, point: { x: number, y: number }, piece?: OwnLashPiece): void {
   const { now } = own
   const { upper } = now
   const rest = part === 'shut' ? own.shut : part === 'smile' ? own.smile : own.open
@@ -168,6 +186,8 @@ export function deformOwnEyePoint(own: Readonly<OwnEyeBinding>, part: OwnEyePart
     const drawn = offset * strokeScale(slopeAt(rest.y, width, at), slopeAt(upper.y, upper.x1 - upper.x0, t))
     y = upperY + drawn
     if (part === 'lash') y = upperY + (offset > 0 ? underLash(own, at, t, offset) : mix(Math.max(-own.lineWidth * 0.6, drawn), drawn, now.loose))
+    if (part === 'lash' && piece === 'crease') y += (point.y - y) * CREASE_STAYS * Math.sin(Math.PI * clamp(at, 0, 1))
+    else if (part === 'lash' && !piece && now.tips !== 0) y -= now.tips * tipOf(own, at, offset)
   }
   if (now.scale !== 1 || now.turn !== 0 || now.dropY !== 0) {
     const cx = (own.eye.x0 + own.eye.x1) / 2
@@ -181,6 +201,13 @@ export function deformOwnEyePoint(own: Readonly<OwnEyeBinding>, part: OwnEyePart
   }
   point.x = x
   point.y = y
+}
+
+/** How much of a tip a point of the lash is: 0 along the lid, 1 at the end of the wing past the outer corner, a little over the lid. */
+function tipOf(own: Readonly<OwnEyeBinding>, at: number, offset: number): number {
+  const wing = smoothstep(((own.side === 'L' ? 1 - at : at) - TIP_FROM) / TIP_BY)
+  const spike = smoothstep((-offset - own.lashWidth) / (own.height * SPIKE_BY))
+  return Math.max(wing, spike * 0.6)
 }
 
 /**

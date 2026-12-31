@@ -194,6 +194,7 @@ export class Anime25DBasicDriving implements Anime25DDriving<Anime25DBasicFigure
         working.eyeCry, working.eyeDizzy, working.eyeSqueeze,
         current.eyeCry, current.eyeDizzy, current.eyeSqueeze,
       ) > STICKER_EYES,
+      current,
     )
   }
 

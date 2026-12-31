@@ -20,7 +20,7 @@ import {
   createAnime25DDeformationChangeState,
 } from '../stage/deformationDependencies'
 import { resolveAnime25DFaceFrame } from './faceFrame'
-import { browLiftOf } from './layerDeformation'
+import { browLiftOf, hasLayeredEyes } from './layerDeformation'
 import {
   applyMouthTransitionBridge,
   compileAnime25DMouthMorphSources,
@@ -35,6 +35,8 @@ import { ownMouthBoxes } from './ownMouth'
 
 /** A package's face, measured and not yet the one shown. */
 export interface FaceBinding {
+  /** Whether the eyes are drawn in more layers than an iris and its highlight (eyeJelly.ts). */
+  layeredEyes: boolean
   anchors: Anime25DPlayback['anchors']
   mouthTransition: MouthTransitionController
   mouthMorphSources: Anime25DMouthMorphSources
@@ -119,11 +121,12 @@ export class Anime25DFaceFrames {
       time: 0,
       stickerFaceMotion: null,
     }
-    return { anchors: playback.anchors, mouthTransition, mouthMorphSources, deformationFrame, own, browsPainted: browsPaintedOverHair(playback.layers) }
+    return { layeredEyes: hasLayeredEyes(playback.layers), anchors: playback.anchors, mouthTransition, mouthMorphSources, deformationFrame, own, browsPainted: browsPaintedOverHair(playback.layers) }
   }
 
   /** Takes a measured package's face. */
   bind(binding: FaceBinding): void {
+    this.irisRebound.setLayered(binding.layeredEyes)
     this.anchors = binding.anchors
     this.mouthTransition = binding.mouthTransition
     this.mouthMorphSources = binding.mouthMorphSources
@@ -198,7 +201,7 @@ export class Anime25DFaceFrames {
       this.continuousMouth !== null,
     )
     const { own } = this
-    if (own) poseOwnFace(own, { driver: e, morph: this.mouthMorph, opacity: this.opacityFrame, jawDrop, time: t, anchors: A })
+    if (own) poseOwnFace(own, { driver: e, morph: this.mouthMorph, opacity: this.opacityFrame, jawDrop, time: t, anchors: A, jelly: this.irisRebound.jelly })
     const deformationChanges = captureAnime25DDeformationChanges(
       this.deformationChangeState,
       e,

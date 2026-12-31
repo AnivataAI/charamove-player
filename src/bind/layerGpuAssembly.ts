@@ -27,7 +27,7 @@ import { shareSurfacePatch, surfacePixels, wornSurface } from '../clothes/wornSu
 import { packageLayerOf } from '../edit/editPreview'
 import { resolveAnime25DExpressionDeformation } from '../face/expressionDeformation'
 import { bindKeyedGaze } from '../face/keyedGaze'
-import { bindAnime25DEyeFeature, isAnime25DIrisHighlight } from '../face/layerDeformation'
+import { bindAnime25DEyeFeature, irisPartOf } from '../face/layerDeformation'
 import { resolveAnime25DMouthDeformation } from '../face/mouthDeformation'
 import { bindHairHang, hairBesideFace, lowerLidY } from '../hair/hairHang'
 import { bindHairRootMotion } from '../hair/hairRootMotion'
@@ -246,7 +246,7 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
   const ownPart = ownFace && context.ownParts?.get(source.name)
   // What is drawn in an own eye: the iris it goes with, whose highlight is a layer of its own.
   const ownIris = eye && isIris(source) && source.fade === 'eyeOpen' && ownFace?.eyes?.[source.side as 'L' | 'R']
-    ? playback.layers.find(layer => layer.side === source.side && layer.role === 'irides' && !isAnime25DIrisHighlight(layer))
+    ? playback.layers.find(layer => layer.side === source.side && layer.role === 'irides' && !irisPartOf(layer))
     : undefined
   const expressionDeformationKind = resolveAnime25DExpressionDeformation(
     source,
@@ -267,8 +267,12 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
     playback.anchors.faceScale,
     current,
   )
-  if ((eyeFeatureInput?.kind === 'eye-open-iris' || eyeFeatureInput?.kind === 'eye-open-highlight') && eye) {
+  if ((eyeFeatureInput?.kind === 'eye-open-iris' || eyeFeatureInput?.kind === 'eye-open-highlight' || eyeFeatureInput?.kind === 'eye-open-part') && eye) {
     eyeFeatureInput.keyedGaze = bindKeyedGaze(playback.turnKeyforms, source, eye) ?? undefined
+    if (eyeFeatureInput.part) {
+      const iris = playback.layers.find(layer => layer.side === source.side && layer.role === 'irides' && !irisPartOf(layer))
+      if (iris) Object.assign(eyeFeatureInput, { irisRadiusX: iris.w / 2, irisRadiusY: iris.h / 2 })
+    }
     if (ownIris) {
       eyeFeatureInput.ownLids = true
       const { keyedGaze } = eyeFeatureInput

@@ -1,13 +1,15 @@
 import type { Anime25DDriver } from '../motion/driver'
 import type { Anime25DEyeAnchor, Anime25DPlaybackLayer } from '../package/types'
+import type { Anime25DEyeJelly, EyeJellyFrame, EyeJellyPart } from './eyeJelly'
 import type { Anime25DEyeTakeoverDriver } from './eyeTakeover'
 import type { KeyedGaze } from './keyedGaze'
 import { anime25DLayerNameParts, canonicalAnime25DLayerName } from '../package/anime25dLayerSemantics'
+import { eyeJellyPart } from './eyeJelly'
 import { eyeTakeover, eyeTakeoverOpenLimit } from './eyeTakeover'
 import { GAZE_REACH_X, GAZE_REACH_Y } from './keyedGaze'
 
 export type Anime25DEyeFeatureKind =
-  'eye-close' | 'eye-open-iris' | 'eye-open-highlight' | 'eye-open-lid' | 'eyebrow'
+  'eye-close' | 'eye-open-iris' | 'eye-open-highlight' | 'eye-open-part' | 'eye-open-lid' | 'eyebrow'
 
 export interface Anime25DMutablePoint {
   x: number
@@ -49,9 +51,12 @@ export interface Anime25DEyeFeatureInput {
   keyedGaze?: KeyedGaze
   /** An iris its own eye's lids cut all the way shut (ownEye.ts): it is not drawn together as they close. */
   ownLids?: boolean
-  /** An iris's half width and half height at rest, over which its middle swells. */
+  /** An iris's half width and half height at rest, over which its middle swells; of a layer lifted off one, that iris's. */
   irisRadiusX?: number
   irisRadiusY?: number
+  /** Which layer of an eye drawn in many it is (eyeJelly.ts), and which of the small glints. */
+  part?: EyeJellyPart
+  spark?: number
 }
 
 /**
@@ -66,6 +71,8 @@ export interface Anime25DIrisReboundFrame {
   highlightX?: number
   highlightY?: number
   highlightScale?: number
+  /** The motion of eyes drawn in more layers, in place of the rest. */
+  jelly?: Readonly<Pick<Anime25DEyeJelly, 'L' | 'R'>> | null
 }
 
 /** A swell is held within these, so the pupil neither turns inside out nor fills the iris. */
@@ -84,7 +91,8 @@ export function resolveAnime25DEyeFeature(
 }
   if (source.fade === 'eyeOpen' && hasEyeAnchor) {
     if (source.role !== 'irides') return 'eye-open-lid'
-    return isAnime25DIrisHighlight(source) ? 'eye-open-highlight' : 'eye-open-iris'
+    const part = irisPartOf(source)
+    return part === 'highlight' ? 'eye-open-highlight' : part ? 'eye-open-part' : 'eye-open-iris'
   }
   if (source.role === 'eyebrow') return 'eyebrow'
   return null
@@ -110,6 +118,7 @@ export function bindAnime25DEyeFeature(
     faceScale,
     expression,
     ...(kind === 'eye-open-iris' ? { irisRadiusX: source.w / 2, irisRadiusY: source.h / 2 } : {}),
+    ...(kind === 'eye-open-highlight' || kind === 'eye-open-part' ? { part: irisPartOf(source)!, spark: sparkOf(source) } : {}),
   }
 }
 
@@ -150,14 +159,16 @@ export function deformAnime25DEyeFeaturePoint(
     )
     return
   }
-  if (input.kind === 'eye-open-iris' || input.kind === 'eye-open-highlight') {
+  if (input.kind === 'eye-open-iris' || input.kind === 'eye-open-highlight' || input.kind === 'eye-open-part') {
     const eye = input.eye!
     const visible = smoothstep((eyeOpen - 0.4) / 0.6)
-    const scaleX = 1 + ((irisRebound?.x ?? 1) - 1) * visible
-    const scaleY = 1 + ((irisRebound?.y ?? 1) - 1) * visible
+    const jelly = irisRebound?.jelly?.[input.side === 'R' ? 'R' : 'L']
+    const scaleX = 1 + ((jelly?.iris.scaleX ?? irisRebound?.x ?? 1) - 1) * visible
+    const scaleY = 1 + ((jelly?.iris.scaleY ?? irisRebound?.y ?? 1) - 1) * visible
     // The highlight moves on its own, then with the iris's outline, unstretched by its middle.
-    if (input.kind === 'eye-open-highlight') glintHighlight(point, eye, input, irisRebound, visible)
-    else swellIris(point, eye, input, (irisRebound?.swell ?? 0) * visible)
+    if (jelly) slopPart(point, eye, input, jelly, visible)
+    else if (input.kind === 'eye-open-highlight') glintHighlight(point, eye, input, irisRebound, visible)
+    else if (input.kind === 'eye-open-iris') swellIris(point, eye, input, (irisRebound?.swell ?? 0) * visible)
     point.x = eye.icx + (point.x - eye.icx) * expression.irisScale * scaleX
     point.y = eye.icy + (point.y - eye.icy) * expression.irisScale * scaleY
     if (input.keyedGaze) {
@@ -209,8 +220,59 @@ export function browLiftOf(
  * player that does not know the name moves it as the iris, where it was drawn.
  */
 export function isAnime25DIrisHighlight(source: { role: string; name?: string }): boolean {
-  if (source.role !== 'irides' || !source.name) return false
-  return anime25DLayerNameParts(canonicalAnime25DLayerName(source.name)).base === 'irides-highlight'
+  return irisPartOf(source) === 'highlight'
+}
+
+/** Which layer lifted off an iris this is; null for the iris itself, and for any other layer. */
+export function irisPartOf(source: { role: string; name?: string }): EyeJellyPart | null {
+  if (source.role !== 'irides' || !source.name) return null
+  return eyeJellyPart(anime25DLayerNameParts(canonicalAnime25DLayerName(source.name)).base)
+}
+
+/** Whether a package's eyes are drawn in more layers than an iris and its highlight. */
+export function hasLayeredEyes(layers: readonly { role: string; name?: string }[]): boolean {
+  return layers.some((layer) => {
+    const part = irisPartOf(layer)
+    return part !== null && part !== 'highlight'
+  })
+}
+
+/** Which of the small glints a layer is, from 0. */
+function sparkOf(source: { name?: string }): number {
+  return Math.max(0, Number(/-(\d+)/.exec(source.name ?? '')?.[1] ?? 1) - 1)
+}
+
+/** What moves is told in shares of this much of half the eye's width: about an iris's own half. */
+const IRIS_REACH = 0.72
+
+/** A layer of the iris, or the iris itself, sized about its own centre and moved, as much as the eye is open to show it. */
+function slopPart(
+  point: Anime25DMutablePoint,
+  eye: Anime25DEyeAnchor,
+  input: Readonly<Anime25DEyeFeatureInput>,
+  jelly: Readonly<EyeJellyFrame>,
+  visible: number,
+): void {
+  const reach = Math.max(1, (eye.x1 - eye.x0) / 2) * IRIS_REACH * visible
+  // What lies in the iris gives inside it and is held by its rim: nothing is seen to slide out over the edge.
+  const held = 1 - insideOf(input, eye, input.part === 'glow' ? point : { x: input.centerX, y: input.centerY })
+  // (All of them go with the iris, whose own size is taken after this about its middle.)
+  point.x += jelly.iris.x * reach
+  point.y += jelly.iris.y * reach
+  if (!input.part) return
+  const move = input.part === 'spark' ? jelly.sparks[(input.spark ?? 0) % jelly.sparks.length]! : jelly[input.part]
+  // Water in a bowl keeps to the bottom of it: the pooled light grows from the iris's lower edge.
+  const centerY = input.part === 'glow' ? eye.icy + (input.irisRadiusY ?? 0) : input.centerY
+  const gives = visible * (input.part === 'highlight' ? 1 : Math.max(input.part === 'spark' ? 0.25 : 0, held))
+  point.x += (point.x - input.centerX) * (move.scaleX - 1) * gives + move.x * reach * gives
+  point.y += (point.y - centerY) * (move.scaleY - 1) * gives + move.y * reach * gives
+}
+
+/** How far out in the iris a point lies, squared: 0 its middle, 1 its rim and past it. */
+function insideOf(input: Readonly<Anime25DEyeFeatureInput>, eye: Anime25DEyeAnchor, at: Readonly<Anime25DMutablePoint>): number {
+  const { irisRadiusX = 0, irisRadiusY = 0 } = input
+  if (!(irisRadiusX > 0) || !(irisRadiusY > 0)) return 0
+  return Math.min(1, ((at.x - eye.icx) / irisRadiusX) ** 2 + ((at.y - eye.icy) / irisRadiusY) ** 2)
 }
 
 /** The highlight scaled about its own centre and moved, as much as the eye is open to show it. */

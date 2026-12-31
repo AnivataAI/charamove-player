@@ -1,5 +1,7 @@
 import type { JellyTuning } from '../body/jellyVolume'
+import type { EyeJellyDrive } from './eyeJelly'
 import { JellyVolume } from '../body/jellyVolume'
+import { Anime25DEyeJelly } from './eyeJelly'
 
 /**
  * The iris is a soft, wet thing, not a sticker: when the lid snaps open or
@@ -91,6 +93,8 @@ export class Anime25DIrisRebound {
   highlightX = 0
   highlightY = 0
   highlightScale = 1
+  /** An eye drawn in more layers takes its motion from here in place of all the above; null while the package has none (`setLayered`). */
+  jelly: Anime25DEyeJelly | null = null
   private readonly lid = new JellyVolume(LID_JELLY)
   private readonly wide = new JellyVolume(WIDE_JELLY)
   private readonly gazeX = new JellyVolume(GAZE_JELLY)
@@ -99,9 +103,15 @@ export class Anime25DIrisRebound {
   /** How wide the eyes are, as the springs feel it: at once going wide, slowly coming back. */
   private wideFelt = 0
 
+  /** Whether the package's eyes are drawn in layers of their own (docs/format.md §5.3.1). */
+  setLayered(is: boolean): void {
+    if (is !== Boolean(this.jelly)) this.jelly = is ? new Anime25DEyeJelly() : null
+  }
+
   /**
    * `eyeOpen` is how open the eye is drawn now, `gazeX/Y` where it looks.
-   * `suppressed` holds the iris still under effects that redraw the eye.
+   * `suppressed` holds the iris still under effects that redraw the eye. `drive` tells each lid and the head, for eyes
+   * drawn in layers; without it both lids are as open as `eyeOpen` and the head is still.
    */
   step(
     elapsed: number,
@@ -110,7 +120,9 @@ export class Anime25DIrisRebound {
     gazeX: number,
     gazeY: number,
     suppressed: boolean,
+    drive?: Readonly<EyeJellyDrive>,
   ): void {
+    this.jelly?.step(elapsed, drive ?? { lidL: eyeOpen, lidR: eyeOpen, eyeWide, gazeX, gazeY, headYaw: 0, headPitch: 0, headRoll: 0 }, suppressed)
     const wide = Number.isFinite(eyeWide) ? eyeWide : 0
     const dt = Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0
     this.wideFelt = suppressed || wide >= this.wideFelt

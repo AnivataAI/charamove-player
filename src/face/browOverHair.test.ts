@@ -3,6 +3,7 @@ import test from 'node:test'
 import { IDENTITY_DRIVER } from '../motion/driver'
 import { browsOverFace } from './browsOverFace'
 import { Anime25DFaceFrames, browOverHair, browsPaintedOverHair } from './faceFrames'
+import { Anime25DIrisRebound } from './irisRebound'
 import { browLiftOf } from './layerDeformation'
 
 test('brows show through the bangs only as they move, so the portrait at rest stays as drawn', () => {
@@ -46,7 +47,7 @@ test('brows painted over the hair are not shown through it once more, nor are th
     face: { x0: -160, x1: 160, y0: -160, y1: 200, cx: 0, cy: 20 }, mouth: { x0: -30, x1: 30, y0: 94, y1: 106, cx: 0, cy: 100 },
     eyeL: { x0: -90, x1: -30, y0: -10, y1: 30 }, eyeR: { x0: 30, x1: 90, y0: -10, y1: 30 }, faceScale: 1,
   }
-  const frames = new Anime25DFaceFrames({ ...IDENTITY_DRIVER, browLift: 1 }, {} as never, { opacity: () => 1 } as never)
+  const frames = new Anime25DFaceFrames({ ...IDENTITY_DRIVER, browLift: 1 }, new Anime25DIrisRebound(), { opacity: () => 1 } as never)
   const put = (...roles: string[]) => {
     const layers = roles.map((role, index) => ({ name: `${role}-${index}`, role, group: 'head', side: null, fade: null, x: 0, y: 0, w: 10, h: 10 }))
     frames.bind(frames.measure({ version: 10, layers, anchors, mouthProfile: { bridges: [] } } as never))

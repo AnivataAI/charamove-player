@@ -102,6 +102,7 @@ export interface Anime25DDeformationChangeState {
   irisReboundY: number
   irisReboundSwell: number
   irisReboundHighlight: Float64Array
+  eyeJelly: number
   turnAmount: number
   nodAmount: number
 }
@@ -126,6 +127,7 @@ export function createAnime25DDeformationChangeState(): Anime25DDeformationChang
     irisReboundY: 1,
     irisReboundSwell: 0,
     irisReboundHighlight: Float64Array.of(0, 0, 1),
+    eyeJelly: 0,
     turnAmount: 0,
     nodAmount: 0,
   }
@@ -138,7 +140,7 @@ export function captureAnime25DDeformationChanges(
   jawDrop: number,
   jawOpen: number,
   stickerFaceMotion: Readonly<Anime25DStickerFaceMotion> | null,
-  irisRebound?: Readonly<{ x: number; y: number; swell?: number; highlightX?: number; highlightY?: number; highlightScale?: number }>,
+  irisRebound?: Readonly<{ x: number; y: number; swell?: number; highlightX?: number; highlightY?: number; highlightScale?: number; jelly?: Readonly<{ revision: number }> | null }>,
   headTurn?: Readonly<{ amount: number; nodAmount: number }> | null,
 ): number {
   const firstFrame = !state.initialized
@@ -161,6 +163,9 @@ export function captureAnime25DDeformationChanges(
   const highlightScale = irisRebound?.highlightScale ?? 1
   if (highlightX !== highlight[0] || highlightY !== highlight[1] || highlightScale !== highlight[2])
     changes |= ANIME25D_DEFORMATION_EYE
+  const jelly = irisRebound?.jelly?.revision ?? 0
+  if (jelly !== state.eyeJelly) changes |= ANIME25D_DEFORMATION_EYE
+  state.eyeJelly = jelly
   highlight[0] = highlightX
   highlight[1] = highlightY
   highlight[2] = highlightScale

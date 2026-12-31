@@ -7,6 +7,7 @@ import { layAlongLips } from '../mesh/lipMesh'
 import { IDENTITY_DRIVER } from '../motion/driver'
 import { isOwnFace, ownFaceCells } from '../package/ownFace'
 import { Anime25DFaceFrames } from './faceFrames'
+import { Anime25DIrisRebound } from './irisRebound'
 import { mouthOpenMix, resolveMouthMorph } from './mouthRuntime'
 import { CURVE_STEPS, lineAt } from './ownCurve'
 import { bindOwnEye, deformOwnEyePoint, ownEyeOpening, poseOwnEye } from './ownEye'
@@ -295,7 +296,7 @@ test('an artist\'s own maniac mouth keeps its size beside an own mouth', () => {
     face: { x0: -160, x1: 160, y0: -160, y1: 200, cx: 0, cy: 20 }, mouth: { x0: -30, x1: 30, y0: 94, y1: 106, cx: 0, cy: 100 }, eyeL: EYE_ANCHOR.L, eyeR: EYE_ANCHOR.R, faceScale: 1,
   }
   const current = driver({ maniac: 1, eyeSmile: 1, jaw: 1 })
-  const frames = new Anime25DFaceFrames(current, {} as never, { opacity: () => 1 } as never)
+  const frames = new Anime25DFaceFrames(current, new Anime25DIrisRebound(), { opacity: () => 1 } as never)
   const binding = frames.measure({ version: 10, layers: [...layers, maniac], anchors, mouthProfile: { bridges: [] }, drawing: { version: 1, ownFace: ownFace() } } as never)
   frames.bind(binding)
   const morph = binding.deformationFrame.morph

@@ -1,18 +1,19 @@
 import type { Anime25DDriver } from '../motion/driver'
 import type { Anime25DPlayback, Anime25DPlaybackLayer } from '../package/types'
+import type { Anime25DEyeJelly } from './eyeJelly'
 import type { Anime25DOpacityFrame, MouthMorphState } from './mouthRuntime'
-import type { OwnEyeBinding, OwnEyePart } from './ownEye'
+import type { OwnEyeBinding, OwnEyePart, OwnLashPiece } from './ownEye'
 import type { OwnMouthBinding, OwnMouthPart } from './ownMouth'
 import { drawingOf } from '../package/drawing'
 import { resolveAnime25DFaceFrame } from './faceFrame'
 import { covered } from './mouthRuntime'
 import { smoothstep } from './ownCurve'
-import { bindOwnEye, deformOwnEyePoint, poseOwnEye } from './ownEye'
+import { bindOwnEye, deformOwnEyePoint, ownLashPiece, poseOwnEye } from './ownEye'
 import { bindOwnMouth, deformOwnMouthPoint, ownMouthFull, poseOwnMouth, readOwnMouth } from './ownMouth'
 
 /** Which part of the figure's own face a layer draws. */
 export type OwnFacePart =
-  | { eye: 'L' | 'R', part: OwnEyePart }
+  | { eye: 'L' | 'R', part: OwnEyePart, piece?: OwnLashPiece }
   | { mouth: OwnMouthPart }
 
 /** A package's own face (docs/format.md §5.15.3), and how it is this frame. */
@@ -35,7 +36,10 @@ export function ownFaceParts(playback: Readonly<Anime25DPlayback>): Map<string, 
     const eye = face.eyes?.[side]
     if (!eye || !playback.anchors[`eye${side}`]) continue
     for (const part of ['lash', 'white', 'shut', 'smile'] as const) {
-      for (const name of eye[part] ?? []) parts.set(name, { eye: side, part })
+      for (const name of eye[part] ?? []) {
+        const piece = part === 'lash' ? ownLashPiece(name) : undefined
+        parts.set(name, { eye: side, part, ...piece && { piece } })
+      }
     }
   }
   const { mouth } = face
@@ -72,13 +76,15 @@ export interface OwnFaceInput {
   jawDrop: number
   time: number
   anchors: Anime25DPlayback['anchors']
+  /** How the lids and the lashes of eyes drawn in layers give (eyeJelly.ts). */
+  jelly?: Readonly<Pick<Anime25DEyeJelly, 'L' | 'R'>> | null
 }
 
 /** Takes the driver's face for this frame; `morph` then holds a laughing mouth's place and size. */
 export function poseOwnFace(own: OwnFaceBinding, input: Readonly<OwnFaceInput>): void {
   const { driver, opacity, anchors } = input
   for (const eye of [own.eyes.L, own.eyes.R]) {
-    if (eye) poseOwnEye(eye, driver, anchors.faceScale)
+    if (eye) poseOwnEye(eye, driver, anchors.faceScale, input.jelly?.[eye.side])
   }
   if (!own.mouth) return
   poseOwnMouth(own.mouth, {
@@ -114,7 +120,7 @@ export function ownFaceMoves(own: Readonly<OwnFaceBinding>, part: Readonly<OwnFa
 export function deformOwnFacePoint(own: Readonly<OwnFaceBinding>, part: Readonly<OwnFacePart>, point: { x: number, y: number }): void {
   if ('eye' in part) {
     const eye = own.eyes[part.eye]
-    if (eye) deformOwnEyePoint(eye, part.part, point)
+    if (eye) deformOwnEyePoint(eye, part.part, point, part.piece)
   } else if (own.mouth) { deformOwnMouthPoint(own.mouth, part.mouth, point, own.mouthAt)
 }
 }
