@@ -14,3 +14,8 @@ engines/godot/demo/.godot/
 engines/godot/demo/addons/charamove_figure/bin/
 engines/godot/demo/figure/
 __pycache__/
+engines/unity/Runtime/Libraries/macOS/*.dylib
+engines/unity/Runtime/Libraries/Windows/*.dll
+engines/unity/Samples~/Demo/Test.chara
+engines/unity/LICENSE.md
+engines/unity/NOTICE.md

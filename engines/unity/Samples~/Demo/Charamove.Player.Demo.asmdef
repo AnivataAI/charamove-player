@@ -1,0 +1,7 @@
+{
+    "name": "Charamove.Player.Demo",
+    "rootNamespace": "Charamove.Samples",
+    "references": ["Charamove.Player"],
+    "includePlatforms": ["Editor", "macOSStandalone", "WindowsStandalone64"],
+    "autoReferenced": true
+}
