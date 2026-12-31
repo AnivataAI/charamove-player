@@ -7,7 +7,7 @@ import hashlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
-PACKAGE = "com.myriad-you.charamove-player"
+PACKAGE = "com.charamove.player"
 # Not in the repository: stage.sh puts them there.
 STAGED = ["LICENSE.md", "NOTICE.md", "Runtime/Libraries/macOS/libcharamove_player.dylib", "Runtime/Libraries/Windows/charamove_player.dll"]
 

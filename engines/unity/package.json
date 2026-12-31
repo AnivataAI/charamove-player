@@ -1,12 +1,12 @@
 {
-  "name": "com.myriad-you.charamove-player",
-  "version": "0.5.3",
+  "name": "com.charamove.player",
+  "version": "0.5.4",
   "displayName": "Charamove Player",
   "description": "Draws a Charamove figure, a 2.5D character that turns, blinks and speaks, live in a Unity scene.",
   "unity": "2022.3",
-  "author": { "name": "Myriad-You", "url": "https://github.com/Myriad-You" },
-  "documentationUrl": "https://github.com/Myriad-You/charamove-player/blob/main/engines/unity/README.md",
-  "licensesUrl": "https://github.com/Myriad-You/charamove-player/blob/main/LICENSE",
+  "author": { "name": "Myriad Contributors" },
+  "documentationUrl": "https://github.com/AnivataAI/charamove-player/blob/main/engines/unity/README.md",
+  "licensesUrl": "https://github.com/AnivataAI/charamove-player/blob/main/LICENSE",
   "license": "MIT",
   "samples": [
     { "displayName": "Demo", "description": "A figure that follows the pointer and smiles while the mouse button is held.", "path": "Samples~/Demo" }

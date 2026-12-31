@@ -58,7 +58,8 @@ figure.SetPointer(figure.ToCanvas(world));
 
 - What no frame of the core carries (`docs/engine-support.json`): light, running tears, the thinking sticker, layers cut to
   others. She warns once when a figure shows one, and `Missing` names them. Gesture arms with a model, which turn in depth
-  in the web player, are raised flat, as drawn.
+  in the web player, are raised flat, as drawn, and `handWaveRateL`/`R` and `handWaveReachL`/`R` (how fast and how far
+  those wave) move nothing.
 - HDRP, WebGL, consoles, Android and iOS.
 - Animation clips cannot key her parameters; set them from a script.
 
