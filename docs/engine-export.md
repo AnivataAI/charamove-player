@@ -8,7 +8,7 @@ CI make the same bundle from the same package.
 Why our own bundle and not a generic 2D skeleton format: a figure is not bones and slots. Its head turns by turn
 keyforms and a ball-shaped shell, what it wears rides on the part it hangs from, its hair, chest and cloth swing by
 their own physics, and each iris is clipped by its eye white. A bone format keeps none of that. So an engine gets the
-package itself and a thin plugin around the player's core (Godot first, `engines/godot/`; Unity later,
+package itself and a thin plugin around the player's core (Godot first, `engines/godot/`; one for Unity, `engines/unity/`, not yet run there,
 on the same engine-neutral core), and, for any engine without a plugin, the figure drawn by the player as sequence
 frames.
 
@@ -217,7 +217,10 @@ figure's artwork, in `figure/` and `frames/`, is not licensed by them; it stays 
 
 - Frames: import `frames/` as sprites (Texture Type Sprite, Alpha Is Transparency on, no compression for crisp
   lines), make one Animation Clip per clip at `fps` with its loop time from `loop`, and play them from an Animator.
-- A native plugin will wrap the same core as Godot's.
+- The plugin (`engines/unity/`, its README), not yet run in Unity: build it (`engines/unity/Tools~/stage.sh`), add the package from
+  disk, and drag a `.chara` file into the scene; the menu *Charamove → Make a .chara of This Folder* makes one of a bundle's
+  folder in the project. It draws the figure live with the native core (§8.1), with every parameter in
+  `parameters.json` by its `name`. Unity 2022.3 or later on macOS and Windows, the built-in render pipeline or URP.
 
 ### Unreal Engine
 
@@ -268,7 +271,7 @@ bundle is called after the package's folder unless `--name` is given.
 
 An engine plugin does not draw with the player's renderer; it asks the Rust crate (`rust/`,
 `myriad_figure_player::FigureCore`) for each frame as numbers and draws them with the engine's own meshes and
-shaders. Nothing in it is any engine's: Godot's plugin wraps it first, Unity's will wrap the same.
+shaders. Nothing in it is any engine's: Godot's plugin wraps it first, Unity's (`engines/unity/`) the same.
 A plugin that is not in Rust calls it through its C interface, `engines/native/` (§8.1).
 
 ```rust
