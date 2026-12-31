@@ -3,8 +3,9 @@
 //! each of its locks starts in the drawing. Rear hair comes away from her skull at the top of her face; front hair lies on
 //! her brow, all of its layers alike, and hangs free only below her eyes.
 
-use crate::package::{Anchors, Span};
+use crate::package::{Anchors, Layer, Playback, Span};
 use crate::shell::{clamp, smooth};
+use crate::split::{Art, Pixels};
 
 /// Heights the hang is worked out at, from where it starts down to the layer's lowest hair.
 const STEPS: usize = 32;
@@ -63,6 +64,17 @@ const BROW_TURNED: f64 = 0.85;
 const BROW_TURNED_AT: f64 = 0.5;
 const SIDE_LOCK_TURNED: f64 = 0.2;
 const REAR_TURNED: f64 = 0.35;
+/// How far short back hair may go behind her face as it hangs, as a share of what is drawn of it beside her face:
+/// hanging from a far tilt it would all go, a tail or a braid with it, and leave the hidden side of the hair bare across
+/// her neck. Long hair, which hangs from its own weight below her chin, may the further the longer it is.
+const BEHIND_FACE: f64 = 0.4;
+/// The heights, from her lower lids to her chin, at which it is looked up what hair is drawn beside her face.
+const BESIDE_ROWS: usize = 16;
+/// How many of them, those with the least beside her face for how far it goes there, are taken together: at one alone may
+/// be a notch in the hair's outline.
+const BESIDE_LEAST: usize = 4;
+/// The tilt, radians, it may give up however little is drawn beside her face: from a slight one it hangs as any does.
+const GIVES_ANYWAY: f64 = 0.06;
 /// The tilt, radians, from which on it counts in full to which side her head is tilted.
 const TILTED: f64 = 0.1;
 
@@ -70,6 +82,49 @@ const TILTED: f64 = 0.1;
 pub(crate) fn lower_lid(a: &Anchors) -> f64 {
     let lid = |eye: Option<&crate::package::EyeAnchor>| eye.map_or(a.face.center().1, |e| e.y1) as f64;
     lid(a.eye_l.as_ref()).max(lid(a.eye_r.as_ref()))
+}
+
+/// How far back hair is drawn out past her face on the left and right of the picture (`HairBeside`): at each of some
+/// heights where both are drawn, the height and the two.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Beside(pub Vec<[f64; 3]>);
+
+/// The left and right edge of what is drawn of a layer, at least half opaque, at height `y` (`drawnAcross`).
+fn drawn_across(layer: &Layer, art: &Art, y: f64) -> Option<[f64; 2]> {
+    let [left, top, width, height] = layer.rect();
+    let row = ((y - top) / height * art.height as f64).floor();
+    if !(row >= 0.0 && row < art.height as f64) {
+        return None;
+    }
+    let drawn = |x: &usize| art.pixels[(row as usize * art.width + x) * 4 + 3] > 127;
+    let (first, last) = ((0..art.width).find(drawn)?, (0..art.width).rev().find(drawn)? + 1);
+    Some([first, last].map(|x| left + x as f64 / art.width as f64 * width))
+}
+
+/// `hairBesideFace`: what of her back hair, all of its layers together, is drawn beside her face from her lower lids to her
+/// chin, from each layer's `pixels`; none with no face.
+pub(crate) fn beside_face(playback: &Playback, pixels: &Pixels) -> Option<Beside> {
+    let face = playback.layers.iter().find(|l| l.role == "face")?;
+    let face = (face, pixels.layer(face)?);
+    let hair: Vec<_> = playback.layers.iter().filter(|l| l.role == "back-hair").filter_map(|l| Some((l, pixels.layer(l)?))).collect();
+    let (lid, chin) = (lower_lid(&playback.anchors), playback.anchors.face.y1 as f64);
+    let row = |row: usize| {
+        let y = lid + (chin - lid) * (row as f64 + 0.5) / BESIDE_ROWS as f64;
+        let [left, right] = drawn_across(face.0, &face.1, y)?;
+        let [from, to] = hair.iter().filter_map(|(layer, art)| drawn_across(layer, art, y)).reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])])?;
+        Some([y, (left - from).max(0.0), (to - right).max(0.0)])
+    };
+    Some(Beside((0..BESIDE_ROWS).filter_map(row).collect()))
+}
+
+/// What to take of a tilt to give up so that it never comes past `most` (`withinMost`): nearly all of a small one, less and
+/// less of a far one.
+fn within_most(tilt: f64, most: f64) -> f64 {
+    if tilt.is_nan() || tilt <= 0.0 || most == f64::INFINITY {
+        return 1.0;
+    }
+    let over = tilt / most;
+    1.0 / (1.0 + over * over * over * over).sqrt().sqrt()
 }
 
 /// What a hang follows as it comes to hang (`HangLag`): where it is by now and how fast it goes.
@@ -113,6 +168,8 @@ pub struct Hang {
     free: [f64; STEPS],
     /// What of the free share a full turn gives back.
     free_turned: f64,
+    /// The most tilt, radians, that hair hanging free gives up as her head tilts to the left of the picture and to its right.
+    most: [f64; 2],
     /// How much of the free share it keeps under an ornament that lies on it and on front hair (`crate::ornament_pins`).
     pub(crate) kept: f64,
     /// How fast it comes to hang as her head tilts, rad/s, critically damped. All front hair goes at one rate.
@@ -135,8 +192,8 @@ struct Shares<R: Fn(f64) -> f64, L: Fn(f64) -> f64> {
 
 impl Hang {
     /// The hang of a layer whose lowest hair is at `bottom` and whose locks are `ratios` face heights long, her lower lids
-    /// at `lid` (`bindHairHang`); none where none hangs.
-    pub fn bind(ratios: impl Iterator<Item = f64>, front: bool, face: &Span, bottom: f64, lid: f64) -> Option<Hang> {
+    /// at `lid` (`bindHairHang`); none where none hangs. `beside`: her back hair drawn beside her face, which it keeps there.
+    pub fn bind(ratios: impl Iterator<Item = f64>, front: bool, face: &Span, bottom: f64, lid: f64, beside: Option<&Beside>) -> Option<Hang> {
         let (held_y, chin) = (face.y0 as f64, face.y1 as f64);
         let longest = ratios.reduce(f64::max)?;
         if bottom <= held_y {
@@ -149,12 +206,30 @@ impl Hang {
         let share = if front { (SIDE_LOCK - BROW) * smooth(((bottom - from) / height - SIDE_LOCK_FROM) / SIDE_LOCK_OVER) } else { REAR_SHORT + (REAR_LONG - REAR_SHORT) * long };
         let step_y = (bottom - held_y) / STEPS as f64;
         let middle = |step: usize| held_y + step_y * (step as f64 + 0.5);
+        let free: [f64; STEPS] = std::array::from_fn(|step| share * smooth((middle(step) - from) / (free_y - from)));
+        // How far it goes across, a radian given up, down to `y`.
+        let across = |y: f64| {
+            let steps = clamp((y - held_y) / step_y, 0.0, STEPS as f64);
+            free.iter().enumerate().take_while(|(step, _)| (*step as f64) < steps).map(|(step, free)| free * (steps - step as f64).min(1.0) * step_y).sum::<f64>()
+        };
+        let most = |side: usize| match beside {
+            Some(Beside(rows)) if !front && long < 1.0 && !rows.is_empty() => {
+                let mut least: Vec<f64> = rows.iter().map(|row| row[side] / across(row[0]).max(1e-6)).collect();
+                least.sort_by(f64::total_cmp);
+                least.truncate(BESIDE_LEAST);
+                (BEHIND_FACE * least.iter().sum::<f64>() / least.len() as f64).max(GIVES_ANYWAY) / (1.0 - long)
+            }
+            _ => f64::INFINITY,
+        };
+        // Tilted to the right it goes behind her face from its left side.
+        let most = [most(2), most(1)];
         Some(Hang {
             held_y,
             step_y,
             brow: std::array::from_fn(|step| if front { BROW * smooth((middle(step) - held_y) / (from - held_y)) } else { 0.0 }),
-            free: std::array::from_fn(|step| share * smooth((middle(step) - from) / (free_y - from))),
+            free,
             free_turned: if front { SIDE_LOCK_TURNED } else { REAR_TURNED },
+            most,
             kept: 1.0,
             rate: crate::hair::hang_rate(longest, front) * (1.0 + (REAR_LONG_SOONER - 1.0) * long.powi(3)),
             roll: Lag::default(),
@@ -197,9 +272,9 @@ impl Hang {
     }
 
     /// It hanging at rest from a head tilted by `roll` alone on `a`'s neck, nothing below it for it to rest on and no cut,
-    /// with no ornament on it (`hangKept`'s `tilted`).
+    /// with no ornament on it and none of it kept beside her face, which differs from side to side (`hangKept`'s `tilted`).
     pub(crate) fn tilted(&self, roll: f64, a: &Anchors) -> Hang {
-        let mut hang = Hang { kept: 1.0, roll: Lag { at: roll, speed: 0.0 }, lean: Lag::default(), ..self.clone() };
+        let mut hang = Hang { most: [f64::INFINITY; 2], kept: 1.0, roll: Lag { at: roll, speed: 0.0 }, lean: Lag::default(), ..self.clone() };
         hang.work_out([roll, 0.0], false, 0.0, a.neck_pivot.y as f64, &Shares { roll: |_| 1.0, lean: |_| 1.0 });
         hang
     }
@@ -214,10 +289,12 @@ impl Hang {
             let from_neck = y - neck_pivot;
             [-from_neck * s, from_neck * c]
         };
-        let side = clamp((self.roll.at + self.lean.at) / TILTED, -1.0, 1.0);
+        let hung_from = self.roll.at + self.lean.at;
+        let side = clamp(hung_from / TILTED, -1.0, 1.0);
         let away = -side * yaw;
         let brow = 1.0 - BROW_TURNED * smooth(away / BROW_TURNED_AT);
-        let free = self.kept * (1.0 - self.free_turned * smooth(away));
+        let loose = self.kept * (1.0 - self.free_turned * smooth(away));
+        let free = loose * within_most(hung_from.abs() * loose, self.most[(hung_from > 0.0) as usize]);
         let (tilt_s, tilt_c) = body_tilt.sin_cos();
         let mut above = carried(self.held_y);
         let (mut across, mut down) = (0.0, 0.0);

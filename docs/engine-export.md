@@ -1,6 +1,6 @@
 # Exporting a figure to a game engine
 
-A figure leaves Myriad for a game engine as a **bundle**: the figure package as it is (docs/format.md), the list of
+A figure goes to a game engine as a **bundle**: the figure package as it is (docs/format.md), the list of
 parameters that move it, optionally the figure pre-drawn as sequence frames, and the player's license, in one folder
 or zip. One program writes bundles, the Rust crate in `export/` (`myriad_figure_export`), so the studio, scripts and
 CI make the same bundle from the same package.
@@ -98,19 +98,19 @@ it; a host may remove both.
   `DRIVER_LIMITS` and `IDENTITY_DRIVER` in `src/motion/driver.ts`; `src/motion/driverManifest.test.ts`
   fails when they differ, and `DRIVER_MANIFEST_UPDATE=1 pnpm test` rewrites it). The Rust and Swift players' tests
   check their key tables against it both ways: every key's rest and range is the file's, and every number in the file
-  is one of their keys, the eight `hand…` numbers of the gesture arms included. The export crate copies it in at build
+  is one of their keys, the twelve `hand…` numbers of the gesture arms included. The export crate copies it in at build
   time.
 - `version` is the list's own version: raised when a field is renamed or removed or a rest or range changes meaning.
   Adding a field keeps it.
 - `engineCore` is what the native core an engine plugin draws with (§8) does not carry yet, each part with the
-  numbers and switches that only it reads (setting them moves nothing in a plugin; today there are none) and what a
+  numbers and switches that only it reads (setting them moves nothing in a plugin; today the four `handWaveRate…` and `handWaveReach…`) and what a
   plugin shows in its place, if anything, in its `about`:
 
   ```json
   {
     "version": 1,
     "core": "myriad-figure-player (rust/), FigureCore",
-    "unsupported": [{ "name": "gesture-arms", "about": "…", "numbers": [], "switches": [] }]
+    "unsupported": [{ "name": "gesture-arms", "about": "…", "numbers": ["handWaveRateL", "…"], "switches": [] }]
   }
   ```
 
@@ -153,7 +153,7 @@ play as sprite animation. `frames/index.json`:
 ### 4.1 Recording frames
 
 The frames are drawn by this player and read back from its canvas (`recordFigureFrames` in
-`src/pose/frameRecorder.ts`, exported from `@myriad-you/figure-player/workbench`). It runs in any page with
+`src/pose/frameRecorder.ts`, exported from `@charamove/player/workbench`). It runs in any page with
 WebGL2: the studio's webview, or headless Chromium from the script below. The recorder keeps its own clock (each frame
 is one tick of `1 / fps` seconds) and seeds what is left to chance, so the same package and options make the same frames
 on the same browser and GPU. A frame the same as one already made (a held pose) is written once and named again.
@@ -229,7 +229,7 @@ figure's artwork, in `figure/` and `frames/`, is not licensed by them; it stays 
 
 ### Web
 
-Use Charamove Player itself (`@myriad-you/figure-player`, the README): it reads `figure/manifest.json` and
+Use Charamove Player itself (`@charamove/player`, the README): it reads `figure/manifest.json` and
 `figure/atlas.png` directly and draws the figure live. The frames are not needed.
 
 ### Anything else

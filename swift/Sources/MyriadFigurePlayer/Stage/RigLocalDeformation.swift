@@ -28,6 +28,9 @@ public enum RigLocalDeformation {
         mutating func hangHairStill() { secondary.hangHairStill() }
         mutating func unsettleHairHang() { secondary.unsettleHairHang() }
         mutating func alignHairHang(rate: Double?, kept: Double?) { secondary.alignHairHang(rate: rate,kept: kept) }
+        /// bindHairTogether (RigSceneBindings), and how the front hair goes this frame.
+        mutating func keepTogether(_ together: RigHairTogether) { secondary.hairTogether = together }
+        mutating func goTogether(_ going: RigHairTogether.Going) { secondary.hairTogether?.going = going }
         mutating func replacePoseCorrections(_ corrections: [RigPoseCorrection.Binding]?) { secondary.replacePoseCorrections(corrections) }
         mutating func stand(on limb: RigSecondaryDeformation.Binding.Limb) { secondary.stand(on: limb) }
         public mutating func updatePoseCorrections(driver: RigPoseCorrection.Driver) { secondary.updatePoseCorrections(driver: driver) }

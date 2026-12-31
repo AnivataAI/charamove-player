@@ -5,8 +5,8 @@
 //! - Without a neck turn key, her neck goes on up behind her face as a neck: its sides, read where
 //!   it shows whole below her chin, carried straight up, and the rest of what her face hides cleared.
 //! - Without turn keys, her back hair behind her head is the inside of her hair in its own shadow:
-//!   what her face, ears and neck cover takes one dark tone read from what shows, blending into the
-//!   drawn hair at its edge.
+//!   what her face, ears and neck cover takes the dark tone of what shows at its height, blending
+//!   into the drawn hair at its edge.
 //! - Either way, what her front hair and headwear cover of her face takes a colour plane fitted on
 //!   the skin that shows near it (its darkest tenth left out), feathered at the edge where that is
 //!   lighter (the hair's shadow there goes at once).
@@ -60,10 +60,13 @@ pub(crate) fn fill(playback: &Playback, pixels: &mut Pixels) {
     }
 }
 
+/// Skin no more opaque than this is the soft edge of its drawing, not skin that shows (`SHOWING`).
+const SHOWING: u8 = 192;
+
 /// `clearHiddenTemples`: beside the eyes and above them the head is hair, down to the eyes' height.
 /// What the hair covers there is cleared, outline and all, so the back hair behind the face shows;
-/// a column where skin shows at rest keeps its skin from that height down. Nothing that shows at
-/// rest changes. `eye_l` is the left eye's (x0, y0), `eye_r` the right's (x1, y0). None when nothing
+/// a column where the face shows at rest keeps its skin from that height down. What shows at rest
+/// stays, but for pinholes in the hair. `eye_l` is the left eye's (x0, y0), `eye_r` the right's (x1, y0). None when nothing
 /// is cleared.
 fn clear_temples(face: Bounds, image: &Art, covers: &[(Bounds, Art)], eye_l: [f64; 2], eye_r: [f64; 2]) -> Option<Art> {
     let (width, height, pixels) = (image.width, image.height, &image.pixels);
@@ -73,8 +76,15 @@ fn clear_temples(face: Bounds, image: &Art, covers: &[(Bounds, Art)], eye_l: [f6
     let (pixel_x, pixel_y) = (face[2] / width as f64, face[3] / height as f64);
     let count = width * height;
     let covered = covered(face, width, height, covers, 230);
+    // The face is the largest patch of what shows, or a few large ones. A sliver of skin past the locks, at the
+    // drawing's edge, is not the face going on under them.
+    let shows: Vec<bool> = (0..count).map(|p| covered[p] == 0 && pixels[p * 4 + 3] > SHOWING).collect();
+    let (patch, sizes) = patches_of(&shows, width);
+    let least = 0.1 * sizes.iter().max().map_or(0.0, |&n| n as f64);
+    let is_face = |p: usize| patch[p] > 0 && sizes[patch[p]] as f64 >= least;
+    let speck = 12.0 / (pixel_x * pixel_y);
     // The highest skin that shows in each column.
-    let seen: Vec<i64> = (0..width).map(|x| (0..height).find(|&y| covered[y * width + x] == 0 && pixels[(y * width + x) * 4 + 3] > 192).unwrap_or(height) as i64).collect();
+    let seen: Vec<i64> = (0..width).map(|x| (0..height).find(|&y| is_face(y * width + x)).unwrap_or(height) as i64).collect();
     let reach = js_round(8.0 / pixel_x).max(0) as usize;
     let mut temple = vec![0u8; count];
     let mut any = false;
@@ -93,7 +103,7 @@ fn clear_temples(face: Bounds, image: &Art, covers: &[(Bounds, Art)], eye_l: [f6
         }
         for y in 0..limit.max(0) as usize {
             let p = y * width + x;
-            if covered[p] != 0 && pixels[p * 4 + 3] > 0 {
+            if (covered[p] != 0 || (patch[p] > 0 && (sizes[patch[p]] as f64) < speck && !is_face(p))) && pixels[p * 4 + 3] > 0 {
                 temple[p] = 1;
                 any = true;
             }
@@ -102,8 +112,9 @@ fn clear_temples(face: Bounds, image: &Art, covers: &[(Bounds, Art)], eye_l: [f6
     if !any {
         return None;
     }
-    // It fades in from the skin that stays, and goes all at once out to the drawing's edge.
-    let cleared: Vec<u8> = (0..count).map(|p| (temple[p] != 0 || pixels[p * 4 + 3] == 0) as u8).collect();
+    // It fades in from the face, and goes all at once out to the drawing's edge: neither the soft edge a lock not quite
+    // opaque leaves uncovered nor a sliver past the locks is skin to fade in from.
+    let cleared: Vec<u8> = (0..count).map(|p| (temple[p] != 0 || pixels[p * 4 + 3] == 0 || (covered[p] == 0 && !is_face(p))) as u8).collect();
     let distance = inside_distance(&cleared, width, height);
     let feather = (6.0 / pixel_x).max(1.0);
     let mut out = pixels.clone();
@@ -205,6 +216,15 @@ fn fit_line(points: impl Iterator<Item = (f64, f64)>) -> impl Fn(f64) -> f64 {
     move |t| intercept + slope * t
 }
 
+/// The back hair's shadow is read by height, in this many bands down the hair, each from the hair
+/// that shows within `REACH` bands of it, or further where that is less than `ENOUGH` of all that is
+/// read, or 200 pixels (hiddenHair.ts).
+const BANDS: usize = 48;
+const REACH: usize = 3;
+const ENOUGH: f64 = 0.02;
+/// What lies within this many canvas pixels of where the hair ends is its outline, not its shadow.
+const OUTLINE: f64 = 4.0;
+
 /// `shadeBackHair`: none when nothing of the back hair is covered or too little of it shows.
 fn shade_back_hair(hair: Bounds, image: &Art, head: &[(Bounds, Art)]) -> Option<Art> {
     let (width, height, pixels) = (image.width, image.height, &image.pixels);
@@ -214,32 +234,89 @@ fn shade_back_hair(hair: Bounds, image: &Art, head: &[(Bounds, Art)]) -> Option<
     let pixel_x = hair[2] / width as f64;
     let count = width * height;
     let covered = covered(hair, width, height, head, 230);
-    let (mut shows, mut hidden) = (Vec::new(), 0);
-    for p in (0..count).filter(|p| pixels[p * 4 + 3] >= 250) {
-        if covered[p] != 0 {
-            hidden += 1;
-        } else {
-            shows.push(p);
-        }
-    }
-    if hidden == 0 || shows.len() < 200 {
+    // By band and lightness: how many pixels show, and the sums of their channels.
+    let mut tones = vec![[[0.0f64; 4]; 256]; BANDS];
+    let mut shows = [0.0f64; BANDS];
+    let solid: Vec<u8> = (0..count).map(|p| (pixels[p * 4 + 3] >= 250) as u8).collect();
+    let inside = inside_distance(&solid, width, height);
+    let shown = |p: &usize| solid[*p] != 0 && covered[*p] == 0;
+    let hidden = (0..count).any(|p| solid[p] != 0 && covered[p] != 0);
+    let all = (0..count).filter(shown).count();
+    if !hidden || all < 200 {
         return None;
     }
-    // A stable sort, as `Array.prototype.sort` is: equal tones keep pixel order.
-    let mut order = shows.clone();
-    order.sort_by(|a, b| light(pixels, *a).total_cmp(&light(pixels, *b)));
-    let shadow = &order[(order.len() as f64 * 0.05).floor() as usize..(order.len() as f64 * 0.15).ceil() as usize];
-    let inner: Vec<f64> = (0..3).map(|c| shadow.iter().map(|p| pixels[p * 4 + c] as f64).sum::<f64>() / shadow.len() as f64).collect();
+    let within = (0..count).filter(shown).filter(|p| inside[*p] as f64 > OUTLINE / pixel_x).count();
+    // Hair that is thin all over is read outline and all.
+    let (outline, read_of) = if within < 200 { (0.0, all) } else { (OUTLINE / pixel_x, within) };
+    for p in (0..count).filter(shown).filter(|p| inside[*p] as f64 > outline) {
+        let band = p / width * BANDS / height;
+        let tone = &mut tones[band][light(pixels, p).floor() as usize];
+        tone[0] += 1.0;
+        for c in 0..3 {
+            tone[c + 1] += pixels[p * 4 + c] as f64;
+        }
+        shows[band] += 1.0;
+    }
+    let read: Vec<[f64; 3]> = (0..BANDS).map(|band| shadow_near(&tones, &shows, band, (read_of as f64 * ENOUGH).max(200.0))).collect();
+    // Each band's tone with its neighbours', so that no step shows where one reaches further than the next.
+    let shadows: Vec<[f64; 3]> = (0..BANDS)
+        .map(|band| {
+            let (above, under) = (read[band.saturating_sub(1)], read[(band + 1).min(BANDS - 1)]);
+            std::array::from_fn(|c| (above[c] + read[band][c] * 2.0 + under[c]) / 4.0)
+        })
+        .collect();
     let distance = inside_distance(&covered, width, height);
     let feather = (8.0 / pixel_x).max(1.0);
     let mut out = pixels.clone();
-    for p in (0..count).filter(|p| covered[*p] != 0 && pixels[p * 4 + 3] != 0) {
-        let weight = (distance[p] as f64 / feather).min(1.0);
-        for (c, tone) in inner.iter().enumerate() {
-            out[p * 4 + c] = byte(pixels[p * 4 + c] as f64 * (1.0 - weight) + tone * weight);
+    for y in 0..height {
+        // Between the middles of two bands, between their tones.
+        let at = (((y as f64 + 0.5) * BANDS as f64) / height as f64 - 0.5).clamp(0.0, (BANDS - 1) as f64);
+        let above = (at.floor() as usize).min(BANDS - 2);
+        let inner: [f64; 3] = std::array::from_fn(|c| shadows[above][c] + (shadows[above + 1][c] - shadows[above][c]) * (at - above as f64));
+        for p in (y * width..(y + 1) * width).filter(|p| covered[*p] != 0 && pixels[p * 4 + 3] != 0) {
+            let weight = (distance[p] as f64 / feather).min(1.0);
+            for (c, tone) in inner.iter().enumerate() {
+                out[p * 4 + c] = byte(pixels[p * 4 + c] as f64 * (1.0 - weight) + tone * weight);
+            }
         }
     }
     Some(Art { width, height, pixels: out })
+}
+
+/// `shadowNear`: the mean colour of the hair's shadow near a band, of the hair that shows within
+/// reach of it, the darkest but for the very darkest.
+fn shadow_near(tones: &[[[f64; 4]; 256]], shows: &[f64; BANDS], band: usize, enough: f64) -> [f64; 3] {
+    let (mut from, mut to, mut count) = (band, band, 0.0);
+    for reach in REACH..BANDS * 2 {
+        (from, to) = (band.saturating_sub(reach), (band + reach).min(BANDS - 1));
+        count = shows[from..=to].iter().sum();
+        if count >= enough {
+            break;
+        }
+    }
+    let (mut sums, mut below, mut taken) = ([0.0; 3], 0.0f64, 0.0);
+    for tone in 0..256 {
+        let mut here = [0.0; 4];
+        for near in &tones[from..=to] {
+            for (sum, value) in here.iter_mut().zip(near[tone]) {
+                *sum += value;
+            }
+        }
+        if here[0] == 0.0 {
+            continue;
+        }
+        // The share of these pixels that lies in the shadow's part of the order.
+        let part = (below + here[0]).min(count * 0.15) - below.max(count * 0.05);
+        below += here[0];
+        if part <= 0.0 {
+            continue;
+        }
+        for (c, sum) in sums.iter_mut().enumerate() {
+            *sum += here[c + 1] / here[0] * part;
+        }
+        taken += part;
+    }
+    sums.map(|sum| sum / taken)
 }
 
 /// `fillSkin`: none when nothing of the face is covered or too little skin shows near it.
@@ -478,6 +555,33 @@ pub(crate) fn inside_distance(mask: &[u8], width: usize, height: usize) -> Vec<f
     d
 }
 
+/// `patchesOf`: the patches `mask` falls into, rows of `width`, touching side by side or up and down: each pixel's, from 1
+/// in the order they start, 0 outside it, and how many pixels each has, `sizes[0]` being 0.
+pub(crate) fn patches_of(mask: &[bool], width: usize) -> (Vec<usize>, Vec<usize>) {
+    let (mut of, mut sizes, mut open) = (vec![0; mask.len()], vec![0], Vec::new());
+    for start in 0..mask.len() {
+        if !mask[start] || of[start] != 0 {
+            continue;
+        }
+        let (patch, mut size) = (sizes.len(), 0);
+        of[start] = patch;
+        open.push(start);
+        while let Some(at) = open.pop() {
+            size += 1;
+            let x = at % width;
+            let beside = [(x > 0).then(|| at - 1), (x + 1 < width).then_some(at + 1), at.checked_sub(width), Some(at + width)];
+            for next in beside.into_iter().flatten() {
+                if mask.get(next) == Some(&true) && of[next] == 0 {
+                    of[next] = patch;
+                    open.push(next);
+                }
+            }
+        }
+        sizes.push(size);
+    }
+    (of, sizes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -548,12 +652,27 @@ mod tests {
     }
 
     #[test]
+    fn her_back_hair_takes_the_shadow_the_reference_gives_it() {
+        let all: serde_json::Value = serde_json::from_str(include_str!("../../fixtures/figure-oracle.json")).unwrap();
+        let art = |v: &serde_json::Value| Art { width: v["width"].as_u64().unwrap() as usize, height: v["height"].as_u64().unwrap() as usize, pixels: crate::tests_support::base64(v["pixels"].as_str().unwrap()) };
+        let bounds = |v: &serde_json::Value| ["x", "y", "w", "h"].map(|k| v[k].as_f64().unwrap());
+        let cases = all["backHair"].as_array().unwrap();
+        assert_eq!(cases.len(), 8);
+        for (n, c) in cases.iter().enumerate() {
+            let head: Vec<(Bounds, Art)> = c["head"].as_array().unwrap().iter().map(|v| (bounds(&v["layer"]), art(v))).collect();
+            let got = shade_back_hair(bounds(&c["hair"]), &art(&c["image"]), &head);
+            let want = c["out"].as_str().map(crate::tests_support::base64);
+            assert_eq!(got.map(|a| a.pixels), want, "case {n}");
+        }
+    }
+
+    #[test]
     fn her_temples_under_her_side_locks_clear_as_the_reference_clears_them() {
         let all: serde_json::Value = serde_json::from_str(include_str!("../../fixtures/figure-oracle.json")).unwrap();
         let art = |v: &serde_json::Value| Art { width: v["width"].as_u64().unwrap() as usize, height: v["height"].as_u64().unwrap() as usize, pixels: crate::tests_support::base64(v["pixels"].as_str().unwrap()) };
         let bounds = |v: &serde_json::Value| ["x", "y", "w", "h"].map(|k| v[k].as_f64().unwrap());
         let cases = all["temples"].as_array().unwrap();
-        assert_eq!(cases.len(), 9);
+        assert_eq!(cases.len(), 13);
         for (n, c) in cases.iter().enumerate() {
             let covers: Vec<(Bounds, Art)> = c["covers"].as_array().unwrap().iter().map(|v| (bounds(&v["layer"]), art(v))).collect();
             let eye = |e: &serde_json::Value, x: &str| [e[x].as_f64().unwrap(), e["y0"].as_f64().unwrap()];
@@ -580,5 +699,15 @@ mod tests {
         assert_eq!(at(&plain, 30, 40), at(&image, 30, 40));
         // Nothing covered, nothing to do.
         assert!(fill_skin([0.0, 0.0, 60.0, 60.0], &image, &[]).is_none());
+    }
+
+    #[test]
+    fn a_patch_is_what_holds_together() {
+        // Corners do not join, nor a row's end the next one's start.
+        let of = |rows: [&str; 4]| patches_of(&rows.concat().chars().map(|c| c == '#').collect::<Vec<_>>(), 6).1.into_iter().max().unwrap();
+        assert_eq!(of(["#.#.##", ".#.#..", "#.#.#.", "......"]), 2);
+        assert_eq!(of([".....#", "#.....", ".....#", "#....."]), 1);
+        assert_eq!(of(["###...", "#.#..#", "###..#", "..####"]), 14);
+        assert_eq!(of(["......"; 4]), 0);
     }
 }

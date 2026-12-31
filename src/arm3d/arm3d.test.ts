@@ -10,7 +10,7 @@ import { deformLayers, settleDependentLayers } from '../stage/layerFrameDeformat
 import { affineFit, arm3DCutSide, arm3DFollow, arm3DFollowedAt, arm3DFollowedMoved, arm3DFootOf, arm3DLayerDrawn, arm3DOnBody, Arm3DSide, arm3DUnfollow, sleeveLineHeldOff } from './arm3dArm'
 import { arm3DWornAt, arm3DWornHanging, arm3DWornNow, arm3DWornOn } from './arm3dCarry'
 import { arm3DAway } from './arm3dGap'
-import { arm3DBoneCarry, arm3DHungSleeve, arm3DUpperSide } from './arm3dHung'
+import { arm3DBoneCarry, arm3DHungSleeve, arm3DRestCorners, arm3DUpperSide } from './arm3dHung'
 import { arm3DBand, arm3DMixedWear, arm3DOneLook, arm3DPlainLifted, arm3DTurnWear, arm3DWearDrawn } from './arm3dLook'
 import { handExactness, similarity2D } from './arm3dMath'
 import { ARM3D_AROUND, ARM3D_CAP_V, ARM3D_ELBOW_CHART, ARM3D_ELBOW_U, ARM3D_RINGS, arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
@@ -606,6 +606,18 @@ test('a hand reached toward the viewer grows, and turns in the picture as its fo
   // Pointed at the viewer the forearm shows no turn to follow: the hand stays as drawn.
   const at = arm3DAimHand(drawn, [0, -1, 0], unit([0.05, 0, 1]), 0, 0)
   assert.ok(Math.hypot(at.hand[1]![0] - drawn[1]![0], at.hand[1]![1] - drawn[1]![1]) < 1e-9)
+})
+
+test('the portrait\'s forearm under a bending arm goes with the forearm alone, as wide as drawn', () => {
+  const at = [90, 100, 100, 200, 100, 300, 104, 310]
+  const near = (got: number[], want: number[]) => {
+    assert.equal(got.length, want.length)
+    got.forEach((v, i) => assert.ok(Math.abs(v - want[i]) < 1e-9, `${got}`))
+  }
+  // Hanging as drawn, its own rectangle.
+  near(arm3DRestCorners([70, 200, 60, 120], at, [100, 200, 0], [100, 300, 0]), [70, 200, 130, 200, 130, 320, 70, 320])
+  // Swung off to the side and seen shorter: 0.8 as long, and as wide.
+  near(arm3DRestCorners([70, 200, 60, 120], at, [110, 190, 5], [158, 254, 9]), [86, 208, 134, 172, 191.6, 248.8, 143.6, 284.8])
 })
 
 test('a gesture held off where it is drawn is where the aim that far off puts it, and hangs where it hung', () => {

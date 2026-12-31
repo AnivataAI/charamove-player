@@ -273,6 +273,18 @@ func png(width: Int, height: Int) throws -> Data {
     #expect(bindings.layers[armIndex].local.secondary.poseCorrections == nil)
 }
 
+/// deformationDependencies.test.ts: each brow's own height moves the eyes' layers.
+@Test func eachBrowsOwnHeightMovesTheEyesLayers() throws {
+    let morph = RigMouthMorph(centerX: 10,centerY: 20,width: 30,height: 12,openMix: 0,wide: 0,round: 0,narrow: 0,openCenterY: 20,openHeight: 12)
+    for key in [RigDriver.Key.brow, .browLiftL, .browLiftR] {
+        var changes = RigDeformationCache.Changes(), driver = RigDriver()
+        _ = try changes.capture(driver: driver,morph: morph,jawDrop: 0,jawOpen: 0,stylized: nil)
+        driver[key] = 0.8
+        let moved = try changes.capture(driver: driver,morph: morph,jawDrop: 0,jawOpen: 0,stylized: nil)
+        #expect(moved & RigDeformationCache.eye != 0, "\(key)")
+    }
+}
+
 /// deformationDependencies.test.ts: a head turned or nodded is a change, of its turn alone; a keyed iris depends on it.
 @Test func aHeadTurnedOrNoddedIsAChangeOfItsTurnAlone() throws {
     let morph = RigMouthMorph(centerX: 10,centerY: 20,width: 30,height: 12,openMix: 0,wide: 0,round: 0,narrow: 0,openCenterY: 20,openHeight: 12)
@@ -303,4 +315,42 @@ func png(width: Int, height: Int) throws -> Data {
         d[keyPath: key] = 0.8
         #expect(try changes.capture(driver: d,morph: morph,jawDrop: 0,jawOpen: 0,stylized: nil) & RigDeformationCache.eye != 0, "\(key)")
     }
+}
+
+@Test func herBrowsPaintedOverHerHairAreNotShownThroughItOnceMore() throws {
+    // As browOverHair.test.ts has it. How far her brows show after a second raised.
+    func bindings(_ roles: [String]) throws -> RigSceneBindings {
+        let own = Array(sampleLayers.dropFirst()), more = roles.enumerated().map { layer("\($1)-\($0)",$1,[100,80,100,20]) }
+        return try RigPreviewAsset(playbackData: playback(own + more), atlasData: png(width: 64, height: 64)).prepareSceneBindings()
+    }
+    func step(_ scene: inout RigSceneMotion, _ frames: ClosedRange<Int>) throws -> Double {
+        var driver = RigDriver(), shown = 0.0
+        driver.brow = 0.8
+        for i in frames {
+            let time = Double(i) / 60, input = RigPhysicalMotion.Input(driver: driver, time: time)
+            try scene.step(input, elapsed: 1.0 / 60)
+            shown = try scene.present(physical: input, visible: .init(driver: driver, time: time, irisRebound: .init(), closedEyes: RigClosedEyePresentation(layers: scene.document.features))).browsOverHair
+        }
+        return shown
+    }
+    func raised(_ roles: [String]) throws -> (painted: Bool, shown: Double) {
+        var scene = try RigSceneMotion(bindings: try bindings(roles))
+        return (scene.document.browsPainted, try step(&scene,1...60))
+    }
+    for roles in [["face","eyebrow","front-hair","front-hair","eyebrow","headwear"], ["face","front-hair","eyebrow"], ["eyebrow","front-hair","face"]] {
+        let it = try raised(roles)
+        #expect(it.painted && it.shown == 0, "\(roles): \(it)")
+    }
+    for roles in [["face","eyebrow","front-hair"], ["face","front-hair","eyebrow","front-hair"], ["face","eyebrow"], ["face","front-hair"]] {
+        let it = try raised(roles)
+        #expect(!it.painted && abs(it.shown - 0.45) < 1e-3, "\(roles): \(it)")
+    }
+    // Nor are those the package before had showing.
+    var scene = try RigSceneMotion(bindings: try bindings(["face","eyebrow","front-hair"]))
+    #expect(try step(&scene,1...60) > 0.44)
+    try scene.bind(try bindings(["face","eyebrow","front-hair","eyebrow"]))
+    #expect(try step(&scene,61...61) == 0)
+    try scene.bind(try bindings(["face","eyebrow","front-hair"]))
+    let back = try step(&scene,62...62)
+    #expect(back > 0 && back < 0.2, "\(back)")
 }

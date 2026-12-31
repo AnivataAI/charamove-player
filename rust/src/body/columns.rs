@@ -53,6 +53,10 @@ pub(crate) struct Limb {
     widest: f64,
     /// An arm drawn behind her top's clothing (`drawnBehind`).
     whole: bool,
+    /// Such an arm's part under the garment over it (`sleeve_cover`).
+    cover: Option<crate::sleeve_cover::Rows>,
+    /// Where such an arm meets that garment (`sleeve_seam`).
+    seam: Option<crate::sleeve_seam::Rows>,
     /// The hem a leg hands its top over by (`pairHem`), canvas y.
     hem: Option<f64>,
 }
@@ -69,6 +73,10 @@ pub(crate) struct Column {
     pub(crate) trunk: Option<Vec<f64>>,
     /// A shoe: how far out in front of its ankle each vertex is.
     reach: Option<Vec<f64>>,
+    /// Such an arm's part under the garment over it (`sleeve_cover`).
+    pub(crate) cover: Option<crate::sleeve_cover::Cover>,
+    /// Where such an arm meets that garment (`sleeve_seam`).
+    pub(crate) seam: Option<crate::sleeve_seam::Seam>,
 }
 
 fn is_limb(role: &str) -> bool {
@@ -160,7 +168,7 @@ impl Limb {
             half[row] = ((r - l) / (2.0 * n)).max(1.0);
         }
         let widest = half.iter().copied().fold(0.0, f64::max);
-        Limb { middle, half, widest, whole: false, hem: None }
+        Limb { middle, half, widest, whole: false, cover: None, seam: None, hem: None }
     }
 }
 
@@ -315,13 +323,20 @@ pub(crate) fn read(playback: &Playback, pixels: &crate::split::Pixels) -> Vec<(u
     let hip_y = playback.anchors.body_pivot.y as f64;
     let art = |i: usize| pixels.layer(&playback.layers[i]);
     let layers = &playback.layers;
+    let over = std::cell::OnceCell::new();
     layers
         .iter()
         .enumerate()
         .filter(|(_, l)| is_limb(&l.role) && !l.head())
         .map(|(i, l)| {
-            let mut limb = Limb::read(l, art(i).as_ref());
+            let own = art(i);
+            let mut limb = Limb::read(l, own.as_ref());
             limb.whole = l.role == "handwear" && drawn_behind(layers, l, "topwear");
+            if limb.whole {
+                let over = over.get_or_init(|| crate::sleeve_cover::garments(layers, &art));
+                limb.cover = crate::sleeve_cover::read(l, own.as_ref(), over);
+                limb.seam = crate::sleeve_seam::read(l, own.as_ref(), over);
+            }
             limb.hem = if l.role == "legwear" { pair_hem(i, layers, &art, hip_y, ground_y) } else { None };
             (i, limb)
         })
@@ -338,6 +353,11 @@ impl Limb {
     #[cfg(test)]
     pub(crate) fn behind(self) -> Limb {
         Limb { whole: true, ..self }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn covered(self, cover: Option<crate::sleeve_cover::Rows>, seam: Option<crate::sleeve_seam::Rows>) -> Limb {
+        Limb { cover, seam, ..self }
     }
 }
 
@@ -366,6 +386,8 @@ impl Column {
             middle_x: left + width / 2.0,
             trunk: (ground.is_some() && !shoe).then(Vec::new),
             reach: shoe.then(Vec::new),
+            cover: limb.cover.as_ref().filter(|_| arm && limb.whole).map(|c| c.bind(layer, rest)),
+            seam: limb.seam.as_ref().filter(|_| arm && limb.whole).map(|s| s.bind(layer, rest)),
         };
         for p in rest {
             let (x, y) = (p[0] as f64, p[1] as f64);
@@ -400,6 +422,14 @@ impl Column {
         let out = (axis - profile.center_x) * self.round[vertex];
         let depth = self.depth[vertex] + self.reach.as_ref().map_or(0.0, |r| r[vertex]);
         crate::torso::turned_offset_x(out, depth, profile, rotation, blend) + (rest_x - axis) * (crate::torso::turned_scale(out, profile, rotation) - 1.0) * blend
+    }
+
+    /// `figureColumnEdgeOffsetX`: the same for the limb's own outline at a vertex's height, `edge_x` at rest: there it
+    /// has no depth.
+    pub(crate) fn edge_offset_x(&self, edge_x: f64, vertex: usize, profile: &TorsoProfile, rotation: &Rotation, blend: f64) -> f64 {
+        let Some(&axis) = self.axis.get(vertex) else { return 0.0 };
+        let out = (axis - profile.center_x) * self.round[vertex];
+        crate::torso::turned_offset_x(out, 0.0, profile, rotation, blend) + (edge_x - axis) * (crate::torso::turned_scale(out, profile, rotation) - 1.0) * blend
     }
 
     /// A leg's vertex's share of the trunk's cylinder.

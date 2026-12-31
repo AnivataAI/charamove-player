@@ -49,6 +49,9 @@ public struct RigHairMotion: Sendable {
     mutating func unsettleHang() { binding.unsettleHairHang() }
     /// alignHairHangs (RigSceneBindings).
     mutating func alignHang(rate: Double?, kept: Double?) { binding.alignHairHang(rate: rate,kept: kept) }
+    /// bindHairTogether (RigSceneBindings), and how the front hair goes as a whole this frame.
+    mutating func keepTogether(_ together: RigHairTogether) { binding.keepTogether(together) }
+    mutating func goTogether(_ going: RigHairTogether.Going) { binding.goTogether(going) }
     mutating func replacePoseCorrections(_ corrections: [RigPoseCorrection.Binding]?) { binding.replacePoseCorrections(corrections) }
     public mutating func updatePoseCorrections(driver: RigPoseCorrection.Driver) { binding.updatePoseCorrections(driver: driver) }
     public mutating func step(frame: RigSecondaryDeformation.Frame, bodyPivot: SIMD2<Double>, wind: Bool, time: Double, elapsed: Double, loop: Double = 0) throws {

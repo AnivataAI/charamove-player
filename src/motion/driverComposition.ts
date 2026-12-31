@@ -52,9 +52,10 @@ export function prepareAnime25DWorkingTarget(
   const amount = clamp(Number.isFinite(authority) ? authority : 0, 0, 1)
   if (amount <= 0) return output
   output.headYaw = mixPointer(authored.headYaw, pointer.x * 0.9, amount)
+  // headPitch raises the face; gazeY looks down the picture, as the pointer's y goes.
   output.headPitch = mixPointer(authored.headPitch, -pointer.y * 0.7, amount)
   output.gazeX = mixPointer(authored.gazeX, pointer.x * 1.2, amount)
-  output.gazeY = mixPointer(authored.gazeY, -pointer.y * 0.8, amount)
+  output.gazeY = mixPointer(authored.gazeY, pointer.y * 0.8, amount)
   return output
 }
 

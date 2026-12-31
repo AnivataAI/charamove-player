@@ -66,6 +66,8 @@ fn the_arm_rises_holds_and_comes_down_as_the_webs() {
         ("bustHeldLoop", "bust", false, 0.0, false, false, 1.0),
         ("bustWaveLoop", "bust", true, 0.0, false, false, 0.0),
         ("figureWaveLoop", "figure", true, 1.0, true, false, 1.0),
+        ("bustWaveAsked", "bust", true, 0.0, false, false, 0.0),
+        ("figureWaveAskedLoop", "figure", true, 1.0, true, false, 1.0),
     ] {
         let shape = Shape::of(&model(&oracle, model_name), 100.0, 50.0);
         let hung = hang.then(|| Hang {
@@ -87,6 +89,9 @@ fn the_arm_rises_holds_and_comes_down_as_the_webs() {
         for i in 0..150 {
             // (Caught: let go early on its way up, raised again on its way down, let go again from near the top.)
             motion.wanted = if name == "bustCaught" { i < 4 || (20..50).contains(&i) } else { i < 90 };
+            if name.contains("Asked") {
+                (motion.wave_rate, motion.wave_reach) = if i < 60 { (2.2, 1.8) } else { (0.6, 0.5) };
+            }
             t += 1.0 / 60.0;
             motion.step(t, motion.last);
             if i % 5 != 4 {
@@ -1049,6 +1054,59 @@ fn the_pictures_the_arm_wears_are_worked_as_on_the_web() {
     let to_layer = |x: f64, y: f64| [(x - 270.0) / 2.0, (y - 400.0) / 2.0];
     near3(wrist_tone(&hand, aw, ah, &sh, &to_layer), &oracle["wristTone"][0], "wrist tone");
     near3(wrist_tone(&hand, aw, ah, &Shape { rest_fore: Some(200.0), ..sh.clone() }, &to_layer), &oracle["wristTone"][1], "a figure's wrist tone");
+    for (k, want) in oracle["elbowCloth"].as_array().unwrap().iter().enumerate() {
+        use super::elbow_cloth::{elbow_cloth, elbow_passes, plain_sleeve};
+        let kind = want["kind"].as_str().unwrap();
+        let base = Shape::of(&ArmModel::read(&oracle["meshModels"][kind]).unwrap_or_else(|| model(&oracle, "bust")), 100.0, 50.0);
+        let shape = match kind {
+            "bustWide" => Shape { drawn_radius: Some(base.radius.iter().map(|r| r * 1.3).collect()), ..base },
+            "bustShort" => Shape { short_sleeve: Some(0.3), ..base },
+            "bustBare" => Shape { cuff: 0.15, ..base },
+            "bustLong" => Shape { cuff: 0.9, ..base },
+            _ => base,
+        };
+        let mut pose = Motion::new(&shape, false, 0.0, false, None, 0.0).key_pose(1, shape.rest.s);
+        if kind == "bustLeaning" {
+            pose.w[0] += 40.0;
+        }
+        let (band, look) = (want["band"].as_f64().unwrap(), want["look"].as_str().unwrap());
+        let mut arm = vec![0u8; 200 * 400 * 4];
+        for (i, px) in arm.chunks_mut(4).enumerate() {
+            let (x, y) = (i % 200, i / 200);
+            let t = (345.0 - y as f64) / 135.0 + (x as f64 - 100.0) * 0.0005;
+            let off = (x * 7 + y * 13) % 11;
+            let drawn = !(look == "cut" && t < 0.12) && !(look == "gap" && t > -0.04 && t < 0.36);
+            let shade = if look == "shaded" && t < 0.31 { 40 } else { 0 };
+            let lined = look == "lined" && t > band + 0.08 && t < band + 0.11;
+            let cuff = (t > band && !lined) || (look == "striped" && x % 8 < 3) || (look == "folded" && x > 103 && x < 108);
+            for c in 0..3 {
+                px[c] = off as u8 + if cuff { want["tone"][c].as_u64().unwrap() as u8 } else if off == 0 { [150, 170, 230][c] } else { [90, 100, 170][c] } - shade;
+            }
+            px[3] = if x.abs_diff(100) < 32 && y > 20 && drawn { 255 } else { 0 };
+        }
+        let plain = plain_sleeve(&arm, 200, 400, &shape, &pose, &|x, y| [(x - 100.0) / 2.0, (y - 50.0) / 2.0]);
+        assert_eq!(plain.is_finite(), want["plain"].is_number(), "{kind} {k}: {plain}");
+        if plain.is_finite() {
+            near(plain, &want["plain"], &format!("{kind} {k} plain"));
+        }
+        let cloth = elbow_cloth(&shape, &pose, plain);
+        let shifts = want["shifts"].as_array().unwrap();
+        assert_eq!(cloth.shifts.len(), shifts.len(), "{kind} {k}");
+        for (got, want) in cloth.shifts.iter().zip(shifts) {
+            near(got[0], &want[0], &format!("{kind} {k} shift"));
+            near(got[1], &want[1], &format!("{kind} {k} shift"));
+        }
+        assert_eq!(cloth.up_to.is_some(), want["upTo"].is_array(), "{kind} {k}");
+        if let Some(line) = cloth.up_to {
+            near3(line, &want["upTo"], &format!("{kind} {k} line"));
+        }
+        // What its elbow is baked from: the drawing as it lies, then each piece of that cloth, none past the line.
+        let key = super::bake::Source::new(vec![0; 4], 1, 1);
+        let passes = elbow_passes(&key, [0.0, 0.0, 1.0, 1.0], &pose, Some(([0.0; 2], [1.0; 2], 2.0)), 3.0, &cloth);
+        assert!(passes[0].shift.is_none() && passes[0].up_to.is_none() && passes[0].over.is_some());
+        assert_eq!(passes[1..].iter().map(|p| p.shift.unwrap()).collect::<Vec<_>>(), cloth.shifts);
+        assert!(passes[1..].iter().all(|p| p.up_to == cloth.up_to && p.over.is_none() && p.inset == 3.0));
+    }
     let (a, b): (Vec<[f32; 2]>, Vec<[f32; 2]>) = (vec![[0.0, 10.0], [0.0, 90.0], [50.0, 50.0], [99.8, 40.0]], vec![[100.0, 0.0], [100.0, 100.0], [3.0, 3.0]]);
     let drawn = super::prepare::Picture { pixels: unhex(&oracle["cutEdge"]["alpha"]), width: 12, height: 20, x: 0.0, y: 0.0, w: 12.0, h: 20.0 };
     for (k, (out, height, body)) in [(-1.0, 100.0, 0.0), (1.0, 100.0, 0.0), (1.0, 99.0, 0.0), (-1.0, 100.0, -3.0), (-1.0, 100.0, -4.0)].into_iter().enumerate() {
@@ -1459,7 +1517,7 @@ fn outlines_are_softened_as_chromium_blurs_a_filled_path_to_the_bit() {
 fn a_sleeves_texture_is_baked_as_the_typescript_players_gpu_draws_it() {
     // fixtures/arm-bake-oracle.json (rust/scripts/arm-bake-oracle.ts): the web's own bake program drawing small meshes
     // from a picture of noise, in Chromium on ANGLE on Metal: larger and smaller than its pixels, with its mipmaps and
-    // without, over edges texels' middles lie on, one pass after another, and only so far inside its outline.
+    // without, over edges texels' middles lie on, one pass after another, only so far inside its outline, and none past a line.
     use super::bake::{Pass, Source, Vary, lay};
     let oracle: Value = serde_json::from_str(include_str!("../../fixtures/arm-bake-oracle.json")).unwrap();
     let n = |v: &Value| v.as_f64().unwrap();
@@ -1469,7 +1527,7 @@ fn a_sleeves_texture_is_baked_as_the_typescript_players_gpu_draws_it() {
     let picture: Vec<u8> = list(&oracle["picture"]["pixels"]).iter().map(|&v| v as u8).collect();
     let (plain, mipmapped) = (Source::new(picture.clone(), pw, ph), Source::mipmapped(picture, pw, ph));
     let jobs = oracle["jobs"].as_array().unwrap();
-    assert_eq!(jobs.len(), 12);
+    assert_eq!(jobs.len(), 13);
     let mut near = 0;
     for (i, job) in jobs.iter().enumerate() {
         let uv: Vec<[f64; 2]> = list(&job["uv"]).chunks(2).map(|p| [p[0], p[1]]).collect();
@@ -1491,6 +1549,7 @@ fn a_sleeves_texture_is_baked_as_the_typescript_players_gpu_draws_it() {
                 over: pass["over"].as_array().map(|o| ([n(&o[0]), n(&o[1])], [n(&o[2]), n(&o[3])], n(&o[4]))),
                 inset: n(&pass["inset"]),
                 shift: None,
+                up_to: pass["upTo"].as_array().map(|l| [n(&l[0]), n(&l[1]), n(&l[2])]),
             };
             lay(&mut out, w, h, &uv, &vary, &idx, &made, [view[0], view[1]], (rows[0], rows[1]));
         }
@@ -2223,4 +2282,16 @@ fn a_busts_foot_is_her_bodys_with_her_arms_outermost_while_a_swinging_piece_rest
     assert_eq!(foot(&[0, 2]), at(&[[0, 2], [0, 3], [0, 4], [2, 2], [2, 3]]));
     // An arm within her body's width gives it nothing.
     assert_eq!(foot(&[5, 1, 2]), at(&[[1, 2], [1, 3]]));
+}
+
+#[test]
+fn the_portraits_forearm_under_a_bending_arm_goes_with_the_forearm_alone_as_wide_as_drawn() {
+    let at = [90.0, 100.0, 100.0, 200.0, 100.0, 300.0, 104.0, 310.0];
+    let near = |elbow: V3, wrist: V3, want: [f64; 8]| {
+        let got = super::hung::rest_corners([70.0, 200.0, 60.0, 120.0], &at, elbow, wrist);
+        assert!(got.len() == 8 && got.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-9), "{got:?}");
+    };
+    // Hanging as drawn, its own rectangle; swung off to the side and seen shorter, 0.8 as long, and as wide.
+    near([100.0, 200.0, 0.0], [100.0, 300.0, 0.0], [70.0, 200.0, 130.0, 200.0, 130.0, 320.0, 70.0, 320.0]);
+    near([110.0, 190.0, 5.0], [158.0, 254.0, 9.0], [86.0, 208.0, 134.0, 172.0, 191.6, 248.8, 143.6, 284.8]);
 }

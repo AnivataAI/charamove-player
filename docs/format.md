@@ -1,9 +1,9 @@
-# Myriad figure package format
+# Charamove figure package format
 
-This document specifies the Myriad figure package: the data a host hands to the figure player so that it can draw and
-animate a layered 2.5D figure. It is written for a third party implementing a reader or a writer.
+This document specifies the Charamove figure package: the data a host hands to the figure player so that it can draw
+and animate a layered 2.5D figure. It is written for a third party implementing a reader or a writer.
 
-The reference implementation is Charamove Player: this repository, the package `@myriad-you/figure-player`. Where this
+The reference implementation is Charamove Player: this repository, the package `@charamove/player`. Where this
 document names a source file (for example `src/package/types.ts`), that file is normative for anything this document
 leaves out. Where the two disagree, report it: the disagreement is a defect in one of them.
 
@@ -442,6 +442,17 @@ before it. On a standing figure the player may swap the order of the two legs fr
 package may move layers to another place as the head turns (§5.15.1); the array is their order with the head at rest. A
 layer's `z` (§5.3) does not reorder drawing.
 
+One order is not drawn as written: a head layer of role `eyebrow` before the head's first `face` layer would lie behind
+the skin and never be seen. The player draws such layers just after that `face`, in their own order. A writer still puts
+the brows after the face: earlier players draw the array as it is.
+
+At rest a brow under the front hair stays hidden by it; as a brow is raised, lowered or knit, the player draws the brows
+again over the front hair, faintly. A package whose picture shows the brows through the hair even at rest may paint what
+is seen of them there itself, as a layer of role `eyebrow` after the head's last `front-hair` layer. That is then all
+that shows of either brow over the hair: the player draws none of them again. Players up to 0.5.3 still do. Give such a
+layer the rectangle of the brow it belongs to, clear where nothing is seen: a brow tilts about the middle of its own
+rectangle, and one of another size would come away from the brow under the hair.
+
 ### 5.3 `layers`
 
 An array of 1 to 128 layers. The maximum is the rig contract's `limits.maxParts` (`MAX_RIG_PARTS`, 128 in
@@ -483,7 +494,7 @@ Meaning of each field:
 - **`z`**: the layer's place in the original drawing's stacking order. It does not reorder drawing (§5.2). The
   player uses it where it compares two layers' stacking, for example whether a head ornament lies over the front hair,
   or whether a garment lies over a leg. It also seeds a per-layer motion phase. When absent, the layer's index in
-  `layers` stands in.
+  `layers`, once in the order they are drawn (§5.2), stands in.
 - **`depth`**: the layer's depth for head-turn parallax. 1 is the plane of the face. Greater than 1 is nearer the
   viewer, less than 1 is further away. The head-turn offsets scale with `depth − 1`. For example, the horizontal offset
   at full `headYaw` is `faceScale · (14 + 40·(depth − 1) + 0.028·neckPivot.y)` pixels for a layer that follows the head
@@ -1221,7 +1232,9 @@ bone and a swing.
 
 A part that is not `separate`, has `motion: "dangle"`, and is small relative to the canvas, is cut out of the layer it
 shares and meshed as a piece of its own (`src/clothes/partSplit.ts`). Such pieces count toward the mesh limits
-(§5.12).
+(§5.12). So is a dangling part said to be `separate` whose `box` covers less than 0.6 of its layer, where it can be told
+apart there: what it hangs on then stays as it is. Not one with `chains`, one on a head ornament (`headwear`), or one on
+a piece of a split figure (§5.14).
 
 #### 5.10.1 A garment's pieces
 
@@ -1963,7 +1976,7 @@ versions.
 | `layers` | array | One per drawn layer (below) |
 | `collar` | f32 or `null` | The collar clip's vertices, when the figure has one |
 | `mouth` | record or `null` | The live mouth's shape: `wide`, `round`, `narrow` (the rest of the weight is the plain open mouth) |
-| `browOverHair` | number, optional | How much of the brows is drawn again over the front hair, 0 to 0.45 |
+| `browOverHair` | number, optional | How much of the brows is drawn again over the front hair, 0 to 0.45 (0 for a package that has painted them there, §5.2) |
 | `sticker` | record or `null` | `time`, `amount`, `x`, `y`, `size` |
 | `arms` | array | One per modelled arm side (below) |
 
@@ -2006,8 +2019,9 @@ figure the pose is drawn on.
 
 - Numbers: `headYaw`, `headPitch`, `headRoll`, `lidL`, `lidR`, `eyeDizzy`, `eyeSqueeze`, `eyeCry`, `anger`,
   `speechless`, `accentNotes`, `accentQuestion`, `accentSleep`, `accentSparkle`, `accentBlush`, `handWaveL`,
-  `handPointL`, `handChestL`, `handChinL`, `handWaveR`, `handPointR`, `handChestR`, `handChinR`, `maniac`, `silly`,
-  `lovestruck`, `gazeX`, `gazeY`, `browLift`, `jaw`, `mouthWide`, `mouthRound`, `mouthNarrow`, `mouthSeal`,
+  `handPointL`, `handChestL`, `handChinL`, `handWaveR`, `handPointR`, `handChestR`, `handChinR`, `handWaveRateL`,
+  `handWaveRateR`, `handWaveReachL`, `handWaveReachR`, `maniac`, `silly`,
+  `lovestruck`, `gazeX`, `gazeY`, `browLift`, `browLiftL`, `browLiftR`, `jaw`, `mouthWide`, `mouthRound`, `mouthNarrow`, `mouthSeal`,
   `lipCurve`, `mouthCY`, `bodyLean`, `torsoFollow`, `torsoTurn`, `bodyLift`, `bodyPitch`, `rearHairSway`, `soft`,
   `browTiltL`, `browTiltR`, `browTilt`, `bangL`, `bangC`, `bangR`, `armY`, `armPos`, `armRaiseL`, `armRaiseR`,
   `armSwingL`, `armSwingR`, `bust`, `bustY`, `irisScale`, `eyeSmile`, `eyeWide`, `mouthEase`, `eyeEase`, `fhAmp`,
@@ -2015,12 +2029,16 @@ figure the pose is drawn on.
 - Booleans: `breathing`, `torsoBreath`, `hairWind`, `physics`, `idleSway`, `autoBlink`, `followPointer`, `thinking`,
   `singing`, `talking`.
 
-Their ranges are `DRIVER_LIMITS` in `src/motion/driver.ts`. `docs/driver.json` (`@myriad-you/figure-player/driver.json`)
+Their ranges are `DRIVER_LIMITS` in `src/motion/driver.ts`. `docs/driver.json` (`@charamove/player/driver.json`)
 lists every field with its rest and range, and as `poseV1Key` its version 1 key where §9.3 renames it, as data for a
 host in another language; `driverManifest()` in `./contract` returns the same. `bodyLift` 1 is as far as a performance
 lifts a figure; it goes on to 2.4 for a host that asks, and each figure takes only as much as its body has to give
 (`bodyLiftLimit`: anywhere from 1.14 to 2.4, by how long her body is drawn below her neck), drawn as at that when
 asked for more.
+`handWaveRateL`/`R` and `handWaveReachL`/`R` are how fast and how far a side's modelled arm waves while its `wave` is up,
+as shares of how it does by itself (1); in a loop it still comes round a whole number of times. `browLiftL`/`R` add to
+`browLift`, each brow's sum held within −1 to 1. All six came after 0.5.3: a pose of either version written before is
+without them, and a reader gives its `driver` each of those it lacks at its rest. A reader from before ignores them.
 
 ### 9.5 Binding a pose to its package
 

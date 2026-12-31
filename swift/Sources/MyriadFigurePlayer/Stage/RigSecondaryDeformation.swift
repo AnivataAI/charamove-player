@@ -121,6 +121,8 @@ public enum RigSecondaryDeformation {
         public let arm: RigArm?
         public let armMesh: RigArm.Mesh?
         public private(set) var poseCorrections: [RigPoseCorrection.Binding]?
+        /// Front hair in several locks: how far this one may swing apart from the rest (hairTogether.ts).
+        var hairTogether: RigHairTogether? = nil
         public init(_ input: Input, vertexCount: Int, poseCorrections: [RigPoseCorrection.Binding]? = nil) throws {
             guard vertexCount > 0, vertexCount <= 1_000_000 else { throw FigureError.invalid(String(localized: "rigAsset.error.secondaryVertexCount", defaultValue: "次级变形顶点数量无效")) }
             let strandCount = input.springs?.count ?? 0
@@ -326,8 +328,28 @@ public enum RigSecondaryDeformation {
             // on the body where it covers it and is the arm's column beyond (torsoTurn.ts:59). (Where it lies on the body it
             // is as far round as the body under it, not as its arm.)
             if let column, let figureColumn = i.figureColumn {
-                p.x += RigTorso.figureSleeveOffsetX(rest.x, column: column, profile: f.torsoProfile, rotation: turn.map { f.torsoShellRotation.lagged($0.trunkLag(rest.y)) } ?? rotation,
-                                                    blend: f.torsoShellBlend, depthScale: frontDepth, behindAt: figureColumn.whole ? figureColumn.middleX : nil)
+                let onBody = turn.map { f.torsoShellRotation.lagged($0.trunkLag(rest.y)) } ?? rotation
+                let behindAt = figureColumn.whole ? figureColumn.middleX : nil
+                func sleeve(_ x: Double, _ own: Double) -> Double {
+                    RigTorso.figureSleeveOffsetX(x, column: own, profile: f.torsoProfile, rotation: onBody, blend: f.torsoShellBlend, depthScale: frontDepth, behindAt: behindAt)
+                }
+                let offset = sleeve(rest.x, column)
+                // The arm's own edge `at` rest, in the turn.
+                func edge(_ at: Float) -> Double {
+                    let own = RigFigureColumns.edgeOffsetX(Double(at), vertex: vertex, column: figureColumn, profile: f.torsoProfile, rotation: rotation, blend: f.torsoShellBlend)
+                    return sleeve(Double(at), own)
+                }
+                p.x += offset
+                // On the side turned away, what the garment over it hides of the sleeve stays under it.
+                if let cover = figureColumn.cover, cover.holds(vertex, onBody) {
+                    p.x += RigSleeveCover.place(rest.x + offset, vertex: vertex, cover: cover, armOffset: edge(cover.arm[vertex]), profile: f.torsoProfile, rotation: onBody, blend: f.torsoShellBlend, depthScale: frontDepth) - rest.x - offset
+                }
+                // And its edge stays joined to that garment (which rounds the chest as well), wherever it would part from it.
+                if let seam = figureColumn.seam, seam.holds(vertex) {
+                    let garment = SIMD2(Double(seam.garment[vertex]), rest.y)
+                    let turned = RigTorso.project(garment, profile: f.torsoProfile, rotation: onBody, blend: f.torsoShellBlend, chest: f.torsoChestShape, volumeScale: f.chestVolumeScale, depthScale: frontDepth)
+                    p.x += RigSleeveSeam.place(rest.x + offset, vertex: vertex, seam: seam, armOffset: edge(seam.arm[vertex]), turned: turned.x, amount: onBody.yawSine * f.torsoShellBlend) - rest.x - offset
+                }
             } else {
                 p.x += RigTorso.offsetX(RigTorso.sleeveAnchor(b.handwearAnchorX, profile: f.torsoProfile), profile: f.torsoProfile, rotation: rotation, blend: f.torsoShellBlend * RigTorso.sleeveTransmission)
             }
@@ -390,14 +412,20 @@ public enum RigSecondaryDeformation {
                 let offset = chain.offset(along: Double(along[vertex]))
                 x += weight * offset.x; y += weight * offset.y
                 if let restX {
-                    let reach = 0.15 * chain.linkLength * Double(chain.links)
+                    let reach = RigHairTogether.lockHalfWidthShare * chain.linkLength * Double(chain.links)
                     let across = RigShell.clamp(restX - spring.rootX!,-reach,reach), turn = chain.turn(along: Double(along[vertex]))
                     x += weight * across * (cos(turn) - 1); y += weight * across * sin(turn)
                 }
             }
             let scale = amplitude * motion
-            p.x += (x * f.bodyRotationCosine + y * f.bodyRotationSine) * scale
-            p.y += (-x * f.bodyRotationSine + y * f.bodyRotationCosine) * scale
+            var swing = scale
+            if let together = b.hairTogether {
+                // By what the hairline's hold leaves of the swing, so that a held lock and a free one beside it stay together too.
+                let kept = together.keep(.init(x * motion,y * motion),vertex: vertex)
+                x = kept.x; y = kept.y; swing = amplitude
+            }
+            p.x += (x * f.bodyRotationCosine + y * f.bodyRotationSine) * swing
+            p.y += (-x * f.bodyRotationSine + y * f.bodyRotationCosine) * swing
             // (In this mesh's coordinates already.)
             if let hang = i.hairHang, let restY { p += hang.offset(y: restY) * scale }
             return p

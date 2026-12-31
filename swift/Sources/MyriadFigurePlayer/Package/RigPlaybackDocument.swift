@@ -117,6 +117,8 @@ public struct RigPlaybackDocument: Sendable {
             // Left out, or chains: null is refused (format.md §2.6).
             chains = c.contains(.chains) ? try c.decode([Chain].self,forKey: .chains) : nil
         }
+        /// This part as one drawn with other things in its layer.
+        var shared: Self { .init(name: name,layer: layer,separate: false,box: box,anchor: anchor,bone: bone,motion: motion,material: material,stiffness: stiffness,weight: weight,chains: chains) }
         public var valid: Bool {
             box.count == 4 && anchor.count == 2 && (box + anchor + [stiffness,weight]).allSatisfy(\.isFinite)
                 && (chains.map { (1...RigGivenChains.maxChains).contains($0.count) && $0.allSatisfy(\.valid) } ?? true)
@@ -134,6 +136,10 @@ public struct RigPlaybackDocument: Sendable {
         public let mouthProfile: RigMouthProfile, chestProfile: RigChestProfile, shellProfile: RigShellProfile
     }
     public let originalData: Data
+    /// The places in `layers` in the order they are drawn: no brow under her face (RigBrowOrder).
+    let drawnOrder: [Int]
+    /// Whether she has painted what is seen of her brows through her hair (RigBrowsOverHair.painted).
+    let browsPainted: Bool
     /// The version the package is written in; what an edit writes back into originalData is written in it.
     public let version: RigPackageFormat.Version
     /// The works the package credits (version 8's `credits`; version 7's `engine`, `engineUrl`, `license` and
@@ -203,6 +209,9 @@ public struct RigPlaybackDocument: Sendable {
         let nine = preview.version.rawValue >= RigPackageFormat.Version.v9.rawValue
         pieces = nine ? RigPieces.table(json.object["pieces"]) : nil
         layers = RigPieces.play(raw.layers.map { var layer = $0; layer.resolve(); layer.piece = nine ? layer.pieceAsCame?.value : nil; return layer },table: pieces)
+        let drawn = RigBrowOrder.drawn(layers.map { ($0.role,$0.group) }), stack = layers
+        drawnOrder = drawn
+        browsPainted = RigBrowsOverHair.painted(drawn.map { (stack[$0].role,stack[$0].group) })
     }
     public var features: [RigFeatureLayer] { layers.map(\.feature) }
     public var physicalConfiguration: RigPhysicalMotion.Configuration {

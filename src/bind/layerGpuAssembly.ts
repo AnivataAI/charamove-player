@@ -29,10 +29,11 @@ import { resolveAnime25DExpressionDeformation } from '../face/expressionDeformat
 import { bindKeyedGaze } from '../face/keyedGaze'
 import { bindAnime25DEyeFeature, isAnime25DIrisHighlight } from '../face/layerDeformation'
 import { resolveAnime25DMouthDeformation } from '../face/mouthDeformation'
-import { bindHairHang, lowerLidY } from '../hair/hairHang'
+import { bindHairHang, hairBesideFace, lowerLidY } from '../hair/hairHang'
 import { bindHairRootMotion } from '../hair/hairRootMotion'
 import { bindHairSurface, hairSwingCells } from '../hair/hairSurface'
 import { bindHairTails } from '../hair/hairTails'
+import { bindHairTogether, isCutOffLock } from '../hair/hairTogether'
 import { bindOwnIris, bindOwnMouthStretch, bindOwnPart, bindOwnShutting } from '../head/ownTurn'
 import { bindPoseCorrections } from '../head/poseCorrections'
 import {
@@ -204,7 +205,7 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
   const shellMode = anime25DShellModeForLayer(source)
   const torsoShellMode = anime25DTorsoShellModeForLayer(source)
   const hairlinePinWeights =
-    shellMode === 'front-hair' && source.role === 'front-hair'
+    shellMode === 'front-hair' && source.role === 'front-hair' && !isCutOffLock(source, playback.anchors.face)
       ? sampleAnime25DHairlinePinWeights(rest, source, rows, shellProfile)
       : null
   // A skirt cut in pieces (its lining behind the legs) swings as the one skirt.
@@ -303,7 +304,7 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
     strandWeights: hair.strandWeights,
     alongStrand: hair.alongStrand,
     springs: hair.springs,
-    hairHang: hair.springs ? bindHairHang(hair.springs.map(spring => spring.lengthRatio), hair.frontHair, playback.anchors.face, source.y + source.h, lowerLidY(playback.anchors)) : null,
+    hairHang: hair.springs ? bindHairHang(hair.springs.map(spring => spring.lengthRatio), hair.frontHair, playback.anchors.face, source.y + source.h, lowerLidY(playback.anchors), hair.frontHair ? null : backHairBesideFace(playback, readBindingPixels)) : null,
     shellMode,
     hairlinePinWeights,
     torsoShellMode,
@@ -381,6 +382,13 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
     layer.indexCount = indices.length
   }
   return layer
+}
+
+/** What of the back hair is drawn beside the face, which it keeps there as it hangs from a tilt (hairHang.ts); null with no face. */
+function backHairBesideFace(playback: Readonly<Anime25DPlayback>, readBindingPixels: ReadPixels) {
+  const drawing = (source: Anime25DPlaybackLayer) => ({ source, image: readBindingPixels(source) })
+  const face = playback.layers.find(layer => layer.role === 'face')
+  return face ? hairBesideFace(playback.layers.filter(layer => layer.role === 'back-hair').map(drawing), drawing(face), lowerLidY(playback.anchors), playback.anchors.face.y1) : null
 }
 
 /** The back hair covering the crown shows through the face's top edge. */
@@ -558,6 +566,7 @@ export function bindLayerAttachments(
   shareHatAnchor(layers, playback, readBindingPixels)
   // By what each ornament is held by in the end: a hat's pieces all by one's.
   alignHairHangs(layers, playback.anchors)
+  bindHairTogether(layers, playback.anchors.face)
   for (const child of layers) {
     const sources = new Set([
       child.attachment?.hostSource,

@@ -4,6 +4,7 @@ import type { Anime25DSpinnerFrame } from '../face/spinnerSticker'
 import type { Anime25DDriver } from '../motion/driver'
 import type { Anime25DRenderFrame } from '../render/renderer'
 import { HIDDEN_OPACITY } from '../face/mouthRuntime'
+import { IDENTITY_DRIVER } from '../motion/driver'
 import { FigureError } from '../package/errors'
 
 // One drawn frame of the figure as plain data: everything its drawing reads that changes from frame to frame, taken
@@ -127,6 +128,17 @@ function completeDriver(driver: Record<string, unknown>): Record<string, unknown
   return driver
 }
 
+/** The driver fields since 0.5.3: a pose written before is without them. */
+const NEWER_FIELDS = ['handWaveRateL', 'handWaveRateR', 'handWaveReachL', 'handWaveReachR', 'browLiftL', 'browLiftR'] as const
+
+/** A pose's driver with each of those it is without at its rest. */
+function withNewerFields(driver: Record<string, unknown>): Record<string, unknown> {
+  for (const field of NEWER_FIELDS) {
+    if (!Object.hasOwn(driver, field)) driver[field] = IDENTITY_DRIVER[field]
+  }
+  return driver
+}
+
 /** The driver with its keys renamed, in the order it has them. */
 function renameKeys(driver: object, names: Readonly<Record<string, string>>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(driver).map(([key, value]) => [Object.hasOwn(names, key) ? names[key]! : key, value]))
@@ -161,14 +173,16 @@ export function poseFromJSON(text: string): Anime25DPose {
     return value
   }) as Anime25DPose | null
   const version: unknown = pose?.version
+  const driver: unknown = pose?.driver
+  const driven = typeof driver === 'object' && driver !== null && !Array.isArray(driver)
   if (version === 1) {
-    const driver: unknown = pose!.driver
-    if (typeof driver === 'object' && driver !== null) pose!.driver = completeDriver(renameKeys(driver, DRIVER_FIELDS_BY_V1_KEY)) as unknown as Anime25DDriver
+    if (driven) pose!.driver = completeDriver(renameKeys(driver, DRIVER_FIELDS_BY_V1_KEY)) as unknown as Anime25DDriver
     pose!.version = POSE_VERSION
   }
   else if (version !== POSE_VERSION) {
     throw new FigureError('anime25dPoseVersion', { version: String(version), read: `1, ${POSE_VERSION}` })
   }
+  if (driven) withNewerFields(pose!.driver as unknown as Record<string, unknown>)
   return pose as Anime25DPose
 }
 

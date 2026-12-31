@@ -63,3 +63,34 @@ export function maskInsideDistance(mask: Uint8Array, width: number, height: numb
   }
   return distance
 }
+
+/**
+ * The patches `mask` falls into, rows of `width`, touching side by side or up and down: each pixel's, from 1 in the
+ * order they start, 0 outside it, and how many pixels each has, `sizes[0]` being 0.
+ */
+export function patchesOf(mask: Uint8Array, width: number): { of: Int32Array; sizes: number[] } {
+  const of = new Int32Array(mask.length)
+  const sizes = [0]
+  const open: number[] = []
+  const join = (p: number, patch: number) => {
+    if (!mask[p] || of[p]) return
+    of[p] = patch
+    open.push(p)
+  }
+  for (let start = 0; start < mask.length; start++) {
+    if (!mask[start] || of[start]) continue
+    const patch = sizes.length
+    let size = 0
+    join(start, patch)
+    for (let at = open.pop(); at !== undefined; at = open.pop()) {
+      size++
+      const x = at % width
+      if (x > 0) join(at - 1, patch)
+      if (x < width - 1) join(at + 1, patch)
+      join(at - width, patch)
+      join(at + width, patch)
+    }
+    sizes.push(size)
+  }
+  return { of, sizes }
+}

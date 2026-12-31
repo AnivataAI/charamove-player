@@ -97,16 +97,24 @@ enum RigHiddenMaterial {
         }
         return .init(width: width,height: height,pixels: out)
     }
+    /// Skin no more opaque than this is the soft edge of its drawing, not skin that shows (SHOWING).
+    private static let showing: UInt8 = 192
     /// clearHiddenTemples: beside the eyes and above them the head is hair, down to the eyes' height. What the hair
-    /// covers there is cleared, outline and all, so the back hair behind the face shows; a column where skin shows at
-    /// rest keeps its skin from that height down. Nothing that shows at rest changes. Nil when nothing is cleared.
+    /// covers there is cleared, outline and all, so the back hair behind the face shows; a column where the face
+    /// shows at rest keeps its skin from that height down. What shows at rest stays, but for pinholes in the hair. Nil when nothing is cleared.
     static func clearTemples(face: RigLayerBounds, image: RigContactRaster, covers: [Cover], eyeL: RigEyeAnchor, eyeR: RigEyeAnchor) -> RigContactRaster? {
         let width = image.width, height = image.height, pixels = image.pixels
         guard width >= 4, height >= 4, pixels.count == width * height * 4 else { return nil }
         let pixelX = face.w / Double(width), pixelY = face.h / Double(height), count = width * height
         let covered = RigPixelMasks.covered(face,width: width,height: height,by: covers,threshold: 230)
+        // The face is the largest patch of what shows, or a few large ones. A sliver of skin past the locks, at the
+        // drawing's edge, is not the face going on under them.
+        let shows: [Bool] = (0..<count).map { covered[$0] == 0 && pixels[$0 * 4 + 3] > showing }
+        let (patch, sizes) = RigPixelMasks.patches(shows,width: width)
+        let least = 0.1 * Double(sizes.max() ?? 0), speck = 12 / (pixelX * pixelY)
+        let isFace: [Bool] = sizes.indices.map { $0 > 0 && Double(sizes[$0]) >= least }
         // The highest skin that shows in each column.
-        let seen = (0..<width).map { x in (0..<height).first { y in covered[y * width + x] == 0 && pixels[(y * width + x) * 4 + 3] > 192 } ?? height }
+        let seen = (0..<width).map { x in (0..<height).first { y in isFace[patch[y * width + x]] } ?? height }
         let reach = max(0,RigHeadTurn.jsRound(8 / pixelX))
         var temple = [UInt8](repeating: 0,count: count), any = false
         for x in 0..<width {
@@ -117,12 +125,17 @@ enum RigHiddenMaterial {
             for k in max(0,x - reach)...min(width - 1,x + reach) { limit = min(limit,seen[k]) }
             for y in 0..<max(0,limit) {
                 let p = y * width + x
-                if covered[p] != 0 && pixels[p * 4 + 3] > 0 { temple[p] = 1; any = true }
+                let hair = covered[p] != 0 || (patch[p] > 0 && Double(sizes[patch[p]]) < speck && !isFace[patch[p]])
+                if hair && pixels[p * 4 + 3] > 0 { temple[p] = 1; any = true }
             }
         }
         guard any else { return nil }
-        // It fades in from the skin that stays, and goes all at once out to the drawing's edge.
-        let cleared = (0..<count).map { temple[$0] != 0 || pixels[$0 * 4 + 3] == 0 ? UInt8(1) : 0 }
+        // It fades in from the face, and goes all at once out to the drawing's edge: neither the soft edge a lock not quite
+        // opaque leaves uncovered nor a sliver past the locks is skin to fade in from.
+        let cleared: [UInt8] = (0..<count).map { p in
+            let apart = covered[p] == 0 && !isFace[patch[p]]
+            return temple[p] != 0 || pixels[p * 4 + 3] == 0 || apart ? 1 : 0
+        }
         let distance = RigPixelMasks.insideDistance(cleared,width: width,height: height), feather = max(1,6 / pixelX)
         var out = pixels
         for p in 0..<count where temple[p] != 0 { out[p * 4 + 3] = RigPixelMasks.byte(Double(pixels[p * 4 + 3]) * (1 - min(1,Double(distance[p]) / feather))) }
@@ -153,27 +166,92 @@ enum RigHiddenMaterial {
         return sorted[min(sorted.count - 1,max(0,Int(floor(share * Double(sorted.count)))))]
     }
 
+    /// The back hair's shadow is read by height, in this many bands down the hair, each from the hair that
+    /// shows within `reachOfBand` bands of it, or further where that is less than `enoughShows` of all
+    /// that is read, or 200 pixels (hiddenHair.ts). What lies within `outlineWidth` canvas pixels of where
+    /// the hair ends is its outline, not its shadow.
+    private static let bands = 48, reachOfBand = 3, enoughShows = 0.02, outlineWidth = 4.0
+
     /// Behind the head the back hair is the inside of the hair in its own shadow: what the face, ears
-    /// and neck cover takes one dark tone read from what shows, blending into the drawn hair at its edge.
+    /// and neck cover takes the dark tone of what shows at its height, blending into the drawn hair at its edge.
     static func shadeBackHair(hair: RigLayerBounds, image: RigContactRaster, head: [Cover]) -> RigContactRaster? {
         let width = image.width, height = image.height, pixels = image.pixels
         guard width >= 4, height >= 4, pixels.count == width * height * 4 else { return nil }
         let pixelX = hair.w / Double(width), count = width * height
         let covered = RigPixelMasks.covered(hair,width: width,height: height,by: head,threshold: 230)
-        var shows = [Int](), hidden = 0
-        for p in 0..<count where pixels[p * 4 + 3] >= 250 { if covered[p] != 0 { hidden += 1 } else { shows.append(p) } }
-        guard hidden > 0, shows.count >= 200 else { return nil }
-        // A stable sort, as Array.prototype.sort is: equal tones keep pixel order.
-        let tone = shows.map { RigPixelMasks.lightness(pixels,$0) }
-        let order = shows.indices.sorted { tone[$0] != tone[$1] ? tone[$0] < tone[$1] : $0 < $1 }.map { shows[$0] }
-        let shadow = Array(order[Int(floor(Double(order.count) * 0.05))..<Int(ceil(Double(order.count) * 0.15))])
-        let inner = (0..<3).map { channel in shadow.reduce(0.0) { $0 + Double(pixels[$1 * 4 + channel]) } / Double(shadow.count) }
+        // By band and lightness: how many pixels show, and the sums of their channels.
+        var tones = [Double](repeating: 0,count: bands * 256 * 4), shows = [Double](repeating: 0,count: bands)
+        var solid = [UInt8](repeating: 0,count: count)
+        for p in 0..<count where pixels[p * 4 + 3] >= 250 { solid[p] = 1 }
+        let inside = RigPixelMasks.insideDistance(solid,width: width,height: height)
+        var hidden = 0, all = 0, within = 0
+        for p in 0..<count where solid[p] != 0 {
+            if covered[p] != 0 { hidden += 1; continue }
+            all += 1
+            if Double(inside[p]) > outlineWidth / pixelX { within += 1 }
+        }
+        guard hidden > 0, all >= 200 else { return nil }
+        // Hair that is thin all over is read outline and all.
+        let outline = within < 200 ? 0 : outlineWidth / pixelX, readOf = within < 200 ? all : within
+        for p in 0..<count where solid[p] != 0 && covered[p] == 0 && Double(inside[p]) > outline {
+            let band = p / width * bands / height, tone = (band * 256 + Int(floor(RigPixelMasks.lightness(pixels,p)))) * 4
+            tones[tone] += 1
+            for channel in 0..<3 { tones[tone + channel + 1] += Double(pixels[p * 4 + channel]) }
+            shows[band] += 1
+        }
+        let read = (0..<bands).map { shadowNear(tones,shows,$0,max(200,Double(readOf) * enoughShows)) }
+        // Each band's tone with its neighbours', so that no step shows where one reaches further than the next.
+        let shadows = (0..<bands).map { band -> [Double] in
+            let above = read[max(0,band - 1)], under = read[min(bands - 1,band + 1)]
+            let own = read[band]
+            return (0..<3).map { (channel: Int) -> Double in
+                let sum: Double = above[channel] + own[channel] * 2 + under[channel]
+                return sum / 4
+            }
+        }
         let distance = RigPixelMasks.insideDistance(covered,width: width,height: height), feather = max(1,8 / pixelX)
         var out = pixels
-        for p in 0..<count where covered[p] != 0 && pixels[p * 4 + 3] != 0 {
-            let weight = min(1,Double(distance[p]) / feather)
-            for channel in 0..<3 { out[p * 4 + channel] = RigPixelMasks.byte(Double(pixels[p * 4 + channel]) * (1 - weight) + inner[channel] * weight) }
+        for y in 0..<height {
+            // Between the middles of two bands, between their tones.
+            let middle: Double = (Double(y) + 0.5) * Double(bands) / Double(height) - 0.5
+            let at: Double = min(Double(bands - 1),max(0,middle)), above = min(bands - 2,Int(floor(at)))
+            let share: Double = at - Double(above), upper = shadows[above], lower = shadows[above + 1]
+            let inner = (0..<3).map { (channel: Int) -> Double in upper[channel] + (lower[channel] - upper[channel]) * share }
+            for p in y * width..<(y + 1) * width where covered[p] != 0 && pixels[p * 4 + 3] != 0 {
+                let weight = min(1,Double(distance[p]) / feather)
+                for channel in 0..<3 {
+                    let drawn: Double = Double(pixels[p * 4 + channel]) * (1 - weight)
+                    out[p * 4 + channel] = RigPixelMasks.byte(drawn + inner[channel] * weight)
+                }
+            }
         }
         return .init(width: width,height: height,pixels: out)
+    }
+
+    /// The mean colour of the hair's shadow near a band: of the hair that shows within reach of it, the
+    /// darkest but for the very darkest.
+    private static func shadowNear(_ tones: [Double], _ shows: [Double], _ band: Int, _ enough: Double) -> [Double] {
+        var from = band, to = band, count = 0.0
+        for reach in reachOfBand..<bands * 2 {
+            from = max(0,band - reach); to = min(bands - 1,band + reach)
+            count = shows[from...to].reduce(0,+)
+            if count >= enough { break }
+        }
+        var sums = [0.0,0.0,0.0], below = 0.0, taken = 0.0
+        for tone in 0..<256 {
+            var here = (0.0,0.0,0.0,0.0)
+            for near in from...to {
+                let k = (near * 256 + tone) * 4
+                here.0 += tones[k]; here.1 += tones[k + 1]; here.2 += tones[k + 2]; here.3 += tones[k + 3]
+            }
+            if here.0 == 0 { continue }
+            // The share of these pixels that lies in the shadow's part of the order.
+            let part: Double = min(below + here.0,count * 0.15) - max(below,count * 0.05)
+            below += here.0
+            if part <= 0 { continue }
+            sums[0] += here.1 / here.0 * part; sums[1] += here.2 / here.0 * part; sums[2] += here.3 / here.0 * part
+            taken += part
+        }
+        return sums.map { $0 / taken }
     }
 }

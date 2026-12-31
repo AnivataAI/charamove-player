@@ -37,6 +37,8 @@ pub mod attach;
 #[doc(hidden)]
 #[path = "motion/blink.rs"]
 pub mod blink;
+#[path = "face/brow_order.rs"]
+mod brow_order;
 #[doc(hidden)]
 #[path = "package/capability.rs"]
 pub mod capability;
@@ -52,6 +54,12 @@ pub mod collar;
 #[doc(hidden)]
 #[path = "body/columns.rs"]
 pub mod columns;
+#[doc(hidden)]
+#[path = "body/sleeve_cover.rs"]
+pub mod sleeve_cover;
+#[doc(hidden)]
+#[path = "body/sleeve_seam.rs"]
+pub mod sleeve_seam;
 #[doc(hidden)]
 #[path = "skin/contact.rs"]
 pub mod contact;
@@ -124,6 +132,8 @@ pub mod glint;
 pub mod hair;
 #[path = "hair/hair_tails.rs"]
 mod hair_tails;
+#[path = "hair/together.rs"]
+mod together;
 #[doc(hidden)]
 #[path = "hair/hang.rs"]
 pub mod hang;

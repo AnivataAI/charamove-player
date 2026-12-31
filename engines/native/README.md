@@ -39,7 +39,8 @@ CI runs it on Linux, macOS and Windows.
 ## What it does not carry
 
 What the core does not: light, tears, the thinking sticker and layers cut to others (docs/engine-support.json). Gesture
-arms with a model, which turn in depth in the web player, are raised flat, as drawn. `charamove_unsupported` lists them, and a frame that shows one says so in `missing`.
+arms with a model, which turn in depth in the web player, are raised flat, as drawn, and `handWaveRateL`/`R` and
+`handWaveReachL`/`R` (how fast and how far those wave) move nothing: `CharamoveNumber.unsupported` is 1 for them. `charamove_unsupported` lists them, and a frame that shows one says so in `missing`.
 
 ## License
 

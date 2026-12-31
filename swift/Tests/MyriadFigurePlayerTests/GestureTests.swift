@@ -300,9 +300,9 @@ private func wavingFigure(keyed: Bool = false, standing: Bool = false) throws ->
     #expect(fields["handChinR"] as? Double == 0.7)
     let back = try JSONDecoder().decode(RigDriver.self, from: JSONSerialization.data(withJSONObject: fields))
     #expect(back.handChinR == 0.7)
-    for key in RigDriver.handKeys { fields[key.rawValue] = nil }
+    for key in RigDriver.newerKeys { fields[key.rawValue] = nil }
     let old = try JSONDecoder().decode(RigDriver.self, from: JSONSerialization.data(withJSONObject: fields))
-    #expect(RigDriver.handKeys.allSatisfy { old[$0] == 0 })
+    #expect(RigDriver.newerKeys.allSatisfy { old[$0] == RigDriver()[$0] })
     // And a patch past its range is held to it.
     var patched = RigDriver()
     patched.apply(["handWaveL": .number(3), "handPointR": .number(-1)])

@@ -65,6 +65,13 @@ export interface GlReport {
   /** How many pixels an editor's tint changed, and how many of them to the lightness times the tint's. */
   tint: { changed: number, exact: number }
   /**
+   * The frame drawn as which part each pixel shows (renderParts), its roles dealt out to three groups, live and as a
+   * pose, lit, and in each atlas sampling variant: how many pixels each group is seen on, on how many the figure covers
+   * otherwise than in the frame (`covered`) or is not the three together (`split`), and how many bytes of the frame are not
+   * as they were after (`left`). `tinted`: the pixels a tint of the top changed where the top has no share.
+   */
+  parts: { frames: Record<string, { seen: number[], covered: number, split: number, left: number }>, tinted: number, arms: { seen: number, off: number } }
+  /**
    * The modelled arms: the sides taken in modelled (a side whose model could not be bound is drawn flat), and what was
    * warned; and how many pixels of bare skin the left one draws, whose gesture keeps its whole drawn hand, and of those
    * how many the figure's surface for the light has at a sleeve's height.
@@ -94,16 +101,20 @@ const EVERYTHING: FigureLight = {
 
 /** What a program draws, by its fragment shader. Programs of the modelled arms are named apart, by when they link. */
 function programName(fragment: string): string {
+  if (fragment.includes('u_multiply * out_color.a')) return `parts${layersVariant(fragment)}`
+  if (fragment.includes('uPart')) return 'parts'
   if (fragment.includes('u_frame')) return 'light'
   if (fragment.includes('uniform float phase')) return 'spinner'
   if (fragment.includes('uniform float edge')) return 'bust fade'
-  if (fragment.includes('atlas_uv(')) {
-    if (fragment.includes('u_lod_bias')) return 'layers (LOD bias)'
-    if (fragment.includes('u_atlas_level')) return 'layers (Catmull-Rom, by level)'
-    if (fragment.includes('texPos12')) return 'layers (Catmull-Rom)'
-    return 'layers'
-  }
+  if (fragment.includes('atlas_uv(')) return `layers${layersVariant(fragment)}`
   return 'other'
+}
+
+function layersVariant(fragment: string): string {
+  if (fragment.includes('u_lod_bias')) return ' (LOD bias)'
+  if (fragment.includes('u_atlas_level')) return ' (Catmull-Rom, by level)'
+  if (fragment.includes('texPos12')) return ' (Catmull-Rom)'
+  return ''
 }
 
 let naming: ((fragment: string) => string) = programName
@@ -236,7 +247,7 @@ export function webgl2(): string | null {
 }
 
 export async function check({ manifest, width, height }: Request): Promise<GlReport> {
-  const report: GlReport = { renderer: '', failures: [], compiled: 0, sources: 0, linked: 0, programs: [], lights: {}, drawn: {}, whole: {}, finer: [[0, 0, 0], [0, 0, 0], [0, 0, 0]], spinner: 0, cast: castOnGarment(), tint: { changed: 0, exact: 0 }, arms: { modelled: [], warned: [], skin: 0, low: 0, picks: { drawn: 0, front: 0, clear: 0, wrong: [] } }, reads: await reads(manifest.anime25dPlayback), glError: 0 }
+  const report: GlReport = { renderer: '', failures: [], compiled: 0, sources: 0, linked: 0, programs: [], lights: {}, drawn: {}, whole: {}, finer: [[0, 0, 0], [0, 0, 0], [0, 0, 0]], spinner: 0, cast: castOnGarment(), tint: { changed: 0, exact: 0 }, parts: { frames: {}, tinted: 0, arms: { seen: 0, off: 0 } }, arms: { modelled: [], warned: [], skin: 0, low: 0, picks: { drawn: 0, front: 0, clear: 0, wrong: [] } }, reads: await reads(manifest.anime25dPlayback), glError: 0 }
   watchShaders(report)
   const canvas = document.createElement('canvas')
   document.body.append(canvas)
@@ -267,6 +278,37 @@ export async function check({ manifest, width, height }: Request): Promise<GlRep
     return pixels
   }
   const unlit = frame(null)
+  // The roles dealt out in turn, so that each group has parts in front of and behind the others'.
+  const roles = stage.partRoles()
+  const groups = [0, 1, 2].map(at => roles.filter((_, i) => i % 3 === at))
+  const parts = (name: string, asked = groups, against?: Uint8Array): Uint8Array => {
+    const pixels = () => {
+      const out = new Uint8Array(canvas.width * canvas.height * 4)
+      gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, out)
+      return out
+    }
+    const before = pixels()
+    let shares: Uint8Array | null = null
+    if (!stage.renderParts(asked, () => { shares = pixels() }) || !shares) throw new Error('the parts were not drawn')
+    const drawn: Uint8Array = shares
+    const after = pixels()
+    const plain = against ?? before
+    const found = { seen: [0, 0, 0], covered: 0, split: 0, left: 0 }
+    for (let i = 0; i < drawn.length; i += 4) {
+      for (let c = 0; c < 4; c += 1) found.left += before[i + c] === after[i + c] ? 0 : 1
+      for (let c = 0; c < 3; c += 1) found.seen[c]! += drawn[i + c]! > 0 ? 1 : 0
+      if (Math.abs(drawn[i + 3]! - plain[i + 3]!) > 1) found.covered += 1
+      // (Each layer laid over rounds each channel on its own.)
+      if (Math.abs(drawn[i]! + drawn[i + 1]! + drawn[i + 2]! - drawn[i + 3]!) > 6) found.split += 1
+    }
+    report.parts.frames[name] = found
+    return drawn
+  }
+  parts('pose')
+  frame(EVERYTHING)
+  parts('lit', groups, unlit)
+  frame(null)
+  const top = parts('top', [['topwear'], roles.filter(role => role !== 'topwear')])
   const lights: Record<string, FigureLight> = { ...FIGURE_LIGHT_PRESETS, everything: EVERYTHING }
   for (const [name, light] of Object.entries(lights)) {
     const lit = frame(light)
@@ -294,6 +336,7 @@ export async function check({ manifest, width, height }: Request): Promise<GlRep
   for (let i = 0; i < tinted.length; i += 4) {
     const off = [0, 1, 2].map(at => Math.abs(tinted[i + at]! - unlit[i + at]!))
     if (Math.max(...off) <= 2) continue
+    if (top[i] === 0) report.parts.tinted += 1
     report.tint.changed += 1
     const channels = [0, 1, 2].map(at => unlit[i + at]!)
     const grey = (Math.max(...channels) + Math.min(...channels)) / 2
@@ -312,6 +355,11 @@ export async function check({ manifest, width, height }: Request): Promise<GlRep
     if (without[i] !== sticker[i] || without[i + 1] !== sticker[i + 1] || without[i + 2] !== sticker[i + 2] || without[i + 3] !== sticker[i + 3])
       report.spinner += 1
   }
+  // The parts of a pose shown while the figure's own last frame is another, the sticker in it.
+  frame(null)
+  parts('shown')
+  // (The parts leave the sticker out: what is compared below is drawn once it has faded.)
+  for (let i = 0; i < 600 && (i === 0 || stage.getPose()?.sticker); i += 1) stage.tick(1 / 60)
   // Unlit (so nothing but the figure is drawn), the atlas drawn far smaller than it is (the LOD-bias variant of the
   // layer shader); at twice the pixels, larger (the Catmull-Rom one): the canvas's buffer is never larger than the
   // package's pixels times the device pixel ratio (atlasSampling.ts, runtimePolicy.ts); and back to the default.
@@ -320,6 +368,7 @@ export async function check({ manifest, width, height }: Request): Promise<GlRep
     stage.resize(Math.round(width * scale), Math.round(height * scale), ratio)
     for (let i = 0; i < 3; i += 1) stage.tick(1 / 60)
     report.drawn[name] = covered(read())
+    parts(name)
     report.whole[name] = Math.round(first.pixels * canvas.width * canvas.height / first.area)
   }
   report.glError = gl.getError()
@@ -505,6 +554,16 @@ async function arms(report: GlReport): Promise<void> {
     const pixels = new Uint8Array(width * height * 4)
     gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
     report.drawn.arms = covered(pixels)
+    // And as a part: covered as they are, in its share alone.
+    gl.clearColor(0, 0, 0, 0)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    presenter.drawModelled(presenter.drawnArms(), width, height, () => {}, null, [0, 1, 0])
+    const part = new Uint8Array(pixels.length)
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, part)
+    report.parts.arms.seen = covered(part)
+    for (let i = 0; i < part.length; i += 4) {
+      if (part[i]! + part[i + 2]! > 0 || part[i + 1] !== part[i + 3] || Math.abs(part[i + 3]! - pixels[i + 3]!) > 1) report.parts.arms.off += 1
+    }
     // Again onto a surface for the light too: a hand's skin, modelled or the drawn hand laid by it, is at a hand's height.
     const framebuffer = gl.createFramebuffer()!
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer)

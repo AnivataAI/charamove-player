@@ -22,8 +22,8 @@ extension JSONValue {
                 var given = try #require(value).object
                 let from = given.removeValue(forKey: "copy")
                 var layer = try #require(list.first { $0["name"] == from }).object
-                layer.merge(given) { _, new in new }
                 layer["z"] = .number(Double(list.count))
+                layer.merge(given) { _, new in new }
                 list.append(.object(layer))
             } else if rest.isEmpty { list[at] = try #require(value) } else { try list[at].put(rest, value) }
             self = .array(list)
@@ -116,7 +116,16 @@ func posedPackage(_ of: JSONValue) throws -> (playback: Data, atlas: Data) {
     #expect(pose.driver("headYaw") == was["angleX"].finiteNumber)
     #expect(pose.driverSwitch("torsoBreath") == was["idle"].flag && pose.driverSwitch("hairWind") == was["idle"].flag && pose.driverSwitch("breathing") == true)
     #expect(pose.driver("angleX") == nil && pose.driverSwitch("idle") == nil)
+    #expect(pose.driver("handWaveRateL") == 1 && pose.driver("browLiftR") == 0)
     #expect(try FigurePose(json: pose.json()).json() == pose.json())
+}
+
+@Test func aPoseWrittenBeforeTheWavesAndEachBrowHadNumbersReadsWithThoseAtRest() throws {
+    let pose = try FigurePose(json: "{\"version\":2,\"driver\":{\"headYaw\":0.5}}")
+    for name in ["handWaveRateL", "handWaveRateR", "handWaveReachL", "handWaveReachR"] { #expect(pose.driver(name) == 1, "\(name)") }
+    for name in ["browLiftL", "browLiftR"] { #expect(pose.driver(name) == 0, "\(name)") }
+    let kept = try FigurePose(json: "{\"version\":2,\"driver\":{\"handWaveRateL\":2,\"browLiftR\":-0.5}}")
+    #expect(kept.driver("handWaveRateL") == 2 && kept.driver("browLiftR") == -0.5 && kept.driver("headYaw") == nil)
 }
 
 /// A text's length in UTF-16 and its FNV-1a over code points, as the oracle tells one too long to keep.

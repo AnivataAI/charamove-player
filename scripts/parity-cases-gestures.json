@@ -117,6 +117,20 @@
     "height": 837
   },
   {
+    "name": "waves-asked",
+    "driver": {
+      "handWaveL": 1,
+      "handWaveR": 1,
+      "handWaveRateL": 0.6,
+      "handWaveRateR": 2.5,
+      "handWaveReachL": 2,
+      "handWaveReachR": 0.5
+    },
+    "seconds": 2,
+    "width": 628,
+    "height": 837
+  },
+  {
     "name": "rest",
     "driver": {},
     "seconds": 2,

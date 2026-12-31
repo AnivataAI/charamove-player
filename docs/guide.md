@@ -1,6 +1,6 @@
 # Charamove Player 使用指南
 
-网页版（npm 包 `@myriad-you/figure-player`）的用法和接口细节。先看 [README](../README.zh-CN.md) 里的安装和最小示例。原生版本、改包程序、引擎导出和开发流程见[开发说明](development.md)。
+网页版（npm 包 `@charamove/player`）的用法和接口细节。先看 [README](../README.zh-CN.md) 里的安装和最小示例。原生版本、改包程序、引擎导出和开发流程见[开发说明](https://github.com/AnivataAI/charamove-player/blob/main/docs/development.md)。
 
 ## 边界：是什么、不是什么
 
@@ -12,18 +12,18 @@
 ## 安装与运行环境
 
 ```sh
-pnpm add @myriad-you/figure-player
+pnpm add @charamove/player
 ```
 
 也可以按提交从 Git 安装：
 
 ```sh
-pnpm add github:Myriad-You/charamove-player#<提交>
+pnpm add github:AnivataAI/charamove-player#<提交>
 ```
 
 - **来源产物差异**：从 npm 安装得到的是 `dist/` 下已编译的 ESM、`.d.ts` 与 source map；从 Git 安装得到的是 `src/` 下的 TypeScript 源码，需由宿主的打包工具（如 Vite）编译。两种方式入口名与导出一致。
 - **运行环境**：运行于浏览器端，要求支持 **WebGL2**；无任何运行时依赖，也无需额外拷贝静态资源文件。`package.json` 未限定 `engines`，Node 版本要求取决于宿主使用的打包工具。
-- **单实例约束**：一个应用中**只能存在一份**本包模块。切勿混用 npm 与 Git 两个来源（例如应用从 npm 安装，而它依赖的另一个包从 Git 安装），否则两套模块里的同名类互不兼容（`Anime25DClosedEyePresentation`、`Anime25DIrisRebound` 传给另一份 `Anime25DStage` 时 `instanceof` 与内部检查都会错位），着色器与缓存也会重复打包导致体积翻倍。更换安装来源时须让所有依赖包同步切换，并核对锁文件中只解析出一个 `@myriad-you/figure-player`。
+- **单实例约束**：一个应用中**只能存在一份**本包模块。切勿混用 npm 与 Git 两个来源（例如应用从 npm 安装，而它依赖的另一个包从 Git 安装），否则两套模块里的同名类互不兼容（`Anime25DClosedEyePresentation`、`Anime25DIrisRebound` 传给另一份 `Anime25DStage` 时 `instanceof` 与内部检查都会错位），着色器与缓存也会重复打包导致体积翻倍。更换安装来源时须让所有依赖包同步切换，并核对锁文件中只解析出一个 `@charamove/player`。
 
 ### 图集加载、Worker 与 CSP 注意事项
 
@@ -42,7 +42,7 @@ pnpm add github:Myriad-You/charamove-player#<提交>
 读取播放包（`playback.json`）与图集（`atlas.png`），完成绘制并驱动形象运转：
 
 ```ts
-import { FigurePlayer, isAnime25DPlayback } from '@myriad-you/figure-player'
+import { FigurePlayer, isAnime25DPlayback } from '@charamove/player'
 
 async function main(): Promise<void> {
   const canvas = document.createElement('canvas')
@@ -71,7 +71,7 @@ main()
 ### `FigurePlayer` 用法与驱动开关
 
 ```ts
-import { FigurePlayer } from '@myriad-you/figure-player'
+import { FigurePlayer } from '@charamove/player'
 
 const player = new FigurePlayer(canvas, playback, rigManifest)
 player.resize(canvas.clientWidth, canvas.clientHeight, window.devicePixelRatio)
@@ -113,7 +113,7 @@ player.set({ lipCurve: 0.4, headYaw: 0.2 })
 默认不打光。`setLight` 打开后，在画好的人物上叠一层光：人物本身的明暗（朝光一侧提亮、背光一侧压暗并偏阴影色，靠近轮廓处更圆润）、朝光一侧外轮廓的边缘光、轮廓外的泛光、整体调色，以及人物身后的散景和浮尘。每一项都按需开启。预设有 `backlight`、`warm`、`cool`、`atmosphere`（打轮廓；`warm`、`cool` 另有整体调色，`atmosphere` 另有身后光斑）和 `lit`、`dramatic`、`sunset`、`stage`（连人物本身一起打光）：
 
 ```ts
-import { FIGURE_LIGHT_PRESETS } from '@myriad-you/figure-player'
+import { FIGURE_LIGHT_PRESETS } from '@charamove/player'
 
 player.setLight(FIGURE_LIGHT_PRESETS.backlight) // 随 tick 约 1 秒渐变过去；传 { immediate: true } 则下一帧直接生效
 player.setLight({ angle: 135, rim: { strength: 0.35 }, atmosphere: { bokeh: 0.5, dust: 0.5 } })
@@ -130,6 +130,25 @@ player.setLight(null) // 渐变到关闭
 
 半身像默认在画布下沿直接截断。`player.setBustFade(true)` 后改为在下沿最后 12% 的高度里平滑淡出（smoothstep）。淡出作用在画完的整个人物上，光照也包括在内，所以叠在一起的图层会一起淡出。全身像（包里有 `groundY`）不受影响。宿主如果已经在自己的视图里给人物做了淡出，就不要打开，否则会淡两次。Rust 端是 `Renderer::set_bust_fade`，Swift 端是 `RigSceneRenderer.bustFade`。
 
+### 画面上每个像素是哪类部件（`renderParts`，仅网页版）
+
+要让一个效果只作用于头发、衣服或脸，需要知道这一帧里每个像素看到的是什么。`player.renderParts(groups, read)` 把画布上正在显示的那一帧（`tick` 画的，或 `renderPose` 显示的）再画一遍，画的是占比，不是颜色；画好后同步调用 `read`，返回后再把那一帧按当前的光照和淡出设置画回去：
+
+```ts
+const mask = new OffscreenCanvas(canvas.width, canvas.height)
+player.renderParts([['front-hair', 'back-hair'], ['topwear', 'bottomwear']], () => {
+  // 只有在这里面，画布上才是占比图，要当场拷走
+  mask.getContext('2d')!.drawImage(canvas, 0, 0)
+})
+```
+
+- **读法**：预乘，红、绿、蓝是第 1、2、3 组在这个像素上各占多少，透明度是整个人物占多少，和正常画面一样。前后遮挡、遮罩和软边都照旧，所以得到的是这一帧里真正看得见的那部分。最多 3 组，多了抛 `RangeError`。
+- **分组**：每组是若干部件类别（图层的 `role`，见 [`format.md`](format.md) §5.3.1）。不在任何一组里的部件是黑色，照样挡住后面；写进两组的，两组都算。`player.partRoles()` 列出这个包里会画的类别，有些要等表情或手势用到才出现。
+- **手臂和皮肤**：手臂一律算 `handwear`，立体手臂和手势图也是，袖子和手不分开。`handwear`、`legwear` 里皮肤和衣服画在同一张图上，也分不开。
+- **不画进去的**：光照与氛围、思考时的转圈贴纸、首饰的闪光。胸像的下沿淡出照算。
+- **返回 `false`**：还没有画过、正在换装，或者显卡编译不了这个着色器。这时不调用 `read`，画面不变。
+- **开销**：一次调用等于多画两遍，第一次还要编译着色器；不调用就没有任何开销，画面也不变。
+
 ### 录成首尾相接的循环（`setLoop`）
 
 举着的手会自己轻轻晃，挥手会来回摆，头发和衣服里有微风（`hairWind`）。这些动作各走各的节奏，录成循环时首尾对不上。`player.setLoop(秒数)` 让它们各自取离原来最近、又能在这段时间里走完整数圈的节奏，录满这么长就能接回开头；`setLoop(null)`（默认）时一切照旧。
@@ -145,7 +164,7 @@ Rust 端是 `FigurePlayer::set_loop`（或 `FigureCore::set_loop`），Swift 端
 若需自行控制每帧参数写入，可直接构造舞台并传入实现 `Anime25DDriving` 的驱动对象：
 
 ```ts
-import { Anime25DClosedEyePresentation, Anime25DIrisRebound, Anime25DStage, IDENTITY_DRIVER } from '@myriad-you/figure-player'
+import { Anime25DClosedEyePresentation, Anime25DIrisRebound, Anime25DStage, IDENTITY_DRIVER } from '@charamove/player'
 
 const shared = {
   current: { ...IDENTITY_DRIVER },
@@ -159,13 +178,13 @@ stage.tick(1 / 60) // 每个子步调用 driving.step()，由驱动写入 shared
 
 也可以将 `Anime25DBasicDriving` 直接交给 `Anime25DStage`（`new Anime25DStage(canvas, playback, rigManifest, driving, driving.shared)`），在其 `target` 之上叠加自定义控制。
 
-### 按声音动嘴（`@myriad-you/figure-player/voice`）
+### 按声音动嘴（`@charamove/player/voice`）
 
 可选入口：从音频算出口型的驱动参数（`jaw`、`mouthWide`、`mouthRound`、`mouthNarrow`、`mouthSeal`，外加 `talking: false`），用于手上只有声音、没有文字的场合（麦克风、通话、音频文件）。它**只产出参数**：播放器不会自己听音频，这个入口也不接管播放器，宿主每帧把结果交给 `player.set()`，交之前可以自己改。入口里不含播放核心，只引用核心的类型。
 
 ```ts
-import { FigurePlayer } from '@myriad-you/figure-player'
-import { createVoiceMouth } from '@myriad-you/figure-player/voice'
+import { FigurePlayer } from '@charamove/player'
+import { createVoiceMouth } from '@charamove/player/voice'
 
 const player = new FigurePlayer(canvas, playback)
 // 也可以传麦克风的 MediaStream，或音频图里已有的 AudioNode
@@ -215,11 +234,11 @@ requestAnimationFrame(function frame(now) {
 
 | 入口 | 源码文件 | 稳定性 | 职责说明 |
 | --- | --- | --- | --- |
-| `@myriad-you/figure-player` | `src/index.ts` | 预发布 | 播放核心导出：`FigurePlayer`、`Anime25DStage`、驱动接口与基础驱动、`Anime25DPose` 序列化与混合（`poseToJSON` / `poseFromJSON` / `blendPoses`）、`FigureError`、`sameLiveFaceRuntime` 及直接相关类型。 |
-| `@myriad-you/figure-player/contract` | `src/contract.ts` | 无稳定承诺 | 表演契约（`sanitizePerformanceDirective`、`meropePerformanceEventDetail`、`meropeStateEventDetail`、`moodBand`、`FACE_PRESETS`、`tierExtent`）与 rig 契约（`MeropeRigManifest`、版本上限、`CHARACTER_ASSET_PROFILES`、`isRigManifest`、`isLiveMeropeManifest`、`MeropeRigImportSource`、重画表情种类、`isDocumentTurnKeyforms` 等），以及驱动参数清单 `driverManifest()`（与 `docs/driver.json` 相同）。目录与校验逻辑统一在此维护。 |
-| `@myriad-you/figure-player/workbench` | `src/workbench.ts` | 无稳定承诺 | 仅限制作/调试工作台使用：编辑预览（`Anime25DStage.previewEdits()` 藏起、换色、标出选中、先画出要加的件，`canvasPointAtClient()`/`clientPointOfCanvas()` 换算页面点与画布像素，`hangingPointOfWorn()`/`drawnPointOfWorn()` 换算戴在手臂上的件在垂手时和当前画面上的位置，`armBonesOnCanvas()`/`partChains()` 读出手臂骨头和部件骨头串在画布上的位置，`pickPackageLayer()` 点选回包里的层名，见 [docs/edit-record.md](edit-record.md) §7）、舞台当前帧与 GPU 图层（`PoseCorrectionStageSource`，经 `Anime25DStage.poseStage()` 获取）、姿势修正拾取/投影/几何、`WORKBENCH_DRIVER`、运动包络探针与署名字段，以及给游戏引擎录序列帧的 `recordFigureFrames`、`FIGURE_FRAME_CLIPS`、`checkFrameClips`（docs/engine-export.md §4.1）。`Anime25DStage.previewPoseCorrections()` 亦仅面向工作台。 |
-| `@myriad-you/figure-player/internals` | `src/internals.ts` | 无稳定承诺 | 供在舞台之上自建完整驱动的宿主使用的底层零件：包格式类型与图层名解析词表、驱动参数响应与合成步骤、变形与姿势辅助、以及基于图集像素的眼/嘴表情图形生成辅助。本身不含表演系统与 rig 制作工具，普通播放页无需引入。 |
-| `@myriad-you/figure-player/voice` | `src/voice.ts` | 无稳定承诺 | 可选：从音频算口型驱动参数（`createVoiceMouth`、纯函数 `analyzeVoiceFrame`、与站点相同的换算 `articulationDriverPatch`），只产出参数，宿主自己 `player.set()`；不含播放核心。见上文「按声音动嘴」。 |
+| `@charamove/player` | `src/index.ts` | 预发布 | 播放核心导出：`FigurePlayer`、`Anime25DStage`、驱动接口与基础驱动、`Anime25DPose` 序列化与混合（`poseToJSON` / `poseFromJSON` / `blendPoses`）、`FigureError`、`sameLiveFaceRuntime` 及直接相关类型。 |
+| `@charamove/player/contract` | `src/contract.ts` | 无稳定承诺 | 表演契约（`sanitizePerformanceDirective`、`meropePerformanceEventDetail`、`meropeStateEventDetail`、`moodBand`、`FACE_PRESETS`、`tierExtent`）与 rig 契约（`MeropeRigManifest`、版本上限、`CHARACTER_ASSET_PROFILES`、`isRigManifest`、`isLiveMeropeManifest`、`MeropeRigImportSource`、重画表情种类、`isDocumentTurnKeyforms` 等），以及驱动参数清单 `driverManifest()`（与 `docs/driver.json` 相同）。目录与校验逻辑统一在此维护。 |
+| `@charamove/player/workbench` | `src/workbench.ts` | 无稳定承诺 | 仅限制作/调试工作台使用：编辑预览（`Anime25DStage.previewEdits()` 藏起、换色、标出选中、先画出要加的件，`canvasPointAtClient()`/`clientPointOfCanvas()` 换算页面点与画布像素，`hangingPointOfWorn()`/`drawnPointOfWorn()` 换算戴在手臂上的件在垂手时和当前画面上的位置，`armBonesOnCanvas()`/`partChains()` 读出手臂骨头和部件骨头串在画布上的位置，`pickPackageLayer()` 点选回包里的层名，见 [docs/edit-record.md](edit-record.md) §7）、舞台当前帧与 GPU 图层（`PoseCorrectionStageSource`，经 `Anime25DStage.poseStage()` 获取）、姿势修正拾取/投影/几何、`WORKBENCH_DRIVER`、运动包络探针与署名字段，以及给游戏引擎录序列帧的 `recordFigureFrames`、`FIGURE_FRAME_CLIPS`、`checkFrameClips`（docs/engine-export.md §4.1）。`Anime25DStage.previewPoseCorrections()` 亦仅面向工作台。 |
+| `@charamove/player/internals` | `src/internals.ts` | 无稳定承诺 | 供在舞台之上自建完整驱动的宿主使用的底层零件：包格式类型与图层名解析词表、驱动参数响应与合成步骤、变形与姿势辅助、以及基于图集像素的眼/嘴表情图形生成辅助。本身不含表演系统与 rig 制作工具，普通播放页无需引入。 |
+| `@charamove/player/voice` | `src/voice.ts` | 无稳定承诺 | 可选：从音频算口型驱动参数（`createVoiceMouth`、纯函数 `analyzeVoiceFrame`、与站点相同的换算 `articulationDriverPatch`），只产出参数，宿主自己 `player.set()`；不含播放核心。见上文「按声音动嘴」。 |
 
 ## 错误码
 
@@ -231,7 +250,7 @@ requestAnimationFrame(function frame(now) {
 | `anime25dPlaybackFailed` | GPU 资源创建失败或图集加载/解码出错 |
 | `anime25dPlaybackVersion` | 播放包 `version` 不被当前版本支持 |
 | `anime25dPlaybackInvalid` | 第 7 版播放包缺少版本换算所需的形状字段 |
-| `anime25dPlaybackUnconvertible` | 转换为另一格式版本会丢失字段（如第 7 版无法保存署名信息） |
+| `anime25dPlaybackUnconvertible` | 转换为另一格式版本会丢失字段（如第 7 版无法保存署名信息；带 `drawing` 的第 10 版包只能写成第 10 版；带件的包不能写成第 7、8 版） |
 | `anime25dPoseVersion` | 姿势 JSON 的版本号不被支持 |
 
 ## 包格式与契约

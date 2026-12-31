@@ -51,6 +51,37 @@ test('a held hand and a wave come round whole in a loop, and not without one', (
   }
 })
 
+test('a wave asked faster and farther is, comes round whole in a loop, and does not leap as its rate changes', () => {
+  const { models } = fixture('arm3d-oracle')
+  for (const model of ['bust', 'figure'] as const) {
+    const shape = arm3DShape(models[model], 100, 50)
+    /** The middle fingertip's way across the picture, frame by frame from 4 s on, `rate` and `reach` as given at each time. */
+    const waved = (asked: (t: number) => [number, number], loop = 0) => {
+      const motion = new Arm3DMotion(shape, true, model === 'figure' ? 1 : 0)
+      motion.wanted = true
+      motion.loop = loop
+      const at: number[] = []
+      for (let i = 0; i <= 14 * 60; i++) {
+        ;[motion.waveRate, motion.waveReach] = asked(i / 60)
+        motion.step(i / 60)
+        if (i >= 4 * 60) at.push(motion.pose(shape.rest.s).hand[12]![0])
+      }
+      return at
+    }
+    const wide = (at: number[]) => Math.max(...at) - Math.min(...at)
+    const turns = (at: number[]) => at.filter((x, i) => i > 1 && (x - at[i - 1]!) * (at[i - 1]! - at[i - 2]!) < 0).length
+    const fastest = (at: number[]) => Math.max(...at.slice(1).map((x, i) => Math.abs(x - at[i]!)))
+    const plain = waved(() => [1, 1])
+    assert.ok(Math.abs(turns(waved(() => [2, 1])) / turns(plain) - 2) < 0.1, model)
+    assert.ok(Math.abs(wide(waved(() => [1, 2])) / wide(plain) - 2) < 0.2, model)
+    assert.ok(wide(waved(() => [1, 0])) < 0.01, model)
+    // Late in a long wave, where the time held times the rate would have it anywhere.
+    for (const at of [10.03, 10.31, 10.57, 10.84, 11.03]) assert.ok(fastest(waved(t => [t < at ? 0.5 : 1, 1])) < fastest(plain) * 1.01, `${model} ${at}`)
+    const looped = waved(() => [1.7, 1.3], 5)
+    assert.ok(Math.abs(looped[0]! - looped[5 * 60]!) < 0.01, model)
+  }
+})
+
 test('a gesture the arm comes back to, another held meanwhile, takes one step where it was left, however long ago', () => {
   const shape = arm3DShape(fixture('arm3d-oracle').models.bust, 100, 50)
   const [left, next] = [new Arm3DMotion(shape, true, 0), new Arm3DMotion(shape, true, 0)]

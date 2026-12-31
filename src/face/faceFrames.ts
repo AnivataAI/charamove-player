@@ -20,6 +20,7 @@ import {
   createAnime25DDeformationChangeState,
 } from '../stage/deformationDependencies'
 import { resolveAnime25DFaceFrame } from './faceFrame'
+import { browLiftOf } from './layerDeformation'
 import {
   applyMouthTransitionBridge,
   compileAnime25DMouthMorphSources,
@@ -39,6 +40,8 @@ export interface FaceBinding {
   mouthMorphSources: Anime25DMouthMorphSources
   deformationFrame: Anime25DMouthDeformationFrame & Anime25DExpressionDeformationFrame
   own: OwnFaceBinding | null
+  /** browsPaintedOverHair of the package's layers. */
+  browsPainted: boolean
 }
 
 /** What the face contributes to one frame beyond the driver itself. */
@@ -116,7 +119,7 @@ export class Anime25DFaceFrames {
       time: 0,
       stickerFaceMotion: null,
     }
-    return { anchors: playback.anchors, mouthTransition, mouthMorphSources, deformationFrame, own }
+    return { anchors: playback.anchors, mouthTransition, mouthMorphSources, deformationFrame, own, browsPainted: browsPaintedOverHair(playback.layers) }
   }
 
   /** Takes a measured package's face. */
@@ -126,6 +129,8 @@ export class Anime25DFaceFrames {
     this.mouthMorphSources = binding.mouthMorphSources
     this.deformationFrame = binding.deformationFrame
     this.own = binding.own
+    this.browsPainted = binding.browsPainted
+    if (this.browsPainted) this.browShown = 0
   }
 
   /** Takes the new atlas's live speaking mouth (null when the portrait has none), releasing the one before. */
@@ -144,6 +149,7 @@ export class Anime25DFaceFrames {
     this.continuousMouth = null
   }
 
+  private browsPainted = false
   private browShown = 0
   private browShownAt: number | null = null
 
@@ -203,7 +209,7 @@ export class Anime25DFaceFrames {
       this.irisRebound,
       input.headTurn,
     )
-    const overHair = this.browOverHairShown(browOverHair(e), t)
+    const overHair = this.browOverHairShown(this.browsPainted ? 0 : browOverHair(e), t)
     for (const layer of layers) {
       if (own && layer.ownFacePart) {
         layer.frameOpacity = ownFaceOpacity(own, layer.ownFacePart, this.opacityFrame)
@@ -216,6 +222,16 @@ export class Anime25DFaceFrames {
     }
     return deformationChanges
   }
+}
+
+/**
+ * Whether a package has painted what is seen of its brows through the hair: a brow's layer after its last front hair
+ * as they are drawn (docs/format.md §5.2). That is all that shows of them over the hair then; shown through it as well, they would be
+ * there twice.
+ */
+export function browsPaintedOverHair(layers: readonly Readonly<Pick<Anime25DPlayback['layers'][number], 'role' | 'group'>>[]): boolean {
+  const hair = layers.findLastIndex(layer => layer.role === 'front-hair' && layer.group === 'head')
+  return hair >= 0 && layers.findLastIndex(layer => layer.role === 'eyebrow') > hair
 }
 
 /** At most this share of a brow shows through the bangs. */
@@ -234,10 +250,11 @@ const BROW_OVER_HAIR_BY = 0.5
  * through the bangs, the way drawn faces let a brow read through hair.
  */
 export function browOverHair(
-  driver: Readonly<Pick<Anime25DDriver, 'browLift' | 'browTilt' | 'browTiltL' | 'browTiltR'>>,
+  driver: Readonly<Pick<Anime25DDriver, 'browLift' | 'browLiftL' | 'browLiftR' | 'browTilt' | 'browTiltL' | 'browTiltR'>>,
 ): number {
   const moved = Math.max(
-    Math.abs(driver.browLift),
+    Math.abs(browLiftOf(driver, 'L')),
+    Math.abs(browLiftOf(driver, 'R')),
     Math.abs(driver.browTiltL + driver.browTilt),
     Math.abs(driver.browTiltR - driver.browTilt),
   )

@@ -9,9 +9,8 @@ import Foundation
 extension Arm3D {
     /// `CUFF`, `WEAR`: a bust's sleeve slides to the gesture turned to's cuff, and turns into its sleeve, in about this
     /// long. `HANDOVER`: a standing figure's modelled arm comes in over its drawn one, and goes, in this long. `SWITCH`:
-    /// one gesture's picture gives way to another's. `STAYED`: how long an arm has hung before the portrait's arm is all
-    /// there again.
-    fileprivate static let cuffTime = 0.1, wearTime = 0.35, handoverTime = 0.12, switchTime = 0.14, stayedTime = 0.3
+    /// one gesture's picture gives way to another's.
+    fileprivate static let cuffTime = 0.1, wearTime = 0.35, handoverTime = 0.12, switchTime = 0.14
 
     /// What of her a side is bound from (`Figure`): her layers as they rest, in the order they are drawn, their meshes,
     /// her atlas.
@@ -294,8 +293,6 @@ extension Arm3D {
         private(set) var carrying: [(layer: Int, transform: [Float])] = []
         private var pose: Pose?
         private var restNear = 1.0
-        private var restWhole = 1.0
-        private var restStayed = 1.0
         private var unlined = 1.0
         /// How far a bust's gesture layers are faded out from under an arm put off its drawing (`bared`), as of the last frame.
         private var bared = 0.0
@@ -415,13 +412,11 @@ extension Arm3D {
         }
 
         /// What a bust's elbow is baked from: its gesture's drawing, as it lies and from up the forearm.
-        private static func elbowPasses(_ key: BakeSource, _ rect: SIMD4<Double>, _ shape: Shape, _ raised: Pose, _ over: (from: P2, to: P2, r: Double), _ inset: Double) -> [BakePass] {
+        static func elbowPasses(_ key: BakeSource, _ rect: SIMD4<Double>, _ raised: Pose, _ over: (from: P2, to: P2, r: Double), _ inset: Double, _ cloth: ElbowCloth) -> [BakePass] {
             var list = [BakePass(src: key, rect: rect, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, over: over, inset: inset)]
             // Turned past what it drew of the elbow, the forearm's cloth (from up it).
-            for along in elbowFrom {
-                let aside = sleeveAside(shape, raised.e, raised.w, 0.5 + 0.5 * fmin(along / fmax(shape.cuff, 1e-6), 1), 0)
-                list.append(BakePass(src: key, rect: rect, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, over: nil, inset: inset,
-                                     shift: P2((raised.w.x - raised.e.x) * along + aside.x, (raised.w.y - raised.e.y) * along + aside.y)))
+            for shift in cloth.shifts {
+                list.append(BakePass(src: key, rect: rect, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, over: nil, inset: inset, shift: shift, upTo: cloth.upTo))
             }
             return list
         }
@@ -671,7 +666,8 @@ extension Arm3D {
                     let lifted = bakeShape.restBand.map { baked(passes($0.x, !laid), false) }
                     var elbow: Tex?
                     if !laid {
-                        let list = Self.elbowPasses(from.key, layerShare, shape, raised, over, 6 * px)
+                        let cloth = elbowCloth(shape, raised, plainSleeve(parted.arm, pw, ph, shape, raised, toLayer))
+                        let list = Self.elbowPasses(from.key, layerShare, raised, over, 6 * px, cloth)
                         let b = baked(list, true)
                         if Double(b.written) >= 0.005 * Double(elbowSize * elbowSize) { elbow = Tex(pixels: b.pixels, width: b.width, height: b.height, mip: true) }
                     }
@@ -908,6 +904,14 @@ extension Arm3D {
             turned = true
         }
 
+        /// `waveAt`: how fast and how far it waves, as shares of how it does by itself (what is no number: as it does).
+        mutating func waveAt(rate: Double, reach: Double) {
+            for k in gestures.indices {
+                gestures[k].motion.waveRate = rate.isFinite ? rate : 1
+                gestures[k].motion.waveReach = reach.isFinite ? reach : 1
+            }
+        }
+
         /// `applyOpacity`: steps the arm to `time` and writes the layers' opacities (`set`, by layer): the gesture's
         /// body patch shown, her drawn arm hidden while the model is.
         mutating func applyOpacity(_ time: Double, loop: Double, _ set: (Int, Double) -> Void) {
@@ -1034,13 +1038,6 @@ extension Arm3D {
                 let g = gestures[gi]
                 bared = Arm3D.bared(bared, elbow: pose.e, hangs: hang.e, drawn: g.motion.restPose(anchor).e, upper: upper, put: aiming || g.held != nil, dt: fmin(dt, 1.0 / 30))
             }
-            if oneLook {
-                let elbowOff = hypot3(pose.e.x - hang.e.x, pose.e.y - hang.e.y, pose.e.z - hang.e.z)
-                restWhole = restNear * (1 - smoothstep(0.03 * upper, 0.25 * upper, elbowOff))
-            } else {
-                restWhole = restNear
-            }
-            restStayed = oneLook && restWhole < 0.85 ? 0 : fmin(restStayed + dt / stayedTime, 1)
             // Held as drawn: its elbow where the gesture has it, its hand near.
             var nearOf: [Int] = []
             if !oneLook {
@@ -1215,17 +1212,8 @@ extension Arm3D {
             }
             let sides = P2(side(self.sides[0], -1), side(self.sides[1], 1))
             let g = gestures[gi]
-            let to = restWhole > 0.85 && !oneLook ? affineFit(g.bound.restArm.points, armPoints(pose)) : nil
-            let r = g.bound.restArm.rect
-            let x = r[0], y = r[1], w = r[2], h = r[3]
-            let rest = to.map { to -> (corners: [Double], much: Double) in
-                var corners: [Double] = []
-                for c in [P2(x, y), P2(x + w, y), P2(x + w, y + h), P2(x, y + h)] {
-                    corners.append(to[0] * c.x + to[1] * c.y + to[2])
-                    corners.append(to[3] * c.x + to[4] * c.y + to[5])
-                }
-                return (corners, smoothstep(0.85, 1, restWhole) * (oneLook ? smoothstep(0.55, 1, restStayed) : 1))
-            }
+            let rest = restNear > 0.85 && !oneLook
+                ? (corners: restCorners(g.bound.restArm.rect, g.bound.restArm.points, pose.e, pose.w), much: smoothstep(0.85, 1, restNear)) : nil
             let handRest = oneLook ? smoothstep(0.3, 0.7, stance.handRest) : stance.handRest
             let held = heldMesh(gi, placed)
             let bound = gestures[gi].bound

@@ -171,7 +171,7 @@ public struct RigBasicDriving: RigDriving, Sendable {
                 return amount >= 1 ? bounded : base + (bounded - base) * amount
             }
             working.angleX = pull(working.angleX, pointerX * 0.9); working.angleY = pull(working.angleY, -pointerY * 0.7)
-            working.eyeX = pull(working.eyeX, pointerX * 1.2); working.eyeY = pull(working.eyeY, -pointerY * 0.8)
+            working.eyeX = pull(working.eyeX, pointerX * 1.2); working.eyeY = pull(working.eyeY, pointerY * 0.8)
         }
         let stickers = Self.stickerTargets(working)
         addIdleSway(&working, elapsed: dt, time: time, wanted: target.rand ? (inside ? Self.pointerSwayShare : 1) : 0)

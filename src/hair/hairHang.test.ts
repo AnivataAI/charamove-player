@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createAnime25DSecondaryDeformationBinding, deformAnime25DHairPoint } from '../stage/secondaryDeformation'
-import { bindHairHang, easeTiltThrow, hairHangOffset, headRollShare, writeHairHang } from './hairHang'
+import { bindHairHang, easeTiltThrow, hairBesideFace, hairHangOffset, headRollShare, writeHairHang } from './hairHang'
 
 const face = { cy: 200, y0: 100, y1: 300 }
 /** The lower lids. */
@@ -41,6 +41,55 @@ test('a bob hangs nearly straight down from a tilt by the jaw, and stays on the 
   writeHairHang(hang, { ...loose, headRollAngle: -0.4 }, 0)
   const other = hairHangOffset(hang, 320, { x: 0, y: 0 })
   assert.ok(Math.abs(other.x + back.x) < 1e-9 && Math.abs(other.y - back.y) < 1e-9)
+})
+
+test('what is drawn of the back hair beside the face is measured on each side, over all of its layers', () => {
+  // Ten wide and ten high, drawn from the first to the last of these columns.
+  const drawing = (x: number, w: number, [first, last]: [number, number]) => {
+    const pixels = new Uint8ClampedArray(10 * 10 * 4)
+    for (let i = 0; i < 100; i++) pixels[i * 4 + 3] = i % 10 >= first && i % 10 <= last ? 128 : 127
+    return { source: { x, y: 100, w, h: 200 }, image: { pixels, width: 10, height: 10 } }
+  }
+  const beside = hairBesideFace([drawing(0, 200, [2, 6]), drawing(100, 100, [0, 8])], drawing(50, 100, [1, 8]), 230, 300)
+  assert.deepEqual([beside.y.length, beside.y[0], beside.y[15]], [16, 230 + 70 / 32, 300 - 70 / 32])
+  assert.ok(beside.left.every(room => room === 60 - 40) && beside.right.every(room => room === 190 - 140), `${beside.left} ${beside.right}`)
+  // Where either is not drawn, or its pixels cannot be read, there is nothing to measure.
+  assert.ok(hairBesideFace([], drawing(50, 100, [1, 8]), 230, 300).left.every(Number.isNaN))
+  assert.ok(hairBesideFace([{ ...drawing(0, 200, [2, 6]), image: null }], drawing(50, 100, [1, 8]), 230, 300).right.every(Number.isNaN))
+})
+
+test('a bob keeps most of what is drawn of it beside the face there as it hangs from a far tilt', () => {
+  const y = Float64Array.of(240, 270, 300)
+  const beside = { y, left: Float64Array.of(30, NaN, 20), right: Float64Array.of(90, NaN, 80) }
+  const across = (roll: number, limited: boolean, at = 300, bottom = 320) => {
+    const hang = bindHairHang([1.4], false, face, bottom, LID, limited ? beside : null)!
+    writeHairHang(hang, { ...loose, headRollAngle: roll }, 0)
+    return hairHangOffset(hang, at, { x: 0, y: 0 }).x
+  }
+  // Tilted to the right its left side goes behind the face, of which least is drawn; to the left its right side.
+  const [right, left] = [Math.abs(across(0.4, true, 270)), Math.abs(across(-0.4, true, 270))]
+  assert.ok(right > 5 && right < 13, `${right}`)
+  assert.ok(left > right * 2, `${left}`)
+  assert.ok(Math.abs(across(0.4, false, 270)) > right * 2.5, `${across(0.4, false, 270)}`)
+  // From a slight tilt it hangs as it would, and tilted further it does not come back.
+  assert.ok(Math.abs(across(0.02, true) / across(0.02, false) - 1) < 0.01, `${across(0.02, true)} for ${across(0.02, false)}`)
+  for (let roll = 0.02; roll < 0.42; roll += 0.02) assert.ok(across(roll + 0.02, true) > across(roll, true) * 0.99, `at ${roll}`)
+  // With nothing drawn beside the face it hangs from a slight tilt all the same.
+  const bare = bindHairHang([1.4], false, face, 320, LID, { y, left: new Float64Array(3), right: new Float64Array(3) })!
+  writeHairHang(bare, { ...loose, headRollAngle: 0.03 }, 0)
+  assert.ok(hairHangOffset(bare, 300, { x: 0, y: 0 }).x > across(0.03, false) * 0.95)
+  // The numbers the native players are held to.
+  const back = bindHairHang([1.5], false, face, 430, LID, { y: Float64Array.of(240, 255, 270, 285, 300), left: Float64Array.of(30, 25, NaN, 22, 20), right: Float64Array.of(90, 85, NaN, 60, 80) })!
+  for (const [roll, at] of [[0.4, [52.58185412675698, 14.92250553358736]], [-0.4, [-60.12066943463576, 16.22077393258138]]] as const) {
+    writeHairHang(back, { ...bust, headRollAngle: roll, expression: { headYaw: -0.6 } }, 0.05)
+    const by = hairHangOffset(back, 430, { x: 0, y: 0 })
+    assert.ok(Math.abs(by.x - at[0]) < 1e-9 && Math.abs(by.y - at[1]) < 1e-9, `${roll}: ${by.x}, ${by.y}`)
+  }
+  const none = bindHairHang([1.5], false, face, 430, LID, { y: Float64Array.of(240, 300), left: new Float64Array(2), right: new Float64Array(2) })!
+  writeHairHang(none, { ...bust, headRollAngle: 0.4, expression: { headYaw: -0.6 } }, 0.05)
+  assert.ok(Math.abs(hairHangOffset(none, 430, { x: 0, y: 0 }).x - 24.9052955405931) < 1e-9)
+  // Hair down the back hangs as it would.
+  assert.equal(across(0.4, true, 300, 520), across(0.4, false, 300, 520))
 })
 
 test('front hair moves as one over the brow, whatever its length, and only what hangs below the eyes hangs free', () => {

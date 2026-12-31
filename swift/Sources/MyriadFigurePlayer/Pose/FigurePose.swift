@@ -112,6 +112,12 @@ public struct FigurePose: Sendable {
             value = .record(fields)
         case let other: throw FigurePoseError.version(other.map(Self.said) ?? "undefined")
         }
+        if case .record(var fields) = value, case .record(var named) = fields[driver] {
+            let rest = RigDriver()
+            for key in Self.newerFields where named[RigRawJSON.Key(key.rawValue)] == nil { named[RigRawJSON.Key(key.rawValue)] = .number(rest[key]) }
+            fields[driver] = .record(named)
+            value = .record(fields)
+        }
     }
     init(_ value: PoseValue) { self.value = value }
 
@@ -123,6 +129,9 @@ public struct FigurePose: Sendable {
         if !same(a.value["figure"], b.value["figure"]) { return share < 0.5 ? a : b }
         return share >= 1 ? b : FigurePose(blend(a.value, b.value, share))
     }
+
+    /// The driver fields since 0.5.3 (`NEWER_FIELDS`): a pose written before is without them, and read with each at its rest.
+    private static let newerFields: [RigDriver.Key] = [.handWaveRateL, .handWaveRateR, .handWaveReachL, .handWaveReachR, .browLiftL, .browLiftR]
 
     // MARK: Version 1
 

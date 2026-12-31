@@ -368,6 +368,17 @@ private func locksSwing(_ run: [String: Any], played: [String: Any], wind: Bool,
     #expect(abs(back.rate - 6.293480948737143) < 1e-9)
     back.write(frame: turned)
     check(back,[(120,0.07714238840448082,0.03230065004122659),(200,7.201307591241055,2.531391589217576),(290,28.014819968418124,8.487359886109363),(430,60.345693611498625,16.23484590207803)],"back")
+    // Keeping some of what is drawn of it beside her face, less of it to the left of the picture than to its right.
+    let beside: [RigHairHang.Beside] = [.init(y: 240,left: 30,right: 90),.init(y: 255,left: 25,right: 85),.init(y: 285,left: 22,right: 60),.init(y: 300,left: 20,right: 80)]
+    var held = try #require(RigHairHang(lengthRatios: [1.5],frontHair: false,faceTop: 100,faceBottom: 300,bottomY: 430,lidY: 230,beside: beside))
+    held.write(frame: turned)
+    check(held,[(120,0.0674450725401761,0.028274733053659268),(200,6.281319261664901,2.2630477587762177),(290,24.411010238685105,7.75101564971621),(430,52.58185412675698,14.92250553358736)],"kept beside her face")
+    held.unsettle(); held.write(frame: otherWay)
+    check(held,[(120,-0.07746622479530198,0.03243492262194579),(200,-7.2320912081990265,2.5401025477473858),(290,-28.135448148556698,8.51028480464278),(430,-60.12066943463576,16.22077393258138)],"kept there the other way")
+    // None drawn there, it still gives up a slight tilt's worth.
+    var bare = try #require(RigHairHang(lengthRatios: [1.5],frontHair: false,faceTop: 100,faceBottom: 300,bottomY: 430,lidY: 230,beside: [.init(y: 240,left: 0,right: 0),.init(y: 300,left: 0,right: 0)]))
+    bare.write(frame: turned)
+    check(bare,[(430,24.9052955405931,8.425028520814362)],"none beside her face")
     // What of a tilt's throw its roots feel, above her neck and below it.
     let roots: [(y: Double, web: SIMD2<Double>)] = [(120,.init(56.06804865153491,3.391571232857814)),(420,.init(101.66277564682707,13.246685118402354))]
     for (y,web) in roots {
@@ -378,6 +389,21 @@ private func locksSwing(_ run: [String: Any], played: [String: Any], wind: Bool,
     hang.unsettle(); hang.write(frame: upright)
     #expect(!hang.hangs && hang.offset(y: 700) == .zero)
     #expect(RigHairHang(lengthRatios: [2],frontHair: false,faceTop: 100,faceBottom: 300,bottomY: 90,lidY: 230) == nil)
+}
+
+/// hairBesideFace, the drawings of its own test (hairHang.test.ts): two layers of back hair and her face, each drawn at
+/// least half opaque from one column of ten to another.
+@Test func whatIsDrawnOfHerBackHairBesideHerFaceIsMeasuredAsTheWebHasIt() {
+    func drawing(_ x: Double, _ w: Double, _ columns: ClosedRange<Int>) -> RigHairHang.Drawing {
+        var pixels = [UInt8](repeating: 0,count: 400)
+        for i in 0..<100 { pixels[i * 4 + 3] = columns.contains(i % 10) ? 128 : 127 }
+        return (x: x,y: 100,w: w,h: 200,image: .init(width: 10,height: 10,pixels: pixels))
+    }
+    let face = drawing(50,100,1...8)
+    let rows = RigHairHang.besideFace(hair: [drawing(0,200,2...6),drawing(100,100,0...8)],face: face,lidY: 230,chinY: 300)
+    #expect(rows.count == 16 && rows.first?.y == 230 + 70.0 / 32 && rows.last?.y == 300 - 70.0 / 32)
+    #expect(rows.allSatisfy { $0.left == 20 && $0.right == 50 })
+    #expect(RigHairHang.besideFace(hair: [],face: face,lidY: 230,chinY: 300).isEmpty)
 }
 
 /// ornamentPins.ts, its numbers as the web works them out (ornamentPins.test.ts): an ornament of six points on her fringe

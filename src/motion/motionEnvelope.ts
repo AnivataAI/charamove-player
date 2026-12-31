@@ -180,7 +180,8 @@ function transferPitchResidual(
   target.headYaw = addBounded(target.headYaw, side * amount * 0.34)
   target.headRoll = addBounded(target.headRoll, side * amount * 0.2)
   target.gazeX = addBounded(target.gazeX, side * amount * 0.16)
-  target.gazeY = addBounded(target.gazeY, Math.sign(residual) * amount * 0.12)
+  // What the head may not raise further the eyes look on toward: up the picture is −.
+  target.gazeY = addBounded(target.gazeY, -Math.sign(residual) * amount * 0.12)
   target.bodyLean = addBounded(target.bodyLean, Math.sign(residual) * amount * 0.26)
   if (armMotion) {
     target.armY = addBounded(target.armY, amount * 0.24)

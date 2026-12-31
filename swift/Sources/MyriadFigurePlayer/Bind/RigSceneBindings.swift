@@ -21,6 +21,8 @@ public struct RigSceneBindings: Sendable {
     }
     public let geometry: RigSceneGeometry, chestWeightField: RigChestPhysics.WeightField?
     public var layers: [Layer], hosts: [Int:RigLayerAttachment.Host], surfaces: RigSurfaceBindings
+    /// How the front hair goes as a whole, where it is in several locks (hairTogether.ts).
+    let frontHair: RigHairTogether.Field?
     public let texturePatches: [RigAtlasPixels.Patch]
     /// `chestWeights`: the topwear's skin weights to the chest (nil: the whole topwear is the chest's); the package's own,
     /// as the web player weights it, come with `RigPreviewAsset.prepareSceneBindings()`.
@@ -33,13 +35,19 @@ public struct RigSceneBindings: Sendable {
         // lean from their soles (standingLegOf, 512c58b37).
         let bodyKeys = RigBodyTurnKeyforms.playbackKeys(document)
         // The package's layers as its limbs' hems and drawing order are read from them (bindLimbColumn, layerGpuAssembly.ts:275).
-        let limbs = document.layers.enumerated().map { RigFigureColumns.Limb(name: $0.element.name,role: $0.element.role,x: $0.element.x,y: $0.element.y,w: $0.element.w,h: $0.element.h,z: $0.element.z,id: $0.offset) }
+        let limbs = document.drawnOrder.map { id in
+            let l = document.layers[id]
+            return RigFigureColumns.Limb(name: l.name,role: l.role,x: l.x,y: l.y,w: l.w,h: l.h,z: l.z,id: id)
+        }
         // (Each in a function of its own: what it holds would otherwise stay on the stack under the surfaces bound after,
         // and a debug build's would not fit them on a background thread's 512 KB.)
-        for g in geometry.layers { try Self.bind(g,geometry: geometry,chestWeights: chestWeights,figure: figure,bodyKeys: bodyKeys,limbs: limbs,layers: &layers,hosts: &hosts,surfaceLayers: &surfaceLayers,limbSources: &limbSources) }
-        let surfaces = try RigSurfaceBindings(layers: surfaceLayers,images: geometry.artwork.images,anchors: .init(neckTop: a.neckTop,neckBottom: a.neckBottom),chestWeights: chestWeights,canvasWidth: document.pixelCanvas.width,turnKeyforms: document.turnKeyforms,bodyTurnKeyforms: bodyKeys,standingLeg: RigBodyTurnKeyforms.standingLeg(a),hanging: .init(parts: document.partProfile,face: a.face),torsoImages: geometry.artwork.unplained,wornTop: geometry.artwork.wornTop,limbs: .init(layers: limbs,sources: limbSources,images: geometry.artwork.images),chained: Self.chained(layers))
+        let hairBeside = Self.backHairBesideFace(geometry)
+        for g in geometry.layers { try Self.bind(g,geometry: geometry,hairBeside: hairBeside,chestWeights: chestWeights,figure: figure,bodyKeys: bodyKeys,limbs: limbs,layers: &layers,hosts: &hosts,surfaceLayers: &surfaceLayers,limbSources: &limbSources) }
+        let hung = RigPartSplit.parted(document.partProfile,cut: geometry.artwork.plan.renderSources.filter(\.cut).compactMap { RigPartSplit.cutIndex($0.source.name) })
+        let surfaces = try RigSurfaceBindings(layers: surfaceLayers,images: geometry.artwork.images,anchors: .init(neckTop: a.neckTop,neckBottom: a.neckBottom),chestWeights: chestWeights,canvasWidth: document.pixelCanvas.width,turnKeyforms: document.turnKeyforms,bodyTurnKeyforms: bodyKeys,standingLeg: RigBodyTurnKeyforms.standingLeg(a),hanging: .init(parts: hung,face: a.face),torsoImages: geometry.artwork.unplained,wornTop: geometry.artwork.wornTop,limbs: .init(layers: limbs,sources: limbSources,images: geometry.artwork.images),chained: Self.chained(layers))
         for i in layers.indices { Self.take(surfaces.attachments.entries[i],into: &layers[i],hosts: &hosts) }
         Self.alignHairHangs(&layers,hosts: &hosts,pins: surfaces.attachments.pins,anchors: a)
+        frontHair = Self.bindHairTogether(&layers,hosts: &hosts,faceHeight: a.face.y1 - a.face.y0)
         for i in layers.indices where surfaces.uncacheable.contains(layers[i].id) { layers[i].deformationPlan.cacheable = false }
         texturePatches = try geometry.artwork.texturePatches(shoulderContactIDs: Set(surfaces.contacts.keys))
         self.geometry = geometry; self.chestWeightField = chestWeights; self.layers = layers; self.hosts = hosts; self.surfaces = surfaces
@@ -72,14 +80,49 @@ public struct RigSceneBindings: Sendable {
             hosts[layers[i].id]!.binding = layers[i].local.secondary
         }
     }
+    /// bindHairTogether (hairTogether.ts): binds the front hair's locks to one another.
+    private static func bindHairTogether(_ layers: inout [Layer], hosts: inout [Int:RigLayerAttachment.Host], faceHeight: Double) -> RigHairTogether.Field? {
+        var locks = [RigHairTogether.Lock](), at = [Int]()
+        for (i,layer) in layers.enumerated() {
+            guard let hair = layer.hair, hair.mesh.frontHair, let springs = hair.springs, !springs.isEmpty,
+                  let weights = hair.mesh.strandWeights, let along = hair.mesh.alongStrand else { continue }
+            locks.append(.init(rest: hair.mesh.rest,indices: hair.mesh.indices,springs: springs,strandWeights: weights,alongStrand: along,pins: layer.local.secondary.input.hairlinePinWeights))
+            at.append(i)
+        }
+        guard let bound = RigHairTogether.bind(locks,faceHeight: faceHeight) else { return nil }
+        for (i,together) in zip(at,bound.locks) {
+            layers[i].hair!.keepTogether(together); layers[i].local = layers[i].hair!.binding
+            hosts[layers[i].id]!.binding = layers[i].local.secondary
+        }
+        return bound.field
+    }
+    /// How the front hair goes as a whole this frame, before any of it is moved (writeFrontHairGoing).
+    mutating func writeFrontHairGoing() {
+        guard let frontHair else { return }
+        let locks = layers.indices.filter { layers[$0].local.secondary.hairTogether != nil }
+        let going = frontHair.going(locks.flatMap { i in layers[i].hair!.springs!.map(\.chain) })
+        for i in locks { layers[i].hair!.goTogether(going) }
+    }
     /// The layers that swing by chains the package gives them.
     private static func chained(_ layers: [Layer]) -> [Int:RigAttachmentBindings.Chained] {
         var chained = [Int:RigAttachmentBindings.Chained]()
         for layer in layers { if let swing = layer.pieceSwing, swing.given { chained[layer.id] = .init(swing: swing,whole: !layer.localDynamic) } }
         return chained
     }
+    /// What of the back hair is drawn beside the face, which it keeps there as it hangs from a tilt (RigHairHang); empty with no face.
+    private static func backHairBesideFace(_ geometry: RigSceneGeometry) -> [RigHairHang.Beside] {
+        let document = geometry.artwork.document, a = document.anchors
+        func drawings(_ role: String) -> [RigHairHang.Drawing] {
+            document.layers.indices.filter { document.layers[$0].role == role }.compactMap { i in
+                let s = document.layers[i]
+                return geometry.artwork.images[i].map { (x: s.x,y: s.y,w: s.w,h: s.h,image: $0) }
+            }
+        }
+        guard let face = drawings("face").first else { return [] }
+        return RigHairHang.besideFace(hair: drawings("back-hair"),face: face,lidY: RigHairHang.lowerLid(faceCenterY: a.face.cy,eyeL: a.eyeL,eyeR: a.eyeR),chinY: a.face.y1)
+    }
     /// One layer of `init`: its own deformation, its hair and piece, and itself as what hangs from it reads it.
-    private static func bind(_ g: RigSceneGeometry.Layer, geometry: RigSceneGeometry, chestWeights: RigChestPhysics.WeightField?, figure: RigFigureSkeleton.Rest?, bodyKeys: RigTurnKeyforms.Keyforms?, limbs: [RigFigureColumns.Limb], layers: inout [Layer], hosts: inout [Int:RigLayerAttachment.Host], surfaceLayers: inout [RigSurfaceBindings.Layer], limbSources: inout [Int:RigFigureColumns.Limb]) throws {
+    private static func bind(_ g: RigSceneGeometry.Layer, geometry: RigSceneGeometry, hairBeside: [RigHairHang.Beside], chestWeights: RigChestPhysics.WeightField?, figure: RigFigureSkeleton.Rest?, bodyKeys: RigTurnKeyforms.Keyforms?, limbs: [RigFigureColumns.Limb], layers: inout [Layer], hosts: inout [Int:RigLayerAttachment.Host], surfaceLayers: inout [RigSurfaceBindings.Layer], limbSources: inout [Int:RigFigureColumns.Limb]) throws {
         let document = geometry.artwork.document, profile = document.shellProfile, a = document.anchors, shellEnabled = profile.enabled && profile.blend > 0
         let s = g.entry.source, mesh = g.grid, shellMode = RigShellMode.forLayer(group: s.group,role: s.role), torsoMode = RigTorso.mode(group: s.group,role: s.role)
         // A skirt cut in pieces (its lining behind the legs) swings as the one skirt (aa341cc52 skirtSpan).
@@ -94,7 +137,9 @@ public struct RigSceneBindings: Sendable {
                                                                          art: { $0.map { $0.id.flatMap { geometry.artwork.images[$0] } } ?? geometry.artwork.images[g.id] },ground: RigBodyTurnKeyforms.standingLeg(a)) : nil
         let policy = RigLayerDeformationPolicy(.init(baseRole: s.baseRole,fade: s.fade,hairPhysics: s.phys == "hair",hasBangWeights: mesh.bangWeights != nil,hasFrontHairParallax: mesh.frontHairParallaxScale != nil,hasCollarContact: g.collarContact != nil,shellDeformation: shellMode != nil && shellEnabled,torsoShellDeformation: bodyTurnKeyform != nil || torsoMode != nil && shellEnabled && document.torsoProfile.enabled && document.torsoProfile.blend > 0,rigidAttachment: standing == nil && s.rigidAttachment,standing: standing != nil))
         let weights = s.role == "topwear" ? chestWeights.map { field in g.rest.map { Float(field.sample(x: Double($0.x) / max(1,document.pixelCanvas.width),y: Double($0.y) / max(1,document.pixelCanvas.width))) } } : nil
-        let pins = shellMode == .frontHair && s.role == "front-hair" ? RigShell.pinWeights(rest: g.rest,strands: s.strands.map { .init(x: $0.x,rootY: $0.rootY) },width: s.w,height: s.h,rows: mesh.rows,profile: profile) : nil
+        // (A lock cut off the hair it lies on has no root at the hairline to be held by.)
+        let held = shellMode == .frontHair && s.role == "front-hair" && !RigHairTogether.isCutOff(y: s.y,faceCenterY: a.face.cy)
+        let pins = held ? RigShell.pinWeights(rest: g.rest,strands: s.strands.map { .init(x: $0.x,rootY: $0.rootY) },width: s.w,height: s.h,rows: mesh.rows,profile: profile) : nil
         let corrections = s.rigidAttachment ? nil : RigPoseCorrection.bind(profile.poseCorrections,surface: shellMode,rest: g.rest,head: profile.head)
         // liftNeckOverBody: what fades into the body's skin stays with the body; the neck goes with the head
         // only above it, and over at least a third of its follow span.
@@ -107,7 +152,7 @@ public struct RigSceneBindings: Sendable {
         let collarNeckWeights = s.role == "collar-front" ? document.layers.firstIndex(where: { $0.role == "neck" }).flatMap { n in RigCollarMotion.frontCollarNeckWeights(rest: g.rest,neck: document.layers[n],image: geometry.artwork.images[n]) } : nil
         let own = Self.own(s,document: document,rest: g.rest)
         let secondary = try RigSecondaryDeformation.Binding(.init(source: s.secondarySource,baseRole: s.baseRole,shaderGlobalTransform: policy.shaderGlobalTransform,collarContact: g.collarContact != nil,frontHair: mesh.frontHair,frontHairParallaxScale: mesh.frontHairParallaxScale,chestWeights: weights,bangWeights: mesh.bangWeights,strandWeights: mesh.strandWeights,alongStrand: mesh.alongStrand,springs: mesh.springs?.map(\.sample),shellMode: shellMode,hairlinePinWeights: pins,torsoShellMode: torsoMode,arm: g.arm,armMesh: g.armMesh,handwearAnchorX: geometry.linkedArmAnchorX,standing: standing,turnFeature: g.entry.cut ? nil : geometry.turnFeatures[g.entry.originalID],neckFollowBottom: neckFollowBottom,turnKeyform: own != nil ? own!.key : RigTurnKeyforms.bind(document.turnKeyforms,part: .init(s),rest: g.rest),bodyTurnKeyform: bodyTurnKeyform,figureSkin: figureSkin,figurePitch: figureSkin != nil ? RigFigurePitch.bind(baseRole: s.baseRole,group: s.group) : nil,partSways: partSways,collarNeckWeights: collarNeckWeights,figureColumn: figureColumn,
-                                                                    hairHang: mesh.springs.flatMap { springs in RigHairHang(lengthRatios: springs.map { $0.lengthRatio ?? $0.amplitudeScale },frontHair: mesh.frontHair,faceTop: a.face.y0,faceBottom: a.face.y1,bottomY: s.y + s.h,lidY: RigHairHang.lowerLid(faceCenterY: a.face.cy,eyeL: a.eyeL,eyeR: a.eyeR)) }),vertexCount: g.rest.count,poseCorrections: corrections)
+                                                                    hairHang: mesh.springs.flatMap { springs in RigHairHang(lengthRatios: springs.map { $0.lengthRatio ?? $0.amplitudeScale },frontHair: mesh.frontHair,faceTop: a.face.y0,faceBottom: a.face.y1,bottomY: s.y + s.h,lidY: RigHairHang.lowerLid(faceCenterY: a.face.cy,eyeL: a.eyeL,eyeR: a.eyeR),beside: hairBeside) }),vertexCount: g.rest.count,poseCorrections: corrections)
         let eye = s.side == "L" ? a.eyeL : s.side == "R" ? a.eyeR : nil
         var local = try RigLocalDeformation.Binding(source: s.feature,eye: eye,secondary: secondary)
         // Its lifted highlight looks with it.

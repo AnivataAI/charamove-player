@@ -148,11 +148,15 @@ func driverFromTS(_ fields: Any?) throws -> RigDriver {
     let frames = try #require(try figureOracle()["browOverHair"] as? [[Double]])
     #expect(!frames.isEmpty)
     for f in frames {
-        let target = RigBrowsOverHair.target(try driverFromTS(["browLift": f[1], "browTilt": f[2], "browTiltL": f[3], "browTiltR": f[4]]))
+        let target = RigBrowsOverHair.target(try driverFromTS(["browLift": f[1], "browTilt": f[2], "browTiltL": f[3], "browTiltR": f[4], "browLiftL": f[7], "browLiftR": f[8]]))
         #expect(abs(target - f[5]) < 1e-9, "\(f): \(target)")
         let shown = brows.step(f[5], time: f[0])
         #expect(abs(shown - f[6]) < 1e-9, "\(f): \(shown)")
     }
+    // Math.min and Math.max keep a NaN, and one shows nothing.
+    var none = RigDriver()
+    none.brow = .nan
+    #expect(RigBrowsOverHair.target(none) == 0)
 }
 
 /// An array the oracle holds, never empty: a fixture that changed shape fails rather than passing on nothing.
@@ -188,13 +192,32 @@ func nonEmpty(_ value: [Any]?, sourceLocation: SourceLocation = #_sourceLocation
         return .init(x: oracleNumber(b["x"]), y: oracleNumber(b["y"]), w: oracleNumber(b["w"]), h: oracleNumber(b["h"]), side: nil)
     }
     let cases = try #require(try figureOracle()["temples"] as? [[String: Any]])
-    #expect(cases.count == 9)
+    #expect(cases.count == 13)
     for (n, c) in cases.enumerated() {
         let covers = try #require(c["covers"] as? [[String: Any]]).map { (try bounds($0["layer"]), try raster($0)) }
         let l = try #require(c["eyeL"] as? [String: Any]), r = try #require(c["eyeR"] as? [String: Any])
         let eyeL = RigEyeAnchor(x0: oracleNumber(l["x0"]), y0: oracleNumber(l["y0"]), x1: 0, y1: 0, icx: 0, icy: 0, closeY: 0)
         let eyeR = RigEyeAnchor(x0: 0, y0: oracleNumber(r["y0"]), x1: oracleNumber(r["x1"]), y1: 0, icx: 0, icy: 0, closeY: 0)
         let got = RigHiddenMaterial.clearTemples(face: try bounds(c["face"]), image: try raster(try #require(c["image"] as? [String: Any])), covers: covers, eyeL: eyeL, eyeR: eyeR)
+        let want = (c["out"] as? String).flatMap { Data(base64Encoded: $0) }.map { [UInt8]($0) }
+        #expect(got?.pixels == want, "case \(n)")
+    }
+}
+
+@Test func herBackHairTakesTheShadowTheReferenceGivesIt() throws {
+    func raster(_ v: [String: Any]) throws -> RigContactRaster {
+        let text = try #require(v["pixels"] as? String)
+        return .init(width: Int(oracleNumber(v["width"])), height: Int(oracleNumber(v["height"])), pixels: [UInt8](try #require(Data(base64Encoded: text))))
+    }
+    func bounds(_ v: Any?) throws -> RigLayerBounds {
+        let b = try #require(v as? [String: Any])
+        return .init(x: oracleNumber(b["x"]), y: oracleNumber(b["y"]), w: oracleNumber(b["w"]), h: oracleNumber(b["h"]), side: nil)
+    }
+    let cases = try #require(try figureOracle()["backHair"] as? [[String: Any]])
+    #expect(cases.count == 8)
+    for (n, c) in cases.enumerated() {
+        let head = try #require(c["head"] as? [[String: Any]]).map { (try bounds($0["layer"]), try raster($0)) }
+        let got = RigHiddenMaterial.shadeBackHair(hair: try bounds(c["hair"]), image: try raster(try #require(c["image"] as? [String: Any])), head: head)
         let want = (c["out"] as? String).flatMap { Data(base64Encoded: $0) }.map { [UInt8]($0) }
         #expect(got?.pixels == want, "case \(n)")
     }

@@ -145,6 +145,30 @@
       "max": 1
     },
     {
+      "name": "handWaveRateL",
+      "rest": 1,
+      "min": 0.25,
+      "max": 3
+    },
+    {
+      "name": "handWaveRateR",
+      "rest": 1,
+      "min": 0.25,
+      "max": 3
+    },
+    {
+      "name": "handWaveReachL",
+      "rest": 1,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "name": "handWaveReachR",
+      "rest": 1,
+      "min": 0,
+      "max": 2
+    },
+    {
       "name": "maniac",
       "rest": 0,
       "min": 0,
@@ -182,6 +206,18 @@
       "min": -1,
       "max": 1,
       "poseV1Key": "brow"
+    },
+    {
+      "name": "browLiftL",
+      "rest": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "name": "browLiftR",
+      "rest": 0,
+      "min": -1,
+      "max": 1
     },
     {
       "name": "jaw",

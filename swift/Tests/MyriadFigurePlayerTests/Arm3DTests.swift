@@ -49,6 +49,7 @@ private func drawnHand(_ shape: Arm3D.Shape) -> [V3] {
         ("bustHeld", "bust", false, 0, false, false, 1), ("bustWaveAway", "bust", true, 0, false, true, -1),
         ("bustCaught", "bust", false, 0, false, false, -1), ("bustHeldLoop", "bust", false, 0, false, false, 1),
         ("bustWaveLoop", "bust", true, 0, false, false, 0), ("figureWaveLoop", "figure", true, 1, true, false, 1),
+        ("bustWaveAsked", "bust", true, 0, false, false, 0), ("figureWaveAskedLoop", "figure", true, 1, true, false, 1),
     ]
     for (name, modelName, wave, side, keep, hang, away) in cases {
         let shape = Arm3D.Shape.of(try model(modelName), x: 100, y: 50)
@@ -66,6 +67,7 @@ private func drawnHand(_ shape: Arm3D.Shape) -> [V3] {
         for i in 0..<150 {
             // (Caught: let go early on its way up, raised again on its way down, let go again from near the top.)
             motion.wanted = name == "bustCaught" ? i < 4 || (20..<50).contains(i) : i < 90
+            if name.contains("Asked") { (motion.waveRate, motion.waveReach) = i < 60 ? (2.2, 1.8) : (0.6, 0.5) }
             t += 1.0 / 60
             motion.step(t, before: motion.last)
             if i % 5 != 4 { continue }
@@ -1299,6 +1301,18 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
     #expect(abs(Arm3D.lineHeldOff(0.9, 0.925, 0.02) - 0.8) < 1e-12)
 }
 
+/// `arm3DRestCorners`: the portrait's forearm under a bending arm goes with the forearm alone, as wide as drawn.
+@Test func thePortraitsForearmUnderABendingArmGoesWithTheForearmAlone() {
+    let at = [90.0, 100, 100, 200, 100, 300, 104, 310]
+    func near(_ elbow: Arm3D.V3, _ wrist: Arm3D.V3, _ want: [Double]) {
+        let got = Arm3D.restCorners([70, 200, 60, 120], at, elbow, wrist)
+        #expect(got.count == want.count && zip(got, want).allSatisfy { abs($0 - $1) < 1e-9 }, "\(got)")
+    }
+    // Hanging as drawn, its own rectangle; swung off to the side and seen shorter, 0.8 as long, and as wide.
+    near([100, 200, 0], [100, 300, 0], [70, 200, 130, 200, 130, 320, 70, 320])
+    near([110, 190, 5], [158, 254, 9], [86, 208, 134, 172, 191.6, 248.8, 143.6, 284.8])
+}
+
 /// `affineFit`, worked by hand: an exact map recovered, a least-squares one on a square, none on a line.
 @Test func anAffineMapIsFitByLeastSquaresAndNoneOnALine() throws {
     let square = [0.0, 0, 1, 0, 0, 1, 1, 1]
@@ -1890,7 +1904,7 @@ private struct PictureLevels: Decodable {
 /// from a picture of noise, in Chromium on ANGLE on Metal. (Read by JSONDecoder.)
 private struct BakeOracle: Decodable {
     struct Picture: Decodable { let width: Int, height: Int, pixels: [UInt8] }
-    struct Pass: Decodable { let mip: Bool, rect: [Double], minFace: Double, maskFrom: Double, vmax: Double, over: [Double]?, inset: Double, at: [Double] }
+    struct Pass: Decodable { let mip: Bool, rect: [Double], minFace: Double, maskFrom: Double, vmax: Double, over: [Double]?, inset: Double, upTo: [Double]?, at: [Double] }
     struct Job: Decodable { let uv: [Double], idx: [UInt32], view: [Double], overRows: [Double], passes: [Pass], baked: [UInt8] }
     let width: Int, height: Int
     let picture: Picture
@@ -1899,7 +1913,7 @@ private struct BakeOracle: Decodable {
 
 @Test func aSleevesTextureIsBakedAsTheTypeScriptPlayersGpuDrawsIt() throws {
     // Larger and smaller than its pixels, with its mipmaps and without, over edges texels' middles lie on, one pass after
-    // another, and only so far inside its outline.
+    // another, only so far inside its outline, and none past a line.
     let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../rust/fixtures/arm-bake-oracle.json").standardizedFileURL
     let oracle = try JSONDecoder().decode(BakeOracle.self, from: Data(contentsOf: url))
     let (w, h, picture) = (oracle.width, oracle.height, oracle.picture)
@@ -1907,7 +1921,7 @@ private struct BakeOracle: Decodable {
     let plain = source(false), mipmapped = source(true)
     // (`lay` reads no pose: its mesh is made already.)
     let pose = drawnPose(Arm3D.Shape.of(try model("bust"), x: 0, y: 0))
-    #expect(oracle.jobs.count == 12)
+    #expect(oracle.jobs.count == 13)
     var near = 0
     for (i, job) in oracle.jobs.enumerated() {
         let uv = stride(from: 0, to: job.uv.count, by: 2).map { Arm3D.P2(job.uv[$0], job.uv[$0 + 1]) }
@@ -1916,7 +1930,8 @@ private struct BakeOracle: Decodable {
             let vary = uv.indices.map { Arm3D.Vary(src: Arm3D.P2(pass.at[$0 * 3], pass.at[$0 * 3 + 1]), face: pass.at[$0 * 3 + 2], v: uv[$0].y) }
             let over = pass.over.map { (from: Arm3D.P2($0[0], $0[1]), to: Arm3D.P2($0[2], $0[3]), r: $0[4]) }
             let made = Arm3D.BakePass(src: pass.mip ? mipmapped : plain, rect: SIMD4(pass.rect[0], pass.rect[1], pass.rect[2], pass.rect[3]), pose: pose, rest: 0,
-                                      minFace: pass.minFace, maskFrom: pass.maskFrom, vmax: pass.vmax, over: over, inset: pass.inset)
+                                      minFace: pass.minFace, maskFrom: pass.maskFrom, vmax: pass.vmax, over: over, inset: pass.inset,
+                                      upTo: pass.upTo.map { Arm3D.V3($0[0], $0[1], $0[2]) })
             Arm3D.lay(&out, w, h, uv: uv, vary: vary, idx: job.idx, made, Arm3D.P2(job.view[0], job.view[1]), (job.overRows[0], job.overRows[1]))
         }
         let got = out.map { UInt8(($0 * 255).rounded()) }
@@ -1980,4 +1995,57 @@ private struct BakeOracle: Decodable {
     #expect(Arm3D.band(nil, over: false) == .zero)
     #expect(Arm3D.band(Arm3D.P2(0.3, 0.62), over: true) == V3(0.3, 0.62, 2))
     #expect(Arm3D.band(Arm3D.P2(0.3, 0.62), over: false) == V3(0.3, 0.62, 1))
+}
+
+@Test func anElbowTakesItsClothFromShortOfTheCuffAsTheWebDoes() throws {
+    // `arm3DPlainSleeve`, `arm3DElbowCloth` (rust/src/arm3d/tests.rs draws the same arms).
+    let cases = oracle["elbowCloth"].array
+    #expect(cases.count == 19)
+    for (k, want) in cases.enumerated() {
+        guard case .string(let kind) = want["kind"] else { Issue.record("no kind \(k)"); continue }
+        let made = kind.hasPrefix("shifted") ? Arm3D.ArmModel.read(oracle["meshModels"][kind]) : try model("bust")
+        var shape = Arm3D.Shape.of(try #require(made), x: 100, y: 50)
+        if kind == "bustWide" { shape.drawnRadius = shape.radius.map { $0 * 1.3 } }
+        if kind == "bustShort" { shape.shortSleeve = 0.3 }
+        if kind == "bustBare" { shape.cuff = 0.15 }
+        if kind == "bustLong" { shape.cuff = 0.9 }
+        var pose = drawnPose(shape)
+        if kind == "bustLeaning" { pose.w.x += 40 }
+        let band = want["band"].finiteNumber ?? 0, folded = want["look"] == .string("folded"), striped = want["look"] == .string("striped"), lined = want["look"] == .string("lined")
+        let cut = want["look"] == .string("cut"), gap = want["look"] == .string("gap"), shaded = want["look"] == .string("shaded")
+        let tone = want["tone"].array.map { Int($0.finiteNumber ?? 0) }
+        var arm = [UInt8](repeating: 0, count: 200 * 400 * 4)
+        for y in 0..<400 {
+            for x in 0..<200 {
+                let t: Double = (345 - Double(y)) / 135 + (Double(x) - 100) * 0.0005
+                let off = (x * 7 + y * 13) % 11
+                let line = lined && t > band + 0.08 && t < band + 0.11
+                let cuff = (t > band && !line) || (striped && x % 8 < 3) || (folded && x > 103 && x < 108)
+                let c = cuff ? tone : off == 0 ? [150, 170, 230] : [90, 100, 170]
+                let at = (y * 200 + x) * 4
+                let drawn = !(cut && t < 0.12) && !(gap && t > -0.04 && t < 0.36)
+                let shade = shaded && t < 0.31 ? 40 : 0
+                for i in 0..<3 { arm[at + i] = UInt8(c[i] + off - shade) }
+                arm[at + 3] = abs(x - 100) < 32 && y > 20 && drawn ? 255 : 0
+            }
+        }
+        let plain = Arm3D.plainSleeve(arm, 200, 400, shape, pose) { Arm3D.P2(($0 - 100) / 2, ($1 - 50) / 2) }
+        #expect(plain.isFinite == (want["plain"].finiteNumber != nil), "\(kind) \(k): \(plain)")
+        if plain.isFinite { near(plain, want["plain"], "\(kind) \(k) plain") }
+        let cloth = Arm3D.elbowCloth(shape, pose, plain)
+        let shifts = want["shifts"].array
+        try #require(cloth.shifts.count == shifts.count, "\(kind) \(k)")
+        for (got, want) in zip(cloth.shifts, shifts) {
+            near(got.x, want[0], "\(kind) \(k) shift")
+            near(got.y, want[1], "\(kind) \(k) shift")
+        }
+        #expect((cloth.upTo != nil) == (want["upTo"].array.count == 3), "\(kind) \(k)")
+        if let line = cloth.upTo { near3(line, want["upTo"], "\(kind) \(k) line") }
+        // What its elbow is baked from: the drawing as it lies, then each piece of that cloth, none past the line.
+        let key = Arm3D.BakeSource(pixels: [0, 0, 0, 0], width: 1, height: 1, mip: false)
+        let passes = Arm3D.Side.elbowPasses(key, SIMD4(0, 0, 1, 1), pose, (from: .zero, to: Arm3D.P2(1, 1), r: 2), 3, cloth)
+        #expect(passes[0].shift == nil && passes[0].upTo == nil && passes[0].over != nil)
+        #expect(passes.dropFirst().map(\.shift) == cloth.shifts.map(Optional.some))
+        #expect(passes.dropFirst().allSatisfy { $0.upTo == cloth.upTo && $0.over == nil && $0.inset == 3 })
+    }
 }

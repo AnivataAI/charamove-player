@@ -522,6 +522,10 @@ pub struct Playback {
     /// read at load, never from a package.
     #[serde(skip)]
     pub crown: Option<crate::crown::Crown>,
+    /// What of her back hair is drawn beside her face, which it keeps there as it hangs from a tilt (`crate::hang`); read at
+    /// load.
+    #[serde(skip)]
+    pub hair_beside: Option<crate::hang::Beside>,
     /// Her neck drawn over her open top, fading into its skin (`RigNeckSurface`); read at load.
     #[serde(skip)]
     pub neck: Option<crate::neck::Neck>,
@@ -1659,6 +1663,7 @@ impl Rig {
     pub fn read(manifest: &[u8], atlas_png: &[u8]) -> Result<Rig, RigError> {
         let mut playback = Playback::read(manifest)?;
         crate::pose_key::keep(&mut playback, manifest);
+        crate::brow_order::brows_over_face(&mut playback);
         let (width, height, rgba) = Atlas::straight(atlas_png)?;
         playback.atlas_read_height = Some(height as usize);
         playback.atlas_alpha = Some(AtlasAlpha { width: width as usize, height: height as usize, alpha: std::sync::Arc::new(rgba.iter().skip(3).step_by(4).copied().collect()) });
@@ -1712,6 +1717,7 @@ impl Rig {
             pixels.patch(&playback.layers[layer], &art);
         }
         playback.crown = crate::crown::find(&playback, &pixels);
+        playback.hair_beside = crate::hang::beside_face(&playback, &pixels);
         playback.neck = crate::neck::resolve(&playback, &pixels);
         playback.neck_spans = playback
             .layers
