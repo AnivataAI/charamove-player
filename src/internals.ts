@@ -42,6 +42,8 @@ export type { Anime25DMutableShellPoint, Anime25DShellMode, Anime25DShellRotatio
 export { anime25DHairlinePinWeight, deformAnime25DShellPoint, sampleAnime25DHairlinePinWeights, writeAnime25DShellRotation } from './head/shellDeformation'
 export type { Anime25DTurnKey, Anime25DTurnKeyforms, Anime25DTurnLattice } from './head/turnKeyforms'
 export { isAnime25DTurnKeyforms } from './head/turnKeyforms'
+export { easeFigureLight, figureLightIsOff } from './light/light'
+export { FigureLighting } from './light/lightPass'
 export type { Anime25DAtlasRect } from './mesh/atlasUv'
 export { localToAtlasUv } from './mesh/atlasUv'
 export type { Anime25DLayerBinding } from './mesh/layerBinding'
