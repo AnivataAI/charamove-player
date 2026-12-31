@@ -22,6 +22,10 @@ const ENOUGH = 0.02
 const OUTLINE = 4
 /** The shade blends into what was there over this many canvas pixels inside the covered part. */
 const FEATHER = 8
+/** The shadow deepens over this share of the widest of what covers the hair, her face's: at its edge it is the tone of the hair beside it. */
+const DEEPENS = 0.25
+/** Less hair in reach than this share of the square of that is counted for the less: a strand alone does not colour what is about it. */
+const BESIDE = 0.1
 
 /**
  * Behind the head the back hair is the inside of the hair, in its own
@@ -29,10 +33,12 @@ const FEATHER = 8
  * turning face uncovers the back of the coiffure, not a stain. A
  * decomposition paints there whatever it guessed, often a pale wash. What the
  * face, ears and neck cover takes that dark tone, read at its own height (hair
- * dyed dark above and light below is light behind the neck), blending into the
- * drawn hair at its edge; what only the fringe covers is the top of the head and
- * keeps its hair. Nothing that shows at rest changes. Null when nothing is
- * covered or too little hair shows to read its colour.
+ * dyed dark above and light below is light behind the neck). It comes to it from
+ * the tone of the hair that shows beside it: hair hanging from a far tilt bares
+ * a strip there, which in the shadow alone is a hard dark patch by the ear. What
+ * only the fringe covers is the top of the head and keeps its hair. Nothing that
+ * shows at rest changes. Null when nothing is covered or too little hair shows to
+ * read its colour.
  */
 export function shadeHiddenBackHair(
   hair: Box,
@@ -89,21 +95,67 @@ export function shadeHiddenBackHair(
   const shadows = smooth(tones.map((_, band) => shadowNear(tones, shows, band, Math.max(200, (outline > 0 ? within : all) * ENOUGH))))
   const distance = maskInsideDistance(covered, width, height)
   const feather = Math.max(1, FEATHER / pixelX)
+  const deepens = Math.max(1, Math.round((Math.max(...head.map(({ layer }) => layer.w)) * DEEPENS) / pixelX))
+  const read = new Uint8Array(width * height)
+  for (let p = 0; p < width * height; p++) read[p] = solid[p] && !covered[p] && inside[p] > outline ? 1 : 0
+  const beside = new Float64Array(width * 4)
+  const tonesBeside = tonesAround(pixels, read, width, height, deepens)
   const out = new Uint8ClampedArray(pixels)
   for (let y = 0; y < height; y++) {
     // Between the middles of two bands, between their tones.
     const at = Math.min(BANDS - 1, Math.max(0, ((y + 0.5) * BANDS) / height - 0.5))
     const above = Math.min(BANDS - 2, Math.floor(at))
     const inner = shadows[above].map((tone, channel) => tone + (shadows[above + 1][channel] - tone) * (at - above))
-    for (let p = y * width; p < (y + 1) * width; p++) {
+    tonesBeside(y, beside)
+    for (let x = 0; x < width; x++) {
+      const p = y * width + x
       if (!covered[p] || pixels[p * 4 + 3] === 0) continue
       const weight = Math.min(1, distance[p] / feather)
+      const count = beside[x * 4 + 3]
+      const deep = 1 - (1 - smoothstep(distance[p] / deepens)) * Math.min(1, count / (BESIDE * deepens * deepens))
       for (let channel = 0; channel < 3; channel++) {
-        out[p * 4 + channel] = Math.round(pixels[p * 4 + channel] * (1 - weight) + inner[channel] * weight)
+        const tone = deep < 1 ? (beside[x * 4 + channel] / count) * (1 - deep) + inner[channel] * deep : inner[channel]
+        out[p * 4 + channel] = Math.round(pixels[p * 4 + channel] * (1 - weight) + tone * weight)
       }
     }
   }
   return { pixels: out, width, height }
+}
+
+/**
+ * Sums the colours of the pixels `read` marks in the square reaching `reach` pixels about each pixel of a row, and how
+ * many there are, four numbers a pixel. The rows are to be asked for in turn from the first: each takes on from the last.
+ */
+function tonesAround(pixels: ArrayLike<number>, read: Uint8Array, width: number, height: number, reach: number): (y: number, out: Float64Array) => void {
+  const columns = new Float64Array(width * 4)
+  const take = (y: number, sign: number) => {
+    if (y < 0 || y >= height) return
+    for (let x = 0; x < width; x++) {
+      const p = y * width + x
+      if (!read[p]) continue
+      for (let channel = 0; channel < 3; channel++) columns[x * 4 + channel] += sign * pixels[p * 4 + channel]
+      columns[x * 4 + 3] += sign
+    }
+  }
+  for (let y = 0; y < reach; y++) take(y, 1)
+  return (y, out) => {
+    take(y + reach, 1)
+    take(y - reach - 1, -1)
+    for (let channel = 0; channel < 4; channel++) {
+      let sum = 0
+      for (let x = 0; x < Math.min(reach, width); x++) sum += columns[x * 4 + channel]
+      for (let x = 0; x < width; x++) {
+        if (x + reach < width) sum += columns[(x + reach) * 4 + channel]
+        if (x - reach - 1 >= 0) sum -= columns[(x - reach - 1) * 4 + channel]
+        out[x * 4 + channel] = sum
+      }
+    }
+  }
+}
+
+function smoothstep(value: number): number {
+  const t = Math.max(0, Math.min(1, value))
+  return t * t * (3 - 2 * t)
 }
 
 /**
