@@ -171,9 +171,13 @@ enum RigHiddenMaterial {
     /// that is read, or 200 pixels (hiddenHair.ts). What lies within `outlineWidth` canvas pixels of where
     /// the hair ends is its outline, not its shadow.
     private static let bands = 48, reachOfBand = 3, enoughShows = 0.02, outlineWidth = 4.0
+    /// The shadow deepens over `deepensOver` of the widest of what covers the hair, her face's: at its edge it is the
+    /// tone of the hair beside it. Less hair in reach than `besideEnough` of the square of that is counted for the less.
+    private static let deepensOver = 0.25, besideEnough = 0.1
 
     /// Behind the head the back hair is the inside of the hair in its own shadow: what the face, ears
-    /// and neck cover takes the dark tone of what shows at its height, blending into the drawn hair at its edge.
+    /// and neck cover takes the dark tone of what shows at its height, coming to it from the tone of the hair that shows
+    /// beside it and blending into the drawn hair at its edge.
     static func shadeBackHair(hair: RigLayerBounds, image: RigContactRaster, head: [Cover]) -> RigContactRaster? {
         let width = image.width, height = image.height, pixels = image.pixels
         guard width >= 4, height >= 4, pixels.count == width * height * 4 else { return nil }
@@ -210,6 +214,10 @@ enum RigHiddenMaterial {
             }
         }
         let distance = RigPixelMasks.insideDistance(covered,width: width,height: height), feather = max(1,8 / pixelX)
+        let widest = head.map { $0.layer.w }.max() ?? 0, reach = max(1,RigHeadTurn.jsRound(widest * deepensOver / pixelX))
+        let toned = (0..<count).map { solid[$0] != 0 && covered[$0] == 0 && Double(inside[$0]) > outline }
+        var around = TonesAround(pixels: pixels,read: toned,width: width,height: height,reach: reach)
+        let deepens = Double(reach), enough: Double = besideEnough * deepens * deepens
         var out = pixels
         for y in 0..<height {
             // Between the middles of two bands, between their tones.
@@ -217,15 +225,51 @@ enum RigHiddenMaterial {
             let at: Double = min(Double(bands - 1),max(0,middle)), above = min(bands - 2,Int(floor(at)))
             let share: Double = at - Double(above), upper = shadows[above], lower = shadows[above + 1]
             let inner = (0..<3).map { (channel: Int) -> Double in upper[channel] + (lower[channel] - upper[channel]) * share }
+            let beside = around.row(y)
             for p in y * width..<(y + 1) * width where covered[p] != 0 && pixels[p * 4 + 3] != 0 {
                 let weight = min(1,Double(distance[p]) / feather)
+                let near = beside[p - y * width], t: Double = max(0,min(1,Double(distance[p]) / deepens))
+                let eased: Double = t * t * (3 - 2 * t)
+                let deep: Double = 1 - (1 - eased) * min(1,near[3] / enough)
                 for channel in 0..<3 {
+                    let own: Double = inner[channel]
+                    let tone: Double = deep < 1 ? near[channel] / near[3] * (1 - deep) + own * deep : own
                     let drawn: Double = Double(pixels[p * 4 + channel]) * (1 - weight)
-                    out[p * 4 + channel] = RigPixelMasks.byte(drawn + inner[channel] * weight)
+                    out[p * 4 + channel] = RigPixelMasks.byte(drawn + tone * weight)
                 }
             }
         }
         return .init(width: width,height: height,pixels: out)
+    }
+
+    /// The sums of the colours of the pixels `read` marks in the square reaching `reach` pixels about each pixel of a
+    /// row, and how many there are. The rows are to be asked for in turn from the first: each takes on from the last.
+    private struct TonesAround {
+        let pixels: [UInt8], read: [Bool], width: Int, height: Int, reach: Int
+        private var columns: [SIMD4<Double>]
+
+        init(pixels: [UInt8], read: [Bool], width: Int, height: Int, reach: Int) {
+            self.pixels = pixels; self.read = read; self.width = width; self.height = height; self.reach = reach
+            columns = .init(repeating: .zero,count: width)
+            for y in 0..<min(reach,height) { take(y,1) }
+        }
+        private mutating func take(_ y: Int, _ sign: Double) {
+            for x in 0..<width where read[y * width + x] {
+                let at = (y * width + x) * 4
+                columns[x] += SIMD4(Double(pixels[at]),Double(pixels[at + 1]),Double(pixels[at + 2]),1) * sign
+            }
+        }
+        mutating func row(_ y: Int) -> [SIMD4<Double>] {
+            if y + reach < height { take(y + reach,1) }
+            if y > reach { take(y - reach - 1,-1) }
+            var sum = SIMD4<Double>.zero
+            for x in 0..<min(reach,width) { sum += columns[x] }
+            return (0..<width).map { x in
+                if x + reach < width { sum += columns[x + reach] }
+                if x > reach { sum -= columns[x - reach - 1] }
+                return sum
+            }
+        }
     }
 
     /// The mean colour of the hair's shadow near a band: of the hair that shows within reach of it, the

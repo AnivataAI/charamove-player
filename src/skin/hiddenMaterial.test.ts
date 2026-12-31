@@ -122,6 +122,20 @@ test('behind the head the back hair is the hair in its own shadow', () => {
   assert.deepEqual(at(out, 15, 10), [240, 170, 200, 255])
 })
 
+test('the shadow behind the head deepens from the tone of the hair beside it', () => {
+  const box = { x: 0, y: 0, w: 200, h: 200 }
+  // One dark strand in five; the face over all but the sides.
+  const hair = image(200, 200, x => (x % 10 < 2 ? [100, 60, 80, 255] : [240, 170, 200, 255]))
+  const face = { x: 40, y: 40, w: 120, h: 160 }
+  const out = shadeHiddenBackHair(box, hair, [{ layer: face, image: image(120, 160, () => [0, 0, 0, 255]) }])!
+  const red = Array.from({ length: 60 }, (_, x) => at(out, 40 + x, 120)[0])
+  assert.ok(red[8]! > 180, `past its edge ${red[8]}`)
+  assert.equal(red[45], 100)
+  for (let x = 8; x < 45; x++) {
+    assert.ok(red[x + 1]! <= red[x]! && red[x]! - red[x + 1]! < 10, `from ${red[x]} to ${red[x + 1]} at ${x}`)
+  }
+})
+
 test('hair dyed dark above and light below is light behind the neck, with no step down it', () => {
   const box = { x: 0, y: 0, w: 100, h: 200 }
   const dyed = (y: number, shade: number): [number, number, number, number] => [60 + y - shade, 70 + y * 0.5 - shade, 200 - shade, 255]

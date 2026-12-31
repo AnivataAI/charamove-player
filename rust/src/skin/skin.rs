@@ -5,12 +5,13 @@
 //! - Without a neck turn key, her neck goes on up behind her face as a neck: its sides, read where
 //!   it shows whole below her chin, carried straight up, and the rest of what her face hides cleared.
 //! - Without turn keys, her back hair behind her head is the inside of her hair in its own shadow:
-//!   what her face, ears and neck cover takes the dark tone of what shows at its height, blending
-//!   into the drawn hair at its edge.
+//!   what her face, ears and neck cover takes the dark tone of what shows at its height, coming to
+//!   it from the tone of the hair that shows beside it and blending into the drawn hair at its edge.
 //! - Either way, what her front hair and headwear cover of her face takes a colour plane fitted on
 //!   the skin that shows near it (its darkest tenth left out), feathered at the edge where that is
 //!   lighter (the hair's shadow there goes at once).
 
+use crate::arm3d::math::smoothstep;
 use crate::package::{Layer, Playback};
 use crate::split::{Art, Pixels};
 
@@ -224,6 +225,12 @@ const REACH: usize = 3;
 const ENOUGH: f64 = 0.02;
 /// What lies within this many canvas pixels of where the hair ends is its outline, not its shadow.
 const OUTLINE: f64 = 4.0;
+/// The shadow deepens over this share of the widest of what covers the hair, her face's: at its edge
+/// it is the tone of the hair beside it.
+const DEEPENS: f64 = 0.25;
+/// Less hair in reach than this share of the square of that is counted for the less: a strand alone
+/// does not colour what is about it.
+const BESIDE: f64 = 0.1;
 
 /// `shadeBackHair`: none when nothing of the back hair is covered or too little of it shows.
 fn shade_back_hair(hair: Bounds, image: &Art, head: &[(Bounds, Art)]) -> Option<Art> {
@@ -267,20 +274,90 @@ fn shade_back_hair(hair: Bounds, image: &Art, head: &[(Bounds, Art)]) -> Option<
         .collect();
     let distance = inside_distance(&covered, width, height);
     let feather = (8.0 / pixel_x).max(1.0);
+    let widest = head.iter().fold(f64::NEG_INFINITY, |most, (layer, _)| most.max(layer[2]));
+    let deepens = js_round(widest * DEEPENS / pixel_x).max(1) as usize;
+    let read: Vec<bool> = (0..count).map(|p| shown(&p) && inside[p] as f64 > outline).collect();
+    let mut around = TonesAround::new(pixels, &read, width, height, deepens);
     let mut out = pixels.clone();
     for y in 0..height {
+        let beside = around.row(y);
         // Between the middles of two bands, between their tones.
         let at = (((y as f64 + 0.5) * BANDS as f64) / height as f64 - 0.5).clamp(0.0, (BANDS - 1) as f64);
         let above = (at.floor() as usize).min(BANDS - 2);
         let inner: [f64; 3] = std::array::from_fn(|c| shadows[above][c] + (shadows[above + 1][c] - shadows[above][c]) * (at - above as f64));
         for p in (y * width..(y + 1) * width).filter(|p| covered[*p] != 0 && pixels[p * 4 + 3] != 0) {
             let weight = (distance[p] as f64 / feather).min(1.0);
-            for (c, tone) in inner.iter().enumerate() {
+            let [r, g, b, near] = beside[p % width];
+            let reach = deepens as f64;
+            let deep = 1.0 - (1.0 - smoothstep(0.0, reach, distance[p] as f64)) * (near / (BESIDE * reach * reach)).min(1.0);
+            for (c, sum) in [r, g, b].into_iter().enumerate() {
+                let tone = if deep < 1.0 { sum / near * (1.0 - deep) + inner[c] * deep } else { inner[c] };
                 out[p * 4 + c] = byte(pixels[p * 4 + c] as f64 * (1.0 - weight) + tone * weight);
             }
         }
     }
     Some(Art { width, height, pixels: out })
+}
+
+/// `tonesAround`: the sums of the colours of the pixels `read` marks in the square reaching `reach`
+/// pixels about each pixel of a row, and how many there are. The rows are to be asked for in turn
+/// from the first: each takes on from the last.
+struct TonesAround<'a> {
+    pixels: &'a [u8],
+    read: &'a [bool],
+    width: usize,
+    height: usize,
+    reach: usize,
+    columns: Vec<[f64; 4]>,
+}
+
+impl<'a> TonesAround<'a> {
+    fn new(pixels: &'a [u8], read: &'a [bool], width: usize, height: usize, reach: usize) -> Self {
+        let mut around = Self { pixels, read, width, height, reach, columns: vec![[0.0; 4]; width] };
+        for y in 0..reach.min(height) {
+            around.take(y, 1.0);
+        }
+        around
+    }
+
+    fn take(&mut self, y: usize, sign: f64) {
+        for (x, column) in self.columns.iter_mut().enumerate() {
+            let p = y * self.width + x;
+            if !self.read[p] {
+                continue;
+            }
+            for (sum, value) in column.iter_mut().zip(&self.pixels[p * 4..p * 4 + 3]) {
+                *sum += sign * *value as f64;
+            }
+            column[3] += sign;
+        }
+    }
+
+    fn row(&mut self, y: usize) -> Vec<[f64; 4]> {
+        if y + self.reach < self.height {
+            self.take(y + self.reach, 1.0);
+        }
+        if y > self.reach {
+            self.take(y - self.reach - 1, -1.0);
+        }
+        let mut sums = [0.0; 4];
+        let mut add = |column: &[f64; 4], sign: f64| -> [f64; 4] {
+            for (sum, value) in sums.iter_mut().zip(column) {
+                *sum += sign * value;
+            }
+            sums
+        };
+        for column in self.columns.iter().take(self.reach) {
+            add(column, 1.0);
+        }
+        (0..self.width)
+            .map(|x| {
+                let gone = if x > self.reach { self.columns[x - self.reach - 1] } else { [0.0; 4] };
+                add(self.columns.get(x + self.reach).unwrap_or(&[0.0; 4]), 1.0);
+                add(&gone, -1.0)
+            })
+            .collect()
+    }
 }
 
 /// `shadowNear`: the mean colour of the hair's shadow near a band, of the hair that shows within
