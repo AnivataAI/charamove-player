@@ -333,7 +333,7 @@ class Atlas {
 
   /**
    * Puts the pictures in rows, tallest first, in the narrowest width that is no narrower than the whole is tall; and
-   * what is late below them, each as high up as it goes. Where rows leave too much empty, all of them go so.
+   * what is late below them, each as high up as it goes. Where rows leave too much empty, all of them go so, in the first of a few orders that fits.
    */
   private layOut(): { width: number, height: number } {
     const order = this.pictures.toSorted((a, b) => Number(a.late) - Number(b.late) || b.place.h - a.place.h || b.place.w - a.place.w)
@@ -346,9 +346,17 @@ class Atlas {
       const height = asHighUp(late, width, rows)
       if (height <= (late.length > 0 ? MOST_ACROSS : width)) return { width, height }
     }
-    const height = asHighUp([...own, ...late], MOST_ACROSS, 0)
-    if (height > MOST_ACROSS) throw new Error(`the pictures do not fit an atlas of ${MOST_ACROSS} by ${MOST_ACROSS}`)
-    return { width: MOST_ACROSS, height }
+    const orders = [
+      (a: VnextPicture, b: VnextPicture) => b.h - a.h || b.w - a.w,
+      (a: VnextPicture, b: VnextPicture) => b.w - a.w || b.h - a.h,
+      (a: VnextPicture, b: VnextPicture) => b.w * b.h - a.w * a.h,
+      (a: VnextPicture, b: VnextPicture) => Math.max(b.w, b.h) - Math.max(a.w, a.h) || b.w * b.h - a.w * a.h,
+    ]
+    for (const first of orders) {
+      const height = asHighUp([...own, ...late].toSorted(first), MOST_ACROSS, 0)
+      if (height <= MOST_ACROSS) return { width: MOST_ACROSS, height }
+    }
+    throw new Error(`the pictures do not fit an atlas of ${MOST_ACROSS} by ${MOST_ACROSS}`)
   }
 
   paint(): { atlas: Pixels, blood: Pixels | null } {
