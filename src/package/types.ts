@@ -492,6 +492,12 @@ export interface Anime25DCredit {
 }
 
 /**
+ * With it on a playback short back hair hangs as one with the front hair (alignHairHangs). The vNext player asks for that;
+ * no package can, for the other players would not do it.
+ */
+export const HAIR_AS_ONE: unique symbol = Symbol('hair as one')
+
+/**
  * A package of the current version (docs/format.md), and the form the runtime holds every package in; one of version 10,
  * which is that and `drawing`, is held as it is.
  */
@@ -503,8 +509,7 @@ export interface Anime25DPlayback extends Anime25DPlaybackContent<PoseCorrection
   pieces?: Anime25DPieceTable
   /** Version 10 only: how its layers are drawn beyond their array order (docs/format.md §5.15). Read it with drawingOf. */
   drawing?: Anime25DDrawing
-  /** No package has it: the vNext player asks by it for short back hair to hang as one with the front hair (alignHairHangs), which the other players do not do. */
-  hairAsOne?: boolean
+  [HAIR_AS_ONE]?: true
 }
 
 /** A package of version 8: the current version's kind and credits, without pieces. */

@@ -69,7 +69,7 @@ export function close() {
 
 | 方法 | 做什么 |
 | --- | --- |
-| `new VnextPlayer(canvas, figure, hand, { samples })` | `samples` 是每个像素横竖各取几个样，1 到 4，默认 2。1 省显卡，边缘会有锯齿 |
+| `new VnextPlayer(canvas, figure, hand, { samples, cloth })` | `samples` 是每个像素横竖各取几个样，1 到 4，默认 2。1 省显卡，边缘会有锯齿。`cloth: true` 让裙子、袖子和敞开的外衣按布料摆动，不写就跟着身体走。外衣还要包里有 `hems`，见格式说明 §3.5。还在试，费不少处理器 |
 | `resize(宽, 高, devicePixelRatio)` | 宽高是 CSS 像素。它设画布的 `width` 和 `height`，页面不要自己改这两个 |
 | `setView({ x, y, scale } \| null)` | 看哪里：画布正中对着哪一点，原画的一个像素占几个 CSS 像素。`y` 从原画顶边往下数，`x` 是原画的横坐标加 `figure.manifest.drawing.offsetX`，人的正中是 `drawing.center[0]`。`null` 是垂着手的整个人刚好放下，手举高或张开可能出画 |
 | `tick(秒数)` | 往前走并画一帧。间隔超过 0.25 秒按 0.25 秒算 |
@@ -143,7 +143,7 @@ for (let i = 0; i < frames; i++) {
 ## 存一帧
 
 `getPose()` 给出的数据包括姿势、松着的东西晃到了哪里、头和脸的样子。在同一个角色、同样的画布大小和视野下，`renderPose()` 画回来看不出差别，
-只少了首饰上的闪光，它只在现场播放时有。`JSON.stringify` 可以直接存，带分层画的头时一帧约 150 KB。
+只少了首饰上的闪光，它只在现场播放时有。开了 `cloth` 时例外：袖子、外衣和缝在衣服上的小件没有存，画回来是它们眼前的样子，和原来那一帧会有出入。`JSON.stringify` 可以直接存，带分层画的头时一帧约 150 KB。
 
 接着 `tick()` 时，身体从那一帧往 `set()` 最后要的姿势走，呼吸回到播放器自己的节拍，脸和头发接的是画这一帧之前的样子。
 

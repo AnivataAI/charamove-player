@@ -93,7 +93,7 @@ export class EdgeCard {
       const thick = thickAt(edge.fabric, edge.make) * drawing.pixelsPerMm!
       // What is no thicker than the lines of the drawing is hidden by the one along it. What the card carries with the trunk stays as it was drawn.
       if (thick <= this.ink.width || posed.restNormal) continue
-      if (!meshes.has(posed)) meshes.set(posed, new GarmentMesh(posed.surface.drawn, posed.triangles, posed.points))
+      if (!meshes.has(posed)) meshes.set(posed, new GarmentMesh(posed.surface.drawn, posed.triangles, posed.asDrawn ?? posed.points))
       const line = endsAt(edge, parts[i]!.raised && posed.surface.heights)
       // One that is painted anew once it is lifted ends in the one place and in the other.
       const cloth = rgb(typeof edge.color === 'string' ? edge.color : edge.color[edge.color.length >> 1]!)

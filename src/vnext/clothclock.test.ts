@@ -31,6 +31,17 @@ test('frames that are not quite even are still put up once each, and lose no tim
   }
 })
 
+test('cloth put as it was in another frame goes on from there', () => {
+  const state = { at: 0 }
+  const clock = new ClothClock([{ fickle: [state] }])
+  const on = (seconds: number) => clock.go(seconds, (_share, _part, cloth) => { state.at += cloth })
+  for (let k = 0; k < 7; k++) on(TICK / 2.5)
+  state.at = 100
+  clock.holds()
+  on(TICK / 10)
+  assert.ok(Math.abs(state.at - 100) <= TICK, `${state.at}`)
+})
+
 test('a screen a little slower than its name is put up twice at half its ticks, not at all of them', () => {
   const frames = Array.from({ length: 60 * 20 }, () => 1 / 59.94)
   const { placed, gone } = run(frames)

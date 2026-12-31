@@ -5,6 +5,7 @@ import test from 'node:test'
 import { ANIME25D_COPYRIGHT, ANIME25D_LICENSE, ANIME25D_PROJECT_NAME, ANIME25D_PROJECT_URL } from './credit'
 import { FigureError } from './errors'
 import { readAnime25DPlayback, V7_CREDITS_CARRIED, writeAnime25DPlayback } from './packageFormat'
+import { HAIR_AS_ONE } from './types'
 import { isAnime25DPlayback } from './types'
 
 const MATERIALS = ['mouthClose', 'mouthOpen', 'mouthWide', 'mouthRound', 'mouthNarrow', 'mouthManiac'] as const
@@ -111,6 +112,10 @@ test('a package of any version holds, and all read as the same package', () => {
 test('a package of the current version is held as it is', () => {
   const current = packageV9()
   assert.equal(readAnime25DPlayback(current), current)
+  // What a player asks for by it is kept, however often it is read; a file cannot ask.
+  const asked = { ...current, [HAIR_AS_ONE]: true as const }
+  assert.equal(readAnime25DPlayback(asked as never)[HAIR_AS_ONE], true)
+  assert.equal(readAnime25DPlayback(JSON.parse(JSON.stringify(asked)))[HAIR_AS_ONE], undefined)
   assert.equal(writeAnime25DPlayback(current, 9), current)
 })
 

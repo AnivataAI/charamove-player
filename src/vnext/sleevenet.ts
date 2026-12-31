@@ -39,10 +39,9 @@ export function intoOpen(flat: Float32Array, ring: number, whole: number): numbe
 /** How fast each vertex is; the ring the cuff begins at, or how many there are; the last that is cloth; and the first of a band drawn on the arm further down, which goes with that alone. */
 export interface Held { hold: Float64Array, cuff: number, end: number, band: number }
 
-/** What of a sleeve is fast: what the trunk holds, what lies under a cape, and the cuff that is drawn in. `follows` is how much of the arm's turn each vertex takes. */
-export function holdOf(rest: Float32Array, ring: number, follows: Float32Array, heights: readonly number[], cape: number, [whole, any]: readonly [number, number] = [heights.length - 1, heights.length - 1]): Held {
-  const rings = heights.length
-  const girth = heights.map((_, r) => {
+/** How far it is round each ring. */
+export function girthsOf(rest: Float32Array, ring: number): number[] {
+  return Array.from({ length: rest.length / 3 / ring }, (_, r) => {
     let sum = 0
     for (let i = 0; i < ring; i++) {
       const [a, b] = [(r * ring + i) * 3, (r * ring + (i + 1) % ring) * 3]
@@ -50,6 +49,12 @@ export function holdOf(rest: Float32Array, ring: number, follows: Float32Array, 
     }
     return sum
   })
+}
+
+/** What of a sleeve is fast: what the trunk holds, what lies under a cape, and the cuff that is drawn in, or, as the other sleeve of a pair has it, the last `cuffLong` of it. `follows` is how much of the arm's turn each vertex takes. */
+export function holdOf(rest: Float32Array, ring: number, follows: Float32Array, heights: readonly number[], cape: number, [whole, any]: readonly [number, number] = [heights.length - 1, heights.length - 1], cuffLong?: number): Held {
+  const rings = heights.length
+  const girth = girthsOf(rest, ring)
   const widest = girth.indexOf(Math.max(...girth.slice(Math.floor(rings / 4))))
   const low = heights.at(-1)!
   let cuff = rings
@@ -60,8 +65,9 @@ export function holdOf(rest: Float32Array, ring: number, follows: Float32Array, 
     cuff = widest
     while (girth[cuff]! > 1.1 * least || heights[cuff]! < low - CUFF_LONG) cuff++
   }
+  if (cuffLong !== undefined) cuff = heights.findIndex(y => y >= low - cuffLong)
   // Where the mesh is narrow with nothing painted on it there is no cuff: the sleeve is open, and ends where its cloth does.
-  const open = cuff < rings && cuff > whole
+  const open = cuff < rings && cuff > whole && cuffLong === undefined
   const end = open ? any : rings - 1
   const band = open && cuff > end + 1 ? cuff : rings
   if (open) cuff = rings

@@ -13,7 +13,7 @@ import { normals } from './mesh'
 import { RoundHips } from './roundhips'
 import { SkinInside } from './skininside'
 import { CORE, SleeveCloth } from './sleeve'
-import { gather, holdOf, SleeveSkin, UNDER } from './sleevenet'
+import { gather, girthsOf, holdOf, SleeveSkin, UNDER } from './sleevenet'
 
 /** What the trunk does to points in the shared arm's space. */
 type Carry = (points: Float32Array) => void
@@ -37,10 +37,32 @@ const CREASE = 2
 /** How far down the arm each ring of a sleeve is. */
 const heightsOf = ({ heights }: WornOnArm, ring: number) => Array.from({ length: heights.length / ring }, (_, r) => heights[r * ring]!)
 /** Whether a sleeve is drawn in at its end, or open there. */
-export function hasCuff(worn: WornOnArm, ring: number, ends?: readonly [number, number]): boolean {
+export function hasCuff(worn: WornOnArm, ring: number, ends?: readonly [number, number], cuffLong?: number): boolean {
   const heights = heightsOf(worn, ring)
-  return holdOf(worn.drawn, ring, worn.follows, heights, -Infinity, ends).cuff < heights.length
+  return holdOf(worn.drawn, ring, worn.follows, heights, -Infinity, ends, cuffLong).cuff < heights.length
 }
+
+/** Two sleeves are a pair if they are as wide, as wide at their ends, and as long to within this share, the last on the shared arm. */
+const ALIKE = 0.15
+const AS_LONG = 40
+/**
+ * How long a cuff each of a garment's sleeves has that is not seen by itself to have one. Of a pair drawn so that one
+ * is just narrow enough at its end and the other just not, both have it: a coat has the same cuff on either arm.
+ */
+export function pairedCuffs(sleeves: readonly { worn: WornOnArm, ring: number, ends?: readonly [number, number], garment?: string }[]): (number | undefined)[] {
+  const none = sleeves.map(() => undefined)
+  if (sleeves.length !== 2 || sleeves[0]!.garment !== sleeves[1]!.garment) return none
+  const [a, b] = sleeves.map(({ worn, ring, ends }) => {
+    const [girth, heights] = [girthsOf(worn.drawn, ring), heightsOf(worn, ring)]
+    const low = heights.at(-1)!
+    const { cuff } = holdOf(worn.drawn, ring, worn.follows, heights, -Infinity, ends)
+    return { low, wide: Math.max(...girth), end: Math.min(...girth.slice(girth.indexOf(Math.max(...girth)))), long: cuff < heights.length ? low - heights[cuff]! : undefined }
+  }) as [Drawn, Drawn]
+  const near = (x: number, y: number) => Math.abs(x - y) <= ALIKE * Math.max(x, y)
+  if (!near(a.wide, b.wide) || !near(a.end, b.end) || Math.abs(a.low - b.low) > AS_LONG) return none
+  return [a.long === undefined ? b.long : undefined, b.long === undefined ? a.long : undefined]
+}
+interface Drawn { low: number, wide: number, end: number, long: number | undefined }
 
 export class SleeveOnArm {
   readonly cloth: SleeveCloth
@@ -79,7 +101,7 @@ export class SleeveOnArm {
   /** Whether its cloth goes by what that was measured to be. */
   readonly measured: boolean
 
-  constructor(manifest: VnextManifest, part: VnextPart, drawn: Float32Array, triangles: Uint16Array, facing: number, worn: WornOnArm, private readonly arm: WornOnArm, cape: WornOnArm | undefined, fabric: Fabric, still: Posed, carry: Carry, body: Float32Array | null, ends?: readonly [number, number], falls = false) {
+  constructor(manifest: VnextManifest, part: VnextPart, drawn: Float32Array, triangles: Uint16Array, facing: number, worn: WornOnArm, private readonly arm: WornOnArm, cape: WornOnArm | undefined, fabric: Fabric, still: Posed, carry: Carry, body: Float32Array | null, ends?: readonly [number, number], falls = false, cuffLong?: number) {
     const ring = this.ring = part.ring!
     this.rounds = !!part.raised?.around
     this.asDrawn = drawn
@@ -89,14 +111,14 @@ export class SleeveOnArm {
     const metre = legs ? ((legs.bones[0].ankle[1] + legs.bones[1].ankle[1]) / 2 - landmarks.chin) / tall(!!fabric.of) : 1000 * scale / 0.5
     const heights = heightsOf(worn, ring)
     const under = cape ? cape.heights.reduce((a, b) => Math.max(a, b), -Infinity) : -Infinity
-    const held = holdOf(worn.drawn, ring, worn.follows, heights, under, ends)
+    const held = holdOf(worn.drawn, ring, worn.follows, heights, under, ends, cuffLong)
     const hem = fabric.of && !fabric.only ? fabric.of.zones?.find(z => z.from === 'hem') : undefined
     this.skin = new SleeveSkin(drawn, ring, held, metre, hem ? { wide: hem.wide, rows: hem.rows ?? 2 } : null, !!fabric.of && !fabric.only, falls && !!fabric.of && !fabric.only)
     this.goal = new Float64Array(this.skin.net.rest.length)
     this.seen = new Float64Array(this.goal.length)
     const normal = new Float32Array(drawn.length)
     normals(drawn, triangles, normal)
-this.creased = new Float32Array((Math.floor(drawn.length / 3 / ring / 2) + 1) * ring)
+    this.creased = new Float32Array((Math.floor(drawn.length / 3 / ring / 2) + 1) * ring)
     this.creases = new Float32Array(this.creased.length)
     this.crease(drawn, normal, facing, this.creased)
     const skinRing = arm.ring

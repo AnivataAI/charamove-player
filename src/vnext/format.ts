@@ -303,6 +303,12 @@ export interface VnextHandPaint { light: [number, number, number], shade: [numbe
 
 export interface VnextInk { tone: [number, number, number], width: number }
 
+/**
+ * How far down a garment's picture goes in each column of its tube of rings, in figure y; and where in a column there is
+ * none of it: from which height down to which.
+ */
+export interface VnextHem { ring: number, hem: number[], open?: [column: number, from: number, to: number][] }
+
 export interface VnextManifest {
   format: typeof VNEXT_FORMAT
   version: number
@@ -310,6 +316,8 @@ export interface VnextManifest {
   garments?: VnextGarment[]
   /** Where they end, for how thick they are there. Without, or without `drawing.pixelsPerMm`, they are seen to have no thickness. */
   edges?: VnextEdge[]
+  /** How far down each garment on the trunk that opens in front is painted, by its part's name: with it the panels of that hang as cloth. */
+  hems?: Record<string, VnextHem>
   /** Whether they go by that already. Only for packages made to try it, till all of how cloth goes is told by it. */
   garmentsOnTrial?: true
   drawing: {
@@ -592,6 +600,24 @@ function readEdges(value: unknown, parts: readonly Json[]): void {
   })
 }
 
+/** How far down garments that open in front are painted. */
+function readHems(value: unknown, parts: readonly Json[]): void {
+  if (value === undefined) return
+  for (const [name, one] of Object.entries(object(value, 'hems'))) {
+    const field = `hems.${name}`
+    const { ring, hem, open } = object(one, field)
+    if (!parts.some(p => p.name === name && p.role === 'trunk')) throw new VnextPackageError(field, 'This figure package has a hem of a part it does not have')
+    if (!Number.isInteger(ring) || (ring as number) < 3 || (ring as number) > MOST_COLUMNS) throw new VnextPackageError(`${field}.ring`, `This figure package needs a ring of 3 to ${MOST_COLUMNS}`)
+    numbers(hem, ring as number, `${field}.hem`)
+    if (open === undefined) continue
+    if (!Array.isArray(open) || open.length > MOST_COLUMNS) throw new VnextPackageError(`${field}.open`, `This figure package needs a list of at most ${MOST_COLUMNS}`)
+    open.forEach((at, i) => {
+      numbers(at, 3, `${field}.open[${i}]`)
+      if (!Number.isInteger(at[0]) || at[0] < 0 || at[0] >= (ring as number)) throw new VnextPackageError(`${field}.open[${i}]`, 'This figure package has a hem open where it has no column')
+    })
+  }
+}
+
 /** What she was lit by, and what of that is known of her garments. */
 function readLight(value: unknown, atlas: Json, parts: Json[]): void {
   if (value === undefined) return
@@ -599,6 +625,24 @@ function readLight(value: unknown, atlas: Json, parts: Json[]): void {
   const light = object(value, 'light')
   numbers(light.from, 3, 'light.from')
   if (Math.abs(Math.hypot(...light.from as number[]) - 1) > 0.01) fail('from', 'This figure package has a direction that is not a unit long')
+  if (light.shape !== undefined) {
+    const shape = object(light.shape, 'light.shape')
+    fileName(shape.file, 'light.shape.file')
+    if (shape.width !== Math.ceil(atlas.width as number / 4) || shape.height !== Math.ceil(atlas.height as number / 4)) fail('shape', 'This figure package has its small pieces told otherwise than its atlas is laid out')
+  }
+  if (light.seams !== undefined) {
+    if (!Array.isArray(light.seams) || light.seams.length > MOST_SEAMS) return fail('seams', `This figure package needs a list of at most ${MOST_SEAMS}`)
+    const pairs = new Set<string>()
+    for (const [i, one] of light.seams.entries()) {
+      const field = `seams[${i}]`
+      const { between, color, width, on, inside } = object(one, `light.${field}`)
+      if (!Array.isArray(between) || between.length !== 2 || between[0] === between[1] || !between.every(name => parts.some(p => p.name === name)) || pairs.has([...between].sort().join('|'))) return fail(`${field}.between`, 'This figure package has a line between two parts it does not have, or has it twice')
+      pairs.add([...between].sort().join('|'))
+      numbers(color, 3, `light.${field}.color`)
+      numbers([width, inside], 2, `light.${field}.width`)
+      if ((color as number[]).some(v => v < 0 || v > 1) || (width as number) <= 0 || (width as number) > 8 || !between.includes(on) || (inside as number) < 0 || (inside as number) > 16) fail(field, 'This figure package has a line no drawing has')
+    }
+  }
   if (light.garments === undefined && light.marks === undefined && light.of === undefined) return
   if (!Array.isArray(light.garments) || light.garments.length === 0 || light.garments.length > MOST_LIT) return fail('garments', `This figure package needs a list of at most ${MOST_LIT}`)
   const ids = new Set<unknown>()
@@ -622,24 +666,6 @@ function readLight(value: unknown, atlas: Json, parts: Json[]): void {
   const marks = object(light.marks, 'light.marks')
   fileName(marks.file, 'light.marks.file')
   if (marks.width !== Math.ceil(atlas.width as number / 2) || marks.height !== Math.ceil(atlas.height as number / 2)) fail('marks', 'This figure package has its garments marked otherwise than its atlas is laid out')
-  if (light.shape !== undefined) {
-    const shape = object(light.shape, 'light.shape')
-    fileName(shape.file, 'light.shape.file')
-    if (shape.width !== Math.ceil(atlas.width as number / 4) || shape.height !== Math.ceil(atlas.height as number / 4)) fail('shape', 'This figure package has its small pieces told otherwise than its atlas is laid out')
-  }
-  if (light.seams !== undefined) {
-    if (!Array.isArray(light.seams) || light.seams.length > MOST_SEAMS) return fail('seams', `This figure package needs a list of at most ${MOST_SEAMS}`)
-    const pairs = new Set<string>()
-    for (const [i, one] of light.seams.entries()) {
-      const field = `seams[${i}]`
-      const { between, color, width, on, inside } = object(one, `light.${field}`)
-      if (!Array.isArray(between) || between.length !== 2 || between[0] === between[1] || !between.every(name => parts.some(p => p.name === name)) || pairs.has([...between].sort().join('|'))) return fail(`${field}.between`, 'This figure package has a line between two parts it does not have, or has it twice')
-      pairs.add([...between].sort().join('|'))
-      numbers(color, 3, `light.${field}.color`)
-      numbers([width, inside], 2, `light.${field}.width`)
-      if ((color as number[]).some(v => v < 0 || v > 1) || (width as number) <= 0 || (width as number) > 8 || !between.includes(on) || (inside as number) < 0 || (inside as number) > 16) fail(field, 'This figure package has a line no drawing has')
-    }
-  }
   for (const [name, own] of Object.entries(object(light.of, 'light.of'))) {
     if (!Array.isArray(own) || own.length === 0 || new Set(own).size !== own.length || !own.every(id => ids.has(id)) || !parts.some(p => p.name === name)) fail('of', 'This figure package has a part of a garment it does not have')
   }
@@ -858,6 +884,7 @@ export function readVnextManifest(value: unknown): VnextManifest {
     if (legs && (m.parts as VnextPart[]).filter(p => p.role === 'leg' && p.side === side).length !== 1) throw new VnextPackageError('parts', 'This figure package needs one surface to a leg')
   }
   readEdges(m.edges, m.parts as Json[])
+  readHems(m.hems, m.parts as Json[])
   readHangs(m.parts as Json[])
   readLight(m.light, atlas, m.parts as Json[])
   const ornaments = (m.parts as VnextPart[]).flatMap(p => p.ornament ?? [])

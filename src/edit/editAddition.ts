@@ -19,6 +19,7 @@ import { buildAnime25DLayerBinding } from '../mesh/layerBinding'
 import { resolveAnime25DLayerSemantics } from '../package/anime25dLayerSemantics'
 import { MAX_RIG_PARTS } from '../package/manifest/contract'
 import { MAX_PIECES, PIECES_VERSION } from '../package/pieces'
+import { HAIR_AS_ONE } from '../package/types'
 import { atlasTexelsPerUnit } from '../render/atlasSampling'
 import { readLayerPixels } from '../render/webglRuntime'
 import { packageLayerOf } from './editPreview'
@@ -350,7 +351,7 @@ export function placeAddedLayers(
     }
   }
   forget(live, gone)
-  alignHairHangs(live, context.playback.anchors, context.playback.hairAsOne)
+  alignHairHangs(live, context.playback.anchors, context.playback[HAIR_AS_ONE])
   releaseCompiledGpu(context.gl, [...gone], null, null)
   added.entries = entries
   return live

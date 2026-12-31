@@ -475,7 +475,7 @@ export class Trinkets implements Fickle {
   constructor(parts: readonly TrinketHost[], restOf: (part: VnextPart) => Float32Array, g: number) {
     this.each = parts.filter(({ part }) => isTrinket(part)).map(({ part, points, drawn }) => {
       const { to, at, free } = [part.hang!].flat()[0]!
-      const host = parts.find(each => each.part.name === to)!
+      const host = parts.find(({ part }) => part.name === to || (to === 'body' && part.role === 'body'))!
       const rest = restOf(part)
       const [first, last] = [at![0]!, at!.at(-1)!]
       // A chain that ends where it begins goes all round.

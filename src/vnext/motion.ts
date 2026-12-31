@@ -42,7 +42,7 @@ import { sewOn } from './sewn'
 import { SkirtMotion, WIND } from './skirt'
 import { KNITTED_SLEEVE } from './sleeve'
 import { endsOf, intoOpen } from './sleevenet'
-import { hasCuff, SleeveOnArm } from './sleeveonarm'
+import { hasCuff, pairedCuffs, SleeveOnArm } from './sleeveonarm'
 import { STEP, StrandMotion } from './strand'
 import { raisedNeck } from './throat'
 import { isTrinket, Trinkets } from './trinkets'
@@ -111,6 +111,8 @@ export interface PosedSurface {
   readonly surface: VnextSurface
   /** Three to a vertex, in figure space: y up, z toward the viewer. */
   readonly points: Float32Array
+  /** Of one the package tells an edge of: its points as she stands drawn. */
+  readonly asDrawn?: Float32Array
   triangles: Uint16Array
   /** How far each vertex faces the light, now and as drawn. */
   readonly light: Float32Array
@@ -159,6 +161,7 @@ export interface LooseState {
 }
 
 interface Moving extends PosedSurface {
+  asDrawn?: Float32Array
   ways?: Ways
   restNormal?: Float32Array
   handNormal?: Float32Array
@@ -215,8 +218,9 @@ interface PosedLegs { asked: number[], hips: Hips, legs: [LegPose, LegPose], lin
 
 export interface PosedArm { asked: VnextArmPose, pose: ResolvedArm, worn: ArmBones, hand: ArmBones, skin: ArmBones }
 
-/** What hangs as cloth (cloth.ts), and of which. A coat needs a skirt of cloth to lie on, and how far down each garment is drawn, by its name. */
+/** What hangs as cloth (cloth.ts), and of which. A coat needs a skirt of cloth to lie on, and how far down each garment is drawn, by its name: `hems`, or else the package's own. */
 export interface VnextCloth { skirt?: Fabric, coat?: Fabric, sleeve?: Fabric, hems?: Readonly<Record<string, Hem>> }
+export const ALL_CLOTH: VnextCloth = { skirt: PLEATED, coat: KNITTED, sleeve: KNITTED_SLEEVE }
 
 export class FigureMotion {
   readonly surfaces: readonly PosedSurface[]
@@ -378,7 +382,7 @@ export class FigureMotion {
     })
     const under = this.skirt
     for (const m of under?.cloth && cloth?.coat ? this.moving : []) {
-      const hem = cloth!.hems?.[m.part.name]
+      const hem = (cloth!.hems ?? manifest.hems)?.[m.part.name]
       if (!m.over || !hem) continue
       const hung = new HungCoat(manifest, m.points, hem, madeOf(manifest, m.part, cloth!.coat!, KNITTED), under!, this.trunk.middle)
       for (const each of this.moving) {
@@ -393,18 +397,21 @@ export class FigureMotion {
     }
     const endsAlong = ({ surface, part }: Moving) => surface.heights && endsOf(surface.drawn, part.ring!, surface.heights)
     // Of what is open at its end the side that lay on the body would be seen as it falls, and that nobody drew. Both go alike.
-    const falls = this.moving.every(m => m.part.role !== 'sleeve' || hasCuff(m.worn!, m.part.ring!, endsAlong(m)))
+    const sleeves = this.moving.filter(m => m.part.role === 'sleeve')
+    const cuffs = pairedCuffs(sleeves.map(m => ({ worn: m.worn!, ring: m.part.ring!, ends: endsAlong(m) || undefined, garment: m.part.garment })))
+    const falls = sleeves.every((m, n) => hasCuff(m.worn!, m.part.ring!, endsAlong(m), cuffs[n]))
     for (const m of cloth?.sleeve ? this.moving : []) {
       if (m.part.role !== 'sleeve') continue
       const beside = (role: string) => this.moving.find(each => each.part.role === role && each.part.side === m.part.side)
       for (const role of ['sleeve', 'cape'] as const) beside(role)?.worn?.asSkin()
       const ends = endsAlong(m)
-      const tube = new SleeveOnArm(manifest, m.part, m.points, m.triangles, m.facing, m.worn!, beside('arm')!.worn!, beside('cape')?.worn, madeOf(manifest, m.part, cloth!.sleeve!, KNITTED_SLEEVE), this.armIn(drawn, m.part.side!), points => this.trunk.carrierAt(ARM_LEVEL)(points, this.placement[m.part.side!]), around(surfaces.filter(s => this.isCoat(s.part) || s.part.role === 'skirt')), ends, falls)
+      const cuffLong = cuffs[sleeves.indexOf(m)]
+      const tube = new SleeveOnArm(manifest, m.part, m.points, m.triangles, m.facing, m.worn!, beside('arm')!.worn!, beside('cape')?.worn, madeOf(manifest, m.part, cloth!.sleeve!, KNITTED_SLEEVE), this.armIn(drawn, m.part.side!), points => this.trunk.carrierAt(ARM_LEVEL)(points, this.placement[m.part.side!]), around(surfaces.filter(s => this.isCoat(s.part) || s.part.role === 'skirt')), ends, falls, cuffLong)
       if (!tube.any) continue
       m.tube = tube
       // Of the arm in a sleeve that is drawn in at its end nothing is seen but by that end: what is not drawn cannot come through the cloth.
       const bare = beside('arm')!
-      if (hasCuff(m.worn!, m.part.ring!, ends)) bare.triangles = below(bare.triangles, bare.worn!.heights, m.worn!.heights.reduce((a, b) => Math.max(a, b), -Infinity) - UP_THE_SLEEVE)
+      if (hasCuff(m.worn!, m.part.ring!, ends, cuffLong)) bare.triangles = below(bare.triangles, bare.worn!.heights, m.worn!.heights.reduce((a, b) => Math.max(a, b), -Infinity) - UP_THE_SLEEVE)
       const { drawn: flat, part: { ring } } = m.surface
       const from = Math.min(tube.skin.cuffFrom * ring! * 3, ends ? Infinity : flat.length - ring! * 3)
       m.hollow = from >= flat.length ? -intoOpen(flat, ring!, ends![0]) : flat.slice(from, from + ring! * 3).reduce((y, x, o) => o % 3 === 1 ? Math.min(y, x) : y, Infinity)
@@ -439,6 +446,9 @@ export class FigureMotion {
     // A charm needs no clock of its own, but goes by that of cloth.
     this.dangle()
     if (cloths.length > 0) this.clock = new ClothClock([...cloths, ...this.way.flatMap(way => way ?? []), ...this.trinkets ? [this.trinkets] : [], ...this.moving.flatMap(({ charm, dangle }) => charm ?? dangle ?? [])])
+    for (const m of this.moving) {
+      if (manifest.edges?.some(({ part }) => part === m.part.name)) m.asDrawn = m.points.slice()
+    }
     this.settle()
     // The next frame works all of it out, light and all.
     this.low = null
@@ -447,6 +457,8 @@ export class FigureMotion {
   /** Has what hangs on what she wears, and is no cloth, hang from there. */
   private dangle(): void {
     const worn = new Map(this.moving.map(({ part, points, triangles, surface: { positions: rest, drawn } }) => [part.name, { part, points, rest, drawn, triangles }]))
+    const body = this.moving.find(({ part }) => part.role === 'body')
+    if (body) worn.set('body', worn.get(body.part.name)!)
     for (const m of this.moving) {
       const { role, hang } = m.part
       if (role !== 'charm' || !hang || isTrinket(m.part)) continue
@@ -541,6 +553,8 @@ export class FigureMotion {
   /** Every surface in `pose`, what hangs loose as it was in `loose`. */
   restore(pose: Readonly<VnextPose>, loose: LooseState, head?: () => HeadHold | null): void {
     this.place(pose, 0, loose, head)
+    this.clock?.holds()
+    this.posed = pose
     this.shade()
   }
 

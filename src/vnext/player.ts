@@ -10,7 +10,7 @@ import type { VnextView } from './renderer'
 import { FigureError } from '../package/errors'
 import { HEAD_CANVASES } from './headcanvases'
 import { checkHandFits } from './load'
-import { FigureMotion } from './motion'
+import { ALL_CLOTH, FigureMotion } from './motion'
 import { bendNeck, headHold, headPlace, headTurnOn } from './neck'
 import { checkPose, easeVnextPose, patchPose, standingPose } from './pose'
 import { HeadRelief } from './relief'
@@ -46,8 +46,8 @@ export interface VnextFrame {
 export interface VnextPlayerOptions {
   /** Samples a pixel each way, 1…4; 2 unless told. */
   samples?: number
-  /** What hangs as cloth (cloth.ts), and of which; without, a skirt goes as it always did. */
-  cloth?: VnextCloth
+  /** What hangs as cloth, and of which: `true` for all that can. What the package tells of a garment goes before it. Without, a skirt goes as it always did. */
+  cloth?: VnextCloth | true
 }
 
 /**
@@ -84,7 +84,7 @@ export class VnextPlayer {
     this.gl = gl
     this.samples = Math.min(4, Math.max(1, options.samples ?? 2))
     this.figure = figure
-    this.cloth = options.cloth
+    this.cloth = options.cloth === true ? ALL_CLOTH : options.cloth
     this.motion = new FigureMotion(figure.manifest, figure.surfaces, hand, true, this.cloth)
     this.renderer = new VnextRenderer(gl, figure, hand, this.motion)
     canvas.addEventListener('webglcontextlost', this.lost)

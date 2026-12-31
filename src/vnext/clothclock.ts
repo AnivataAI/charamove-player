@@ -35,6 +35,13 @@ export class ClothClock {
     this.started = false
   }
 
+  /** Has the next frame go on from how everything is now, as if this were a tick. */
+  holds(): void {
+    this.since = 0
+    this.kept = null
+    this.started = true
+  }
+
   /**
    * Goes on by `seconds`. `place` puts the figure `share` of the way from the last frame to this one, a `part` of the
    * frame after it was last put anywhere, and has its cloth go on by `cloth` seconds.

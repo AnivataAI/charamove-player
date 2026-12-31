@@ -43,6 +43,7 @@ import {
 import { bindAttachmentTurn, bindTurnKeyform } from '../head/turnKeyforms'
 import { isAnime25DRigidAttachment } from '../package/anime25dLayerSemantics'
 import { drawingOf, isIris } from '../package/drawing'
+import { HAIR_AS_ONE } from '../package/types'
 import {
   createIndexedDeformableMesh,
 } from '../render/webglRuntime'
@@ -566,7 +567,7 @@ export function bindLayerAttachments(
   shareEarringHosts(layers, playback, readBindingPixels)
   shareHatAnchor(layers, playback, readBindingPixels)
   // By what each ornament is held by in the end: a hat's pieces all by one's.
-  alignHairHangs(layers, playback.anchors, playback.hairAsOne)
+  alignHairHangs(layers, playback.anchors, playback[HAIR_AS_ONE])
   bindHairTogether(layers, playback.anchors.face)
   for (const child of layers) {
     const sources = new Set([

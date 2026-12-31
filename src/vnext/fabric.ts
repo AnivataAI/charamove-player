@@ -78,7 +78,7 @@ const STICKS = [3, 0.5] as const
 export const SHEARS = 0.5
 /** A stiff part is so many times stiffer. */
 const WHOLE = 1000
-/** Pleats that hang apart are corrugated: to bend down them takes more than their layers do, by so much for the square of each metre between those (pleat2.mts, for hangings of 15 cm). */
+/** Pleats that hang apart are corrugated: to bend down them takes more than their layers do, by so much for the square of each metre between those (for hangings of 15 cm). */
 const CORRUGATED = 3.9e6
 /** A pleat is drawn open along its layers, not square to them: so many times as stiff (the same, for a tenth to a third of its width). */
 const ALONG = 8

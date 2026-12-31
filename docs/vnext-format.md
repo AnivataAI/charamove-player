@@ -86,6 +86,11 @@ The second arm's drawing coordinates are mirrored onto the first's side.
 | `hang` | how far round the hanging hand is turned, degrees |
 | `lean` | how the hanging wrist is bent, degrees: forward, sideways |
 | `hand.length`, `hand.breadth`, `hand.wrist` | the shared hand's size on this figure: along, across, and across at the wrist |
+| `hand.thin` | optional: how thick its fingers are, of the shared hand's |
+| `hand.reach` | optional: how long the fingers and the thumb are, of the shared hand's |
+| `hand.hanging` | optional: the hand's size as it was drawn hanging, where that is another: `length`, `wrist`, `breadth`, `reach`, `thin` as above, and `out`, how far down out of the sleeve it hangs |
+| `hand.paint` | optional, on both hands or neither: her skin in the `light`, in the `shade` and where it is flushed (`flush`), 0…255. The hand is then painted by its own shape and not from the shared hand's pictures |
+| `curl` | optional: how the hanging hand's fingers lie, five as in a pose |
 | `hand.tone`, `hand.wristTone` | the skin's colour on the hand and where it meets the forearm, 0…255 |
 
 ### 3.2 A part
@@ -111,6 +116,8 @@ The second arm's drawing coordinates are mirrored onto the first's side.
 | `frontOnly` | optional | only its front is drawn |
 | `split` | optional | drawing x that parts the picture between the arms: each half shows `plain` as its own arm lifts |
 | `neck` | optional, on the `body` | at least two rows `[y, left, right]` in the drawing, every y below the one before: where the neck's own colour is. What the drawing has beside it is outline and hair, so as the body or the head turns its sides are painted from within, down to the last row; as a painted head nods, only down to a little below the first |
+| `marked` | optional | places in its picture with an alpha of 225 lie on top of what an arm carries |
+| `from` | `charm`, optional | `foot` or `leg`: it hangs from that of its `side`, and not from the trunk |
 | `pin` | `charm` | the point it swings from, figure space |
 | `ornament` | `ornament` | what is worn on the head, §3.4 |
 | `strand` | `strand` | `rows`, `columns`: how its vertices lie, row after row; `line`: its middle as drawn, `[x, y, depth]` a row, at least 4; `from`: what holds it, `trunk`, `head` or `arm` |
@@ -121,13 +128,14 @@ A hanging sleeve hides its own back and inside. For a raised arm `raised` has:
 |---|---|
 | `picture` | the cloth of the front, down to its own edge; `back` is that of the back, down to the back's. Clear past the edge, and none outside of the picture |
 | `lining` | the colour of the inside, 0…255; absent, the inside is drawn like the outside |
+| `around` | optional: all of it as one cloth, unrolled: across, once round from the ring's first vertex on, with 2 texels more on either side; down, evenly from its first ring to its last |
 | `edges` | accessor, 2 to a column of the drawing from x 0 on, at most 4096: the drawing y of the front's lower edge and of the back's |
 
 Blood shows on the raised cloth where the hanging sleeve is stained. Without `raised` a sleeve is drawn from `picture` and `plain` however the arm is held.
 
 Roles: `body` (skin of trunk and neck), `trunk` (worn on it), `head`, `backHair`, `arm` (its skin; every figure has
 one a side), `band` (close round an arm), `sleeve`, `cape` (over the shoulder, following the arm later), `hand` (the
-shared one), `palm` (wound round the hand), `strand` (a loose end or a lock of hair, simulated), `charm` (a stiff
+shared one), `palm` (wound round the hand), `held` (stiff, held in the hand, in the hand's own space), `strand` (a loose end or a lock of hair, simulated), `charm` (a stiff
 ornament that swings), `ornament` (worn on the head, §3.4); and of the legs `leg`, `foot`, `onLeg`, `onFoot`, `pelvis`, `skirt` (§3.3).
 
 **A package shows the figure dressed.** The format has no switch that takes a garment or a band off, and the player
@@ -233,31 +241,56 @@ plumb. Its picture's edges are soft; no line is drawn round it.
 
 ### 3.5 What her clothes are made of (on trial)
 
-These fields are read, and may still change: a package has them count only with `garmentsOnTrial: true`. Without it what
-she wears goes as before. Lengths are drawing pixels where nothing else is said.
+All of this may still change. Some of it counts in any package, and some only in one with `garmentsOnTrial: true`; the
+last column says which. Lengths are drawing pixels where nothing else is said.
+
+| Field | Meaning | Counts |
+|---|---|---|
+| `garments` | `id`, `fabric` and `make` of each garment. A `fabric` is one of those in `src/vnext/fabric.ts`, by its measured weight, thickness and stiffness; `make` is `single`, `double` or `pleated` | on trial |
+| `edges` | where garments end, below | with `drawing.pixelsPerMm` |
+| `hems` | how far down each garment on the trunk that opens in front is painted, by its part's name: `ring`, the vertices to a ring of its mesh; `hem`, for each column of those the figure y (up) its picture ends at; `open`, a list of `[column, from, to]` where there is none of it between. Its panels hang as cloth only with this | with the player's `cloth` |
+| `drawing.pixelsPerMm` | how large she is drawn | always |
+| `drawing.ink` | the line the drawing has round `cloth` and `skin`: `tone`, its colour as a share of what it goes round, and `width` | always |
+| `light` | how the drawing is lit, below | on trial |
+
+An entry of `edges` has the `part` it is an edge of and its `kind` (`hem`, `front` or `cuff`); the `line` along it in the
+drawing, 2 to 512 places; `far`, for each place 1 if it is on the part's back, else 0; `closed`, whether the last place
+goes on into the first; `inward`, on which side of the way along it the cloth is: 1 on the right as the drawing lies, −1
+on the left, and on the back the other way about; the `color` of the cloth there, one `#rrggbb` or one for each place, and
+optionally `lineColor`; its `fabric`; and its `make`, which is how it is finished: `single`, `folded`, `rib_folded`,
+`rolled`, `faced` or `placket`. A garment is seen to be as thick there as that cloth is, and casts a shade on what is
+under it.
+
+`light` has `from`, the direction the light comes from, a unit long in figure space. `garments`, `marks` and `of` are told together or not at all:
 
 | Field | Meaning |
 |---|---|
-| `garments` | `id`, `fabric` and `make` of each garment. A `fabric` is one of those in `src/vnext/fabric.ts`, by its measured weight, thickness and stiffness; `make` is `single`, `double` or `pleated` |
-| `edges` | where garments end: the `part`, its `kind` (`hem`, `front` or `cuff`), the `line` in the drawing, the `color` of the cloth there, its `fabric` and `make`. A garment is seen to be as thick there as that cloth is, and casts a shade on what is under it |
-| `drawing.pixelsPerMm` | how large she is drawn. Without it the edges have no thickness |
-| `drawing.ink` | the line the drawing has round `cloth` and `skin`: `tone`, its colour as a share of what it goes round, and `width` |
-| `light` | where the drawing's light comes `from`, and what it does to each of the `garments` |
+| `garments` | at most 16, each with an `id`; a `kind`, one of those in `src/vnext/lit.ts`; `base`, how light its middle tone is, 0…1; `dark` and `light`, how far it goes in shade and in light, of that; `least` and `most`, how far at the most; `tone`, how red, green and blue go down with it; and optionally `deepest` and `color`. These are not the `garments` above |
+| `marks` | a picture half as fine as the atlas, `file`, `width`, `height`: of which of them each place is, 0 for none, else its number from 1 on, and 255 on skin |
+| `of` | by the parts' names, the ids of the garments each is of, the one that most of it is first |
+| `shape` | optional, a picture a quarter as fine as the atlas: which way each small piece leans, across in red and up in green |
+| `seams` | optional, at most 16: a line the drawing has `between` two parts, by their names; its `color`, 0…1, and `width`; which of the two it is `on`, and how far `inside` its edge |
+
+On a card that can be told too little, a figure is lit by `from` alone.
 
 And on a part:
 
-| Field | On | Meaning |
-|---|---|---|
-| `garment` | what is worn | the `id` of the garment it is a piece of; a coat and its sleeves are one |
-| `coat` | `trunk` | the one the sleeves come out of; needed once more than one part on the trunk is a garment |
-| `hang` | `trunk`, `ornament`, `charm` | what it hangs from: the part (or `body`) it is sewn `to`, the line it is sewn `at`, the line it is `free` at, what it lies `over`, which way is `down`, and its `layer`: what has less lies under it. A place is `[x, y]` as drawn, and with a third number 1 on the back |
-| `sewn` | what is worn | what else it is sewn `to`; with `one`, it is one cloth with that |
-| `lining` | `trunk` | the colour of the inside of a garment that opens in front |
-| `lively` | `charm` | how many times further than a real one so small it swings, 1 to 20 |
+| Field | On | Meaning | Counts |
+|---|---|---|---|
+| `garment` | what is worn | the `id` of the garment it is a piece of; a coat and its sleeves are one | on trial |
+| `coat` | `trunk` | the one the sleeves come out of; needed once more than one part on the trunk is a garment | always |
+| `hang` | `trunk`, `charm` | one or a list: the part (or `body`) it is sewn `to`, the line it is sewn `at`, the line it is `free` at, what it lies `over`, which way is `down`, and its `layer`: what has less lies under it. A place is `[x, y]` as drawn, and with a third number 1 on the back | `charm` always, `trunk` on trial |
+| `sewn` | what is worn | what else it is sewn `to`; with `one`, it is one cloth with that | always |
+| `lining` | `trunk` | the colour of the inside of a garment that opens in front | always |
+| `lively` | `charm` | how many times further than a real one so small it swings, 1 to 20 | always |
 
-What a package names wrongly, or a cloth of which too little is known, leaves that part to go as before;
-`unreadGarments()` tells which those are, and loading such a figure says so once. How much of what the body does her
-clothes feel (`LIVELY` in `src/vnext/fabric.ts`) is one number for every figure and a matter of taste.
+**Cloth is the page's to ask for**: `new VnextPlayer(canvas, figure, hand, { cloth: true })`. Without, clothes go with the
+body as they always did, whatever the package tells.
+
+A garment, a `fabric` or a `make` this player does not know leaves that part to go as before; `unreadGarments()` tells
+which those are, and loading such a figure says so once. A part that is not there, named in `hang`, `edges`, `hems` or
+`light`, has the whole package refused. How much of what the body does her clothes feel (`LIVELY` in
+`src/vnext/fabric.ts`) is one number for every figure and a matter of taste.
 
 ## 4. `hand.json`
 

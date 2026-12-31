@@ -118,7 +118,7 @@ interface Scene {
   hang?: [number, number]
   lean?: [[number, number], [number, number]]
   curl?: [number[][] | null, number[][] | null]
-  /** The line the drawing has round things (outline.py). */
+  /** The line the drawing has round things. */
   ink?: VnextManifest['drawing']['ink']
   parts: ScenePart[]
 }

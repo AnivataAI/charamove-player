@@ -4,6 +4,8 @@ import { test } from 'node:test'
 import { ADORNED, BROAD, madeFigure, madeHand, SKIRTED, SLEEVED, SLIGHT, TROUSERED } from './figure.test-support'
 import { readVnextHandManifest, readVnextManifest, VnextPackageError } from './format'
 import { checkHandFits, readHandMesh, readSurfaces } from './load'
+import { FigureMotion } from './motion'
+import { standingPose } from './pose'
 
 /** The field a manifest is refused for, once `change` has been made to a good one. */
 function refusedFor(change: (m: VnextManifest & Record<string, any>) => void, build = SLIGHT): string {
@@ -341,6 +343,34 @@ test('a charm may hang from anything she wears instead of a pin, and from anothe
   assert.doesNotThrow(read({ to: 'skirt', at, layer: 20 }, second('foot0star')))
   assert.throws(read({ to: 'drop', at, layer: 20 }, second('foot0star')), /sewn to itself/)
   assert.throws(read({ to: 'skirt', at, layer: 20 }, (_, m) => { m.parts.find(p => p.name === 'coat')!.hang = { to: 'foot0star', at: [[0, 0]], layer: 30 } }), /does not have/)
+})
+
+test('what hangs from her body is put there', () => {
+  const hand = readHandMesh(madeHand().manifest, madeHand().geometry.buffer as ArrayBuffer)
+  for (const hang of [{ to: 'body', at: [[600, 600]], layer: 1, free: [[600, 610]] }, { to: 'body', at: [[590, 576], [610, 576]], free: [[600, 610], [605, 610]], layer: 1 }]) {
+    const { manifest, geometry } = madeFigure(SLIGHT)
+    const charm = manifest.parts.find(p => p.role === 'charm')!
+    delete charm.pin
+    charm.hang = hang as never
+    const read = readVnextManifest(manifest)
+    const motion = new FigureMotion(read, readSurfaces(read, geometry.buffer as ArrayBuffer), hand)
+    motion.update(standingPose(), 1)
+    assert.ok(motion.surfaces.every(({ points }) => points.every(Number.isFinite)))
+  }
+})
+
+test('a hem is told for a garment on the trunk, for each column of it', () => {
+  const read = (hems: object) => () => {
+    const { manifest } = madeFigure(SKIRTED)
+    manifest.hems = hems as never
+    return readVnextManifest(manifest)
+  }
+  const hem = [-1, -2, -3, -4]
+  assert.doesNotThrow(read({ coat: { ring: 4, hem, open: [[3, -1, -2]] } }))
+  assert.throws(read({ nothing: { ring: 4, hem } }), /does not have/)
+  assert.throws(read({ skirt: { ring: 4, hem } }), /does not have/)
+  assert.throws(read({ coat: { ring: 5, hem } }), VnextPackageError)
+  assert.throws(read({ coat: { ring: 4, hem, open: [[4, -1, -2]] } }), /no column/)
 })
 
 test('a charm may hang from a foot or a leg, if there is one, and says of which side', () => {

@@ -1,10 +1,12 @@
 import type { Material } from './fabric'
 import type { SleeveNet } from './sleeve'
+import type { WornOnArm } from './worn'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { RoundHips } from './roundhips'
 import { CORE, KNITTED_SLEEVE, SleeveCloth } from './sleeve'
 import { endsOf, holdOf, intoOpen } from './sleevenet'
+import { hasCuff, pairedCuffs } from './sleeveonarm'
 
 const across = 14
 const rows = 22
@@ -343,4 +345,25 @@ test('a sleeve narrow only below where it is painted is open, and one drawn in w
   assert.equal(open.end, 12)
   assert.equal(open.band, drawnIn.cuff)
   assert.ok(open.hold.subarray(8 * RING, 12 * RING).every(v => v < 1))
+})
+
+test('of a coat drawn with one cuff plainly narrow and the other just not, both are cuffs, and two open sleeves stay open', () => {
+  const sleeve = (end: number, wide = 60) => {
+    const drawn = Float32Array.from({ length: 20 * RING * 3 }, (_, o) => {
+      const [r, i] = [Math.floor(o / 3 / RING), Math.floor(o / 3) % RING]
+      const from = wide * (r < 15 ? 1 : 1 - (1 - end) * Math.min(1, (r - 14) / 2))
+      return [from * Math.cos(2 * Math.PI * i / RING), -r * 10, from * Math.sin(2 * Math.PI * i / RING)][o % 3]!
+    })
+    const worn = { drawn, heights: Float32Array.from({ length: 20 * RING }, (_, v) => Math.floor(v / RING) * 10), follows: new Float32Array(20 * RING).fill(1) } as unknown as WornOnArm
+    return { worn, ring: RING, garment: 'coat' }
+  }
+  const [narrow, wider, open] = [sleeve(0.8), sleeve(0.88), sleeve(1)]
+  assert.deepEqual([narrow, wider, open].map(({ worn, ring }) => hasCuff(worn, ring)), [true, false, false])
+  const [own, other] = pairedCuffs([narrow, wider])
+  assert.equal(own, undefined)
+  assert.ok(hasCuff(wider.worn, RING, undefined, other))
+  assert.deepEqual(pairedCuffs([narrow, open]), [undefined, undefined])
+  assert.deepEqual(pairedCuffs([wider, wider]), [undefined, undefined])
+  assert.deepEqual(pairedCuffs([narrow, { ...wider, garment: 'shirt' }]), [undefined, undefined])
+  assert.deepEqual(pairedCuffs([narrow, sleeve(0.88, 90)]), [undefined, undefined])
 })

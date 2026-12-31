@@ -12,7 +12,7 @@ import { clamp, smoothstep } from './math'
 /** Knitted, thick and soft: heavier than a skirt's cloth, and too thick for small folds. */
 export const KNITTED: Fabric = { weight: 0.35, airAcross: 3, airAlong: 2, airSlow: 1.6, inner: 12, dry: 0.5, bend: 5000, bendRound: 30000, shear: 50, opens: 0.005, closes: 0.2, fold: 600, sewn: 300, rub: 0.3 }
 
-/** How far down the garment's picture goes in each column of its tube of rings, read off by the pipeline; and where in a column there is none of it: from which height down to which. */
+/** How far down the garment's picture goes in each column of its tube of rings, and where in a column there is none of it: from which height down to which. */
 export interface Hem { ring: number, hem: readonly number[], open?: readonly (readonly [column: number, from: number, to: number])[] }
 
 /** Less than this below the waist (metres) is no loose hem; and a panel narrower than so many columns none either. */

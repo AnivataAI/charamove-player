@@ -18,6 +18,7 @@ import { HEAD_TILT_RADIANS, headRollForRadians, headRollRadians } from '../head/
 import { Anime25DBasicDriving } from '../motion/basicDriving'
 import { sanitizeDriverPatch } from '../motion/driver'
 import { readAnime25DPlayback } from '../package/packageFormat'
+import { HAIR_AS_ONE } from '../package/types'
 import { poseFromJSON, poseToJSON } from '../pose/pose'
 import { Anime25DStage } from '../stage/stage'
 import { VnextPackageError } from './format'
@@ -685,7 +686,7 @@ export function playedAs(manifest: Pick<VnextHeadManifest, 'jawAsDrawn'>, docume
 
 /** A head from its manifest, the package it names, and where that package's atlas is. */
 export function makeVnextHead(manifest: VnextHeadManifest, document: Anime25DPlaybackDocument, atlas: string): VnextHead {
-  const playback: Anime25DPlayback = { ...playedAs(manifest, document), hairAsOne: true }
+  const playback: Anime25DPlayback = { ...playedAs(manifest, document), [HAIR_AS_ONE]: true }
   if (!playback.layers.some(layer => layer.role === 'face')) throw new VnextPackageError('playback', 'This head package has no face')
   const names = new Set(headLayers(playback).map(({ name }) => name))
   for (const [i, { layer, over = [], by = [], armsUnder = [], armTips = [], rests = [] }] of (manifest.ornaments ?? []).entries()) {

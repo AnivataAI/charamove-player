@@ -131,6 +131,16 @@ export function lightFor({ light }: Pick<VnextManifest, 'light'>, { material, na
   return !light || material === 'hand' || material === 'head' || material === 'lock' || material === 'skin' && !light.of?.[name] ? LIGHT : light.from
 }
 
+/**
+ * So many numbers of four a card has to take for what light does to each garment. WebGL2 promises 224, and the programs
+ * that finish a picture with it need some 315.
+ */
+const UNIFORMS = 320
+/** What a card that takes `uniforms` can be told of a package's light: at the least where it comes from. */
+export function lightWithin(light: VnextLight | undefined, uniforms: number): VnextLight | undefined {
+  return light?.garments && uniforms < UNIFORMS ? { from: light.from } : light
+}
+
 /** The garment most of a part is of, by its place in the list; −1 where none is told. */
 export function garmentOf({ light }: Pick<VnextManifest, 'light'>, { name }: Pick<VnextPart, 'name'>): number {
   const id = light?.of?.[name]?.[0]

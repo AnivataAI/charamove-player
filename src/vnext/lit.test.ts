@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { madeFigure, madeHand, SLEEVED } from './figure.test-support'
 import { readVnextManifest, VnextPackageError } from './format'
-import { Broadly, lightFor, litTable, MOST_LIT, RAMP, rampTable, TAKES } from './lit'
+import { Broadly, lightFor, lightWithin, litTable, MOST_LIT, RAMP, rampTable, TAKES } from './lit'
 import { readHandMesh, readSurfaces } from './load'
 import { LIGHT } from './mesh'
 import { FigureMotion } from './motion'
@@ -95,6 +95,7 @@ test('a package that tells of light in no way there is is refused', () => {
   }
   assert.equal(refused(() => {}), 'nothing')
   assert.equal(refused((l) => { delete l.garments; delete l.marks; delete l.of }), 'nothing')
+  assert.equal(refused((l) => { delete l.garments; delete l.marks; delete l.of; l.shape!.file = 'https://elsewhere.test/x.png' }), 'light.shape.file')
   assert.equal(refused(l => l.from = [1, 1, 1]), 'light.from')
   assert.equal(refused(l => l.garments = []), 'light.garments')
   assert.equal(refused(l => l.garments![1]!.id = 'wool'), 'light.garments[1].id')
@@ -118,6 +119,13 @@ test('what light does to cloth is gone by only in a package made to try it', () 
   manifest.light = lightOf(manifest)
   assert.equal(readVnextManifest(structuredClone(manifest)).light, undefined)
   assert.deepEqual(readVnextManifest(structuredClone({ ...manifest, garmentsOnTrial: true })).light, manifest.light)
+})
+
+test('a card that takes too few numbers is told where the light comes from, and no more', () => {
+  const light = lightOf(madeFigure(SLEEVED).manifest)
+  assert.equal(lightWithin(light, 1024), light)
+  assert.deepEqual(lightWithin(light, 224), { from: light.from })
+  assert.equal(lightWithin(undefined, 224), undefined)
 })
 
 test('a line between two garments that is none, or how deep a fold is that is no share, is refused', () => {

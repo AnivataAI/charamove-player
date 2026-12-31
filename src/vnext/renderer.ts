@@ -3,6 +3,7 @@
 import type { Program } from './card'
 import type { VnextManifest, VnextPart, VnextPicture } from './format'
 import type { HeadSheet } from './headcard'
+import type { VnextLight } from './lit'
 import type { VnextFigure, VnextHand } from './load'
 import type { Vec3 } from './math'
 import type { FigureMotion, PosedSurface } from './motion'
@@ -19,7 +20,7 @@ import { alongHead, armsAway, armsNear, armsOf, armsOut, armsShown, asked, befor
 import { handPlaces, handShade } from './hand'
 import { HeadCard } from './headcard'
 import { Lens } from './lens'
-import { garmentOf, HARD, lightFor, litTable, MOST_SEAMS, rampTable } from './lit'
+import { garmentOf, HARD, lightFor, lightWithin, litTable, MOST_SEAMS, rampTable } from './lit'
 import { clamp, onLine, smoothstep, transform } from './math'
 import { holderOf, overDrawing } from './neck'
 import { axisOf, onNearHalf, takenAlong } from './round'
@@ -164,6 +165,8 @@ export class VnextRenderer {
   /** What each part is to the search for lines (shaders.ts TRAIT), by its number in a tag. */
   private readonly traits = new Uint32Array(256)
   private readonly most: number
+  /** What the package tells of its light, as far as the card can be told it. */
+  private readonly light: VnextLight | undefined
   private readonly sleevesNearer: number
   /** Whereabouts in the drawing the figure's middle is; and whether each sleeve and the coat of cloth it lies on have come apart, 0…1. */
   private readonly middle: number
@@ -175,12 +178,13 @@ export class VnextRenderer {
   /** Throws a FigureError when the card refuses any of it; nothing is left behind then. */
   constructor(private readonly gl: WebGL2RenderingContext, private readonly figure: VnextFigure, private readonly sharedHand: VnextHand, motion: FigureMotion) {
     this.lens = new Lens(figure.manifest)
+    this.light = lightWithin(figure.manifest.light, gl.getParameter(gl.MAX_FRAGMENT_UNIFORM_VECTORS) as number)
     this.middle = motion.trunk.middle - figure.manifest.drawing.offsetX
     this.coat = figure.surfaces.find((_, i) => motion.surfaces[i]!.inside)?.part.picture
     this.sleevesNearer = Math.max(0, ...figure.manifest.parts.filter(p => p.role === 'sleeve').map(p => p.bias))
     this.most = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE) as number, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number)
     try {
-      const { light } = figure.manifest
+      const { light } = this
       if (light) gl.getExtension('EXT_conservative_depth')
       this.surface = light ? makeProgram(gl, LIT_SURFACE_VERTEX, litSurfaceFragment) : makeProgram(gl, SURFACE_VERTEX, figure.manifest.garmentsOnTrial ? evenSurfaceFragment : surfaceFragment)
       // Hands painted by their shape are drawn, and lined, by programs of their own; of any other figure all stays to the last word.
@@ -209,7 +213,7 @@ export class VnextRenderer {
         if (garments) {
           gl.uniform4fv(this.surface.at['u_garments[0]']!, litTable(garments))
           const tones = new Float32Array(MOST_TONES * 4).fill(1)
-          figure.manifest.parts.slice(0, MOST_TONES - 1).forEach((part, i) => {
+          figure.manifest.parts.slice(0, MOST_TONES - 2).forEach((part, i) => {
             const of = garments[garmentOf(figure.manifest, part)]
             tones.set(of ? [...of.tone, of.base * (of.deepest ?? of.least)] : [...SHADE.cloth, 0], (i + 1) * 4)
           })
@@ -218,7 +222,7 @@ export class VnextRenderer {
           const ramps = rampTable(garments)
           const rampOf = new Int32Array(MOST_TONES).fill(-1)
           const atlasAt = new Float32Array(MOST_TONES * 2)
-          figure.manifest.parts.slice(0, MOST_TONES - 1).forEach((part, i) => {
+          figure.manifest.parts.slice(0, MOST_TONES - 2).forEach((part, i) => {
             const of = garmentOf(figure.manifest, part)
             if (of < 0 || !garments[of]!.color || HARD.has(garments[of]!.kind)) return
             rampOf[i + 1] = of
@@ -443,7 +447,7 @@ export class VnextRenderer {
     const color = texture(gl.RGBA8)
     const tags = texture(gl.R32UI)
     const lines = texture(this.shades ? gl.RGBA8 : gl.R8)
-    const places = this.figure.manifest.light?.garments ? texture(gl.R32UI) : null
+    const places = this.light?.garments ? texture(gl.R32UI) : null
     const near = places && texture(gl.R8, [Math.ceil(width / BROAD_SQUARE), Math.ceil(height / BROAD_SQUARE)])
     const squares = texture(places ? gl.RG8 : gl.R8, [Math.ceil(width / SQUARE), Math.ceil(height / SQUARE)])
     const depth = gl.createRenderbuffer()
@@ -622,7 +626,7 @@ export class VnextRenderer {
     const all = new Float32Array(MOST_TONES)
     for (const edge of pixelsPerMm ? edges ?? [] : []) {
       const i = parts.findIndex(({ name }) => name === edge.part) + 1
-      if (i > 0 && i < MOST_TONES) all[i] = Math.max(all[i]!, thickAt(edge.fabric, edge.make) * pixelsPerMm!)
+      if (i > 0 && i < MOST_TONES - 1) all[i] = Math.max(all[i]!, thickAt(edge.fabric, edge.make) * pixelsPerMm!)
     }
     all[0] = Math.max(...all)
     return all
@@ -680,7 +684,7 @@ export class VnextRenderer {
     const { ink } = this.figure.manifest.drawing
     gl.uniform1i(at.u_drawnInk!, Number(!!ink))
     const pens = ink ? [ink.cloth.width, ink.skin.width, ink.skin.width / 2].map(width => Math.min(WIDEST_PEN, Math.max(1, width * scale))) as [number, number, number] : [1, 1, 1] as [number, number, number]
-    const seams = (this.shades && this.figure.manifest.light?.seams || []).flatMap(({ color, width }) => [...color, Math.min(WIDEST_PEN, Math.max(1, width * scale))])
+    const seams = (this.shades && this.light?.seams || []).flatMap(({ color, width }) => [...color, Math.min(WIDEST_PEN, Math.max(1, width * scale))])
     const edges = this.shades && this.edges?.marks.edges || []
     if (seams.length + edges.length > 0) {
       const lines = new Float32Array((MOST_SEAMS + edges.length) * 4)
@@ -881,7 +885,7 @@ export class VnextRenderer {
     this.bind(1, this.blood ?? this.atlas, this.surface.at.u_blood!)
     this.bind(HEIGHTS_UNIT, this.heights ?? this.trunk, this.surface.at.u_heights!)
     this.bind(SKIN_UNIT, this.atlas, this.surface.at.u_skinOn!)
-    if (this.figure.manifest.light) {
+    if (this.light) {
       this.bind(MARKS_UNIT, this.marks ?? this.atlas, this.surface.at.u_marks!)
       this.bind(SHAPE_UNIT, this.shape ?? this.atlas, this.surface.at.u_shape!)
     }
@@ -969,8 +973,8 @@ export class VnextRenderer {
     gl.uniform4f(at.u_cut!, skin ? 100 / 255 : least, skin || part.plain ? 0 : 205 / 255, skin ? ON_SKIN[0] : 0.2 + (FOLDS[0] - 0.2) * folds, skin ? ON_SKIN[1] : 0.88 + (FOLDS[1] - 0.88) * folds)
     if (part.role === 'held') gl.uniform4f(at.u_cut!, least, 0, 0.75, 0.4)
     gl.uniform3f(at.u_shadeTone!, ...SHADE[skin ? 'skin' : 'cloth'])
-    const garment = garmentOf(this.figure.manifest, part)
-    if (this.figure.manifest.light) {
+    const garment = garmentOf({ light: this.light }, part)
+    if (this.light) {
       gl.uniform3f(at.u_from!, ...lightFor(this.figure.manifest, part))
       gl.uniform1i(at.u_garment!, garment)
       gl.uniform1f(at.u_flares!, isSheet(part) ? SHEET_FLARES : 1)

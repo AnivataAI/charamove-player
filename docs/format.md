@@ -724,6 +724,11 @@ below `tipY`, so its own end swings less than its length alone would have it. Wh
 short, each is measured as it is. An empty array means the layer has no strand dynamics. On a hair layer whose shell
 hairline pin uses `strand-roots` mode (§5.7.3), the strands' `rootY` also places the pinned hairline.
 
+A hair layer may have a `tuft` besides: a short tuft that stands off the head and is bowed over. It is a list of
+`[x, y, share]`, points along it from its root to its tip in canvas pixels, each with its share of the sway, 0…1. Its one
+strand has its `rootY` at the bow's middle. Only the web player reads it yet; the others swing the layer by that strand
+alone.
+
 #### 5.3.5 `armVariant`
 
 Present on a gesture-arm layer: a drawn arm that rises in when the figure gestures.
