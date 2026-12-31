@@ -271,10 +271,16 @@ class Atlas {
   private readonly pictures: { place: VnextPicture, image: SceneImage, from: { x: number, y: number } }[] = []
   constructor(private readonly file: Uint8Array) {}
 
-  add(image: SceneImage, keep = trimmed(image, (x, y) => this.file[image.a + (y * image.w + x) * 4 + 3] === 0)): VnextPicture {
+  add(image: SceneImage, keep = this.shown(image)): VnextPicture {
     const place = { x: image.x + keep.x, y: image.y + keep.y, w: keep.w, h: keep.h, u: 0, v: 0 }
     this.pictures.push({ place, image, from: keep })
     return place
+  }
+
+  /** What of `image` shows anything, or of one that lies as it does: a collar may go further down the back than in front. */
+  shown(image: SceneImage, other?: SceneImage): { x: number, y: number, w: number, h: number } {
+    const too = other && other.x === image.x && other.y === image.y && other.w === image.w && other.h === image.h ? [other] : []
+    return trimmed(image, (x, y) => [image, ...too].every(({ a, w }) => this.file[a + (y * w + x) * 4 + 3] === 0))
   }
 
   /** The part of `image` that covers `picture`, when the one is read wherever the other shows. */
@@ -610,7 +616,7 @@ function packFigure(from: string, out: string, webp: number | null): void {
     }
     part.triangles = geometry.indices(triangles, 3)
     // The legs' are kept as they are: their sides are painted past where their own shows, as far as the picture goes.
-    part.picture = atlas.add(p.tex!, ...(p.low || p.round || p.wholeBack ? [whole(p.tex!)] : []))
+    part.picture = atlas.add(p.tex!, ...(p.low || p.round || p.wholeBack ? [whole(p.tex!)] : [atlas.shown(p.tex!, p.back)]))
     // A ring's plain picture is read elsewhere than its own, so it is kept whole; others only where their own shows.
     if (p.plain && role !== 'skirt') part.plain = p.ring ? atlas.add(p.plain) : atlas.addLike(p.plain, part.picture)
     if (p.round) {
