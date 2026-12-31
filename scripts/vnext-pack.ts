@@ -58,6 +58,14 @@ interface ScenePart extends Omit<SceneOrnament, 'tex' | 'window' | 'round' | 'un
   up?: SceneImage
   /** Of a skirt that is open in front: what its far side looks like from the inside. */
   inner?: SceneImage
+  /** The back of a coat goes all the way across. */
+  wholeBack?: boolean
+  /** Of such a one, where in the file is told how its back goes on round to the front: two to a vertex. */
+  aroundBack?: number
+  /** Its far side from without. */
+  outer?: SceneImage
+  /** Of a skirt: where in that its sides are laid out flat. */
+  flanks?: { left: number, right: number, radian: number, until: number }
   lining?: [number, number, number] | null
   /** The garment on the trunk that the sleeves come out of. */
   coat?: boolean
@@ -86,6 +94,8 @@ interface ScenePart extends Omit<SceneOrnament, 'tex' | 'window' | 'round' | 'un
   bow?: number
   open?: number
   gaps?: number
+  /** Of the legs: `plain` goes round the sides and the back once, laid out flat. */
+  once?: number
 }
 /** A mask, or a picture, as large as the drawing. */
 interface Sheet { w: number, h: number, a: number }
@@ -403,10 +413,10 @@ function readLegs(from: string, scene: Buffer): { file: Uint8Array, legs: SceneL
   }
   for (const p of legs.parts) {
     p.low = true
-    p.ring = LOW_RING
+    p.ring ??= LOW_RING
     p.v += base
     p.t += base
-    for (const image of [p.tex, p.plain, p.inner]) {
+    for (const image of [p.tex, p.plain, p.inner, p.outer]) {
       // There is no blood on them: with it on they are as without.
       if (image) Object.assign(image, { a: image.a + base, b: -1 })
     }
@@ -424,6 +434,8 @@ export function partAtWaist(file: Uint8Array, scene: Scene, legs: SceneLegs): vo
   const skirt = legs.parts.find(p => p.kind === 'skirt')
   const { beside, mine, ends, trim } = legs
   const pictures = (p: ScenePart) => [p.tex, p.plain, p.back].filter(t => t) as SceneImage[]
+  /** A back that goes all the way across has places of its own, not those of the drawing. */
+  const asDrawn = (p: ScenePart): ScenePart => p.wholeBack ? { ...p, back: undefined } : p
   /** Clears what of a part's pictures is not to be there, told by its place in the drawing. */
   const clear = (p: ScenePart, away: (x: number, y: number) => boolean): void => {
     for (const t of pictures(p)) {
@@ -481,13 +493,13 @@ export function partAtWaist(file: Uint8Array, scene: Scene, legs: SceneLegs): vo
     for (const p of scene.parts) {
       if (!/^(?:skin|coat|inner)/.test(p.key)) continue
       const from = legs.waist + 2
-      if (p.key === 'coat') clear(p, (x, y) => y >= from && !!mine && says(mine, x, y, false))
+      if (p.key === 'coat') clear(asDrawn(p), (x, y) => y >= from && !!mine && says(mine, x, y, false))
       else clear(p, (x, y) => y >= from && x >= 0 && x < beside.w && y < beside.h && (!says(beside, x, y, true) || (!!coat && cloaked(x, y))))
     }
   }
   for (const p of scene.parts) {
     if (p.kind !== 'trunk') continue
-    if (ends && p.cls !== 6) clear(p, (x, y) => says(ends, x, y, false))
+    if (ends && p.cls !== 6) clear(asDrawn(p), (x, y) => says(ends, x, y, false))
     if (legs.dress && /^(?:skin|coat|inner)/.test(p.key)) clear(p, (_, y) => y > legs.dress! + 3)
   }
 }
@@ -598,7 +610,7 @@ function packFigure(from: string, out: string, webp: number | null): void {
     }
     part.triangles = geometry.indices(triangles, 3)
     // The legs' are kept as they are: their sides are painted past where their own shows, as far as the picture goes.
-    part.picture = atlas.add(p.tex!, ...(p.low || p.round ? [whole(p.tex!)] : []))
+    part.picture = atlas.add(p.tex!, ...(p.low || p.round || p.wholeBack ? [whole(p.tex!)] : []))
     // A ring's plain picture is read elsewhere than its own, so it is kept whole; others only where their own shows.
     if (p.plain && role !== 'skirt') part.plain = p.ring ? atlas.add(p.plain) : atlas.addLike(p.plain, part.picture)
     if (p.round) {
@@ -614,11 +626,13 @@ function packFigure(from: string, out: string, webp: number | null): void {
       part.back = atlas.addLike(p.back, part.picture)
     }
     if (p.lining && !p.round) part.lining = p.lining
+    if (p.aroundBack !== undefined) part.aroundBack = geometry.floats(floats(p.aroundBack, p.nv * 2), 2)
     if (p.coat) part.coat = true
     if (p.under) part.covered = geometry.floats(p.under.flatMap((y, x) => [p.over ? p.over[x]! : UNCOVERED, y]), 2)
-    if (p.low) part.ring = LOW_RING
+    if (p.low) part.ring = p.ring!
     else if (p.ring || role === 'arm') part.ring = RING
     if (p.open) part.open = true
+    if (p.once) part.once = true
     if (p.gaps) part.gaps = true
     if (role === 'skirt') {
       const { heights, even } = hemOf(file, p.plain!, low!.waist)
@@ -627,6 +641,8 @@ function packFigure(from: string, out: string, webp: number | null): void {
       if (even > 0) part.hemEven = even
       if (p.inner) part.back = atlas.add(p.inner, whole(p.inner))
     }
+    if (p.outer) part.behind = atlas.add(p.outer, whole(p.outer))
+    if (p.outer && p.flanks) part.flanks = p.flanks
     if (p.front) part.frontOnly = true
     if (p.fore) part.marked = true
     if (p.mid !== undefined) part.split = p.mid

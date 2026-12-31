@@ -108,7 +108,11 @@ The second arm's drawing coordinates are mirrored onto the first's side.
 | `triangles` | all but `hand` | accessor, 3 to a triangle |
 | `picture` | all but `hand` | what is painted on it: `x`, `y`, `w`, `h`, where it lies in the drawing, and `u`, `v`, where its corner is in the atlas; one texel is one drawing pixel, but on an `ornament` that says otherwise (`fine`) |
 | `plain` | optional | the same without the lines that belong to a hanging arm; shown as the arm lifts |
-| `back` | optional | what is seen from behind |
+| `back` | optional | what is seen from behind; on a `skirt` its lining |
+| `aroundBack` | `trunk`, optional, with a `back` | accessor, 2 to a vertex: how its back goes on round to the front as she turns: the drawing x of `back` the vertex is painted at then, and how much, 0 for what keeps to its front |
+| `behind` | `skirt`, `leg`, `foot`, optional | its far side from without. Missing, the front is carried round |
+| `flanks` | `skirt` with `behind`, optional | where in `behind` its sides are laid out flat: at the drawing x `left` and `right` lies what is `until` radians (above π/2, at most π) round from the middle of the front, and what is nearer to that lies further out, `radian` pixels to a radian |
+| `once` | on any of the legs with a `plain`, optional | true: `plain` is what goes round its sides and back laid out flat, about the middle of the back, half its ring's width to a radian |
 | `ring` | `arm`, `sleeve`; optional on others | vertices to a ring, at least 3, for a surface built of rings round an arm, at most 1024 of them, one after another from the shoulder down. A ring's vertices all have one y and are evenly spaced round the arm, the first at its +x side, a quarter on the one nearest the viewer (−z), then −x, then the far side. As the arm lifts, a worn ring's far side is painted from its near side; the arm's own skin has its `back` for that. Everything of the legs has it, §3.3 |
 | `raised` | `sleeve`, optional | for one that is cloth all the way round, what it shows once its arm is raised, below; it must have a `back` too, which is then read past where `picture` shows |
 | `covered` | `arm`, optional | accessor, 2 to a column of the drawing from x 0 on, at most 4096: from which drawing y to which a sleeve covers it. Raised, it is kept behind the cloth there |

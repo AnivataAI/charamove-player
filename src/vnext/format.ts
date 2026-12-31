@@ -212,6 +212,19 @@ export interface VnextPart {
   /** What is seen from behind. */
   back?: VnextPicture
   /**
+   * Of what is worn on the trunk and has a back: how its back goes on round to the front, two to a vertex. At which
+   * drawing x of its back each is painted once she turns, and how much, 0 for what keeps to its front.
+   */
+  aroundBack?: VnextAccessor
+  /** Of a skirt, a leg or a foot: its far side from without. Its `back` is a skirt's lining. Without it the front is carried round. */
+  behind?: VnextPicture
+  /**
+   * Of a skirt with such a far side: where in that picture its sides are laid out flat, which no drawing shows but
+   * squeezed together. At the drawing x `left`, and `right`, is what lies `until` radians round from the middle of the
+   * front; and what lies nearer to that is further out, by `radian` points a radian.
+   */
+  flanks?: { left: number, right: number, radian: number, until: number }
+  /**
    * Vertices to a ring, for a surface built of rings round an arm. As the arm lifts, a ring that is worn is painted
    * anew round its far side; the arm's own skin is not, having its `back`. Everything of the legs is built of rings, from
    * the top down, and painted anew round its sides as they turn (but for what only lies on a leg or a foot).
@@ -244,6 +257,8 @@ export interface VnextPart {
   ornament?: VnextOrnament
   /** For a skirt that is open: its far side shows only where `plain` has cloth, and is painted from there. */
   open?: boolean
+  /** Of a part of the legs: `plain` is what goes round its sides and its back laid out flat, about the middle of the back, half a width of its ring to a radian, and not folded back inward from the outline. */
+  once?: boolean
   /** For cloth with gaps the drawing shows between its folds: they close as it turns. */
   gaps?: boolean
   /** For a skirt: the drawing y of its lower edge at each column of `plain`. */
@@ -572,6 +587,7 @@ function readOrnament(value: unknown, atlas: Json, drawn: VnextAccessor, bytes: 
 function lowRings(p: Json, count: number, atlas: Json, bytes: number, field: string): void {
   // A skirt's net has a point to every other vertex.
   if (p.ring === undefined || (p.ring as number) % 2 !== 0 || count < 2 * (p.ring as number)) throw new VnextPackageError(`${field}.ring`, 'This figure package has a part of the legs not made of rings')
+  if (p.once !== undefined && (typeof p.once !== 'boolean' || p.role === 'skirt' || p.plain === undefined)) throw new VnextPackageError(`${field}.once`, 'This figure package lays out flat what it has no picture for')
   if (p.role !== 'skirt') {
     if (p.open !== undefined) throw new VnextPackageError(field, 'This figure package opens a part that is not a skirt')
     return
@@ -846,6 +862,12 @@ export function readVnextManifest(value: unknown): VnextManifest {
     picture(p.picture, atlas, `${field}.picture`)
     if (p.plain !== undefined) picture(p.plain, atlas, `${field}.plain`)
     if (p.back !== undefined) picture(p.back, atlas, `${field}.back`)
+    if (p.behind !== undefined) picture(p.behind, atlas, `${field}.behind`)
+    if (p.flanks !== undefined) {
+      const { left, right, radian, until } = (p.flanks ?? {}) as Record<string, unknown>
+      numbers([left, right, radian, until], 4, `${field}.flanks`)
+      if (role !== 'skirt' || p.behind === undefined || !((radian as number) > 0) || !((left as number) < (right as number)) || !((until as number) > Math.PI / 2 && (until as number) <= Math.PI)) throw new VnextPackageError(`${field}.flanks`, 'This figure package has sides laid out flat that are none')
+    }
     if (p.ring !== undefined && !(Number.isInteger(p.ring) && (p.ring as number) >= 3 && count % (p.ring as number) === 0 && count / (p.ring as number) <= MOST_RINGS)) throw new VnextPackageError(`${field}.ring`, 'This figure package has a broken ring')
     if ((role === 'sleeve' || role === 'arm') && p.ring === undefined) throw new VnextPackageError(`${field}.ring`, 'This figure package has an arm or a sleeve not made of rings')
     if (p.raised !== undefined) {
@@ -858,6 +880,7 @@ export function readVnextManifest(value: unknown): VnextManifest {
       if (raised.around !== undefined) picture(raised.around, atlas, `${field}.raised.around`)
     }
     if (p.lining !== undefined) numbers(p.lining, 3, `${field}.lining`)
+    if (p.aroundBack !== undefined && (role !== 'trunk' || p.back === undefined || p.neck !== undefined || accessor(p.aroundBack, 'u16', 2, bytes, `${field}.aroundBack`) !== count)) throw new VnextPackageError(`${field}.aroundBack`, 'This figure package has a back that goes on round what has none')
     if (p.covered !== undefined) {
       if (role !== 'arm') throw new VnextPackageError(`${field}.covered`, 'This figure package covers a part that is not an arm')
       columns(p.covered, bytes, `${field}.covered`)

@@ -19,7 +19,7 @@ import { thickAt } from './garment'
 import { alongHead, armsAway, armsNear, armsOf, armsOut, armsShown, asked, beforeHead, frontsOf, upTo, wayBack } from './glasses'
 import { handPlaces, handShade } from './hand'
 import { HeadCard } from './headcard'
-import { Lens } from './lens'
+import { keptInHeight, Lens } from './lens'
 import { garmentOf, HARD, lightFor, lightWithin, litTable, MOST_SEAMS, rampTable } from './lit'
 import { clamp, onLine, smoothstep, transform } from './math'
 import { holderOf, overDrawing } from './neck'
@@ -158,6 +158,7 @@ export class VnextRenderer {
   private readonly trunk: WebGLTexture
   private readonly table: Float32Array
   private readonly lens: Lens
+  private readonly kept: number
   private heights: WebGLTexture | null = null
   /** Half a line's width between fingers now, in samples. */
   private fingerPen = 1
@@ -179,6 +180,7 @@ export class VnextRenderer {
   constructor(private readonly gl: WebGL2RenderingContext, private readonly figure: VnextFigure, private readonly sharedHand: VnextHand, motion: FigureMotion) {
     this.lens = new Lens(figure.manifest)
     this.light = lightWithin(figure.manifest.light, gl.getParameter(gl.MAX_FRAGMENT_UNIFORM_VECTORS) as number)
+    this.kept = keptInHeight(figure)
     this.middle = motion.trunk.middle - figure.manifest.drawing.offsetX
     this.coat = figure.surfaces.find((_, i) => motion.surfaces[i]!.inside)?.part.picture
     this.sleevesNearer = Math.max(0, ...figure.manifest.parts.filter(p => p.role === 'sleeve').map(p => p.bias))
@@ -403,7 +405,8 @@ export class VnextRenderer {
     const facing = both && attribute(10, 2, both)
     const paired = both && facing && (ways.tell[0] || ways.tell[1]) && { buffer: facing, both }
     if (hasSides(part)) {
-      const { around, side } = sidesOf(drawn, part.ring!, part.role === 'foot')
+      const { around, side } = sidesOf(drawn, part.ring!, part.role === 'foot', part.once)
+      if (part.flanks) laidOut(around, drawn, part.ring!, part.flanks)
       attribute(4, 2, around)
       attribute(6, 1, side)
     }
@@ -542,7 +545,7 @@ export class VnextRenderer {
       gl.drawElements(gl.TRIANGLES, drawn.posed.triangles.length, gl.UNSIGNED_SHORT, 0)
     }
     if (target.places) gl.drawBuffers([...both, gl.COLOR_ATTACHMENT2])
-    this.edges?.draw(scale, motion.trunk.whole, SHADE.cloth)
+    this.edges?.draw(scale, motion.trunk.whole, SHADE.cloth, this.kept)
     if (target.places) gl.drawBuffers(both)
 
     const looking = [view.x - width / 2 / view.scale, view.y - height / 2 / view.scale, scale, scale] as const
@@ -908,6 +911,7 @@ export class VnextRenderer {
     const { at } = program
     gl.uniform2i(at.u_tag!, ...tag)
     gl.uniform1f(at.u_bias!, part.bias)
+    gl.uniform1f(at.u_kept!, part.role === 'skirt' || part.role === 'trunk' ? this.kept : 0)
     gl.uniform2f(at.u_armBias!, 0, behind ? -HIDDEN : 0)
     gl.uniform1i(at.u_carried!, Number(!light))
     if (part.role === 'hand') {
@@ -932,6 +936,10 @@ export class VnextRenderer {
     picture('u_picture', part.picture)
     picture('u_plain', part.plain)
     picture('u_back', part.back)
+    picture('u_behind', part.behind)
+    gl.uniform1i(at.u_seenBehind!, Number(!!part.behind))
+    gl.uniform1i(at.u_flanks!, Number(!!part.flanks))
+    gl.uniform1f(at.u_aroundBack!, part.aroundBack ? smoothstep(6, 30, turned) : 0)
     picture('u_raised', part.raised?.picture)
     const around = part.raised?.around
     const [from, to] = [part.drawn?.min?.[1] ?? 0, part.drawn?.max?.[1] ?? 1]
@@ -1043,8 +1051,8 @@ const ASKED_ROUND = 4000
 const AWAY = [-0.3, -0.1] as const
 
 /** Whether a part of the legs is painted anew round its sides. */
-function hasSides({ role }: VnextPart): boolean {
-  return isLow(role) && role !== 'onLeg' && role !== 'onFoot'
+function hasSides({ role, once }: VnextPart): boolean {
+  return isLow(role) && (!!once || role !== 'onLeg' && role !== 'onFoot')
 }
 
 /** Whether a surface of rings is worn on an arm, and painted anew round its far side. */
@@ -1192,11 +1200,28 @@ function evenRings(drawn: Float32Array, ring: number): Float32Array {
   return out
 }
 
+/** Has the sides of a skirt read from where they are laid out flat in the picture of its far side: how much of that is painted stays as sidesOf() has it. */
+function laidOut(around: Float32Array, drawn: Float32Array, ring: number, { left, right, radian, until }: NonNullable<VnextPart['flanks']>): void {
+  for (let first = 0; first < drawn.length / 3; first += ring) {
+    let [low, high] = [Infinity, -Infinity]
+    for (let v = first; v < first + ring; v++) {
+      low = Math.min(low, drawn[v * 3]!)
+      high = Math.max(high, drawn[v * 3]!)
+    }
+    for (let i = 0; i < ring; i++) {
+      const round = 2 * Math.PI * i / ring
+      const out = Math.max(0, until - Math.abs(Math.atan2(Math.cos(round), Math.sin(round)))) * radian
+      const v = first + i
+      around[v * 2] = drawn[v * 3]! < (low + high) / 2 ? left - out : right + out
+    }
+  }
+}
+
 /**
  * For each vertex of a ring of the legs, the drawing x it is painted from once it has turned and how much, as
  * repainted(); and how far round to the side it is: 0 where the front ends, 1 at the outline, 10 and on behind.
  */
-export function sidesOf(drawn: Float32Array, ring: number, foot: boolean): { around: Float32Array, side: Float32Array } {
+export function sidesOf(drawn: Float32Array, ring: number, foot: boolean, once = false): { around: Float32Array, side: Float32Array } {
   const around = repainted(foot ? drawn : evenRings(drawn, ring), ring)
   const side = new Float32Array(drawn.length / 3)
   const edge = Math.sin(RING_FRONT)
@@ -1208,13 +1233,18 @@ export function sidesOf(drawn: Float32Array, ring: number, foot: boolean): { aro
     for (let v = i; v < side.length; v += ring) {
       side[v] = behind ? 10 + (away - Math.PI / 2) / (Math.PI / 2) : (away - RING_FRONT) / (Math.PI / 2 - RING_FRONT)
       around[v * 2 + 1] = Math.min(1, Math.max(0, (away - RING_FRONT) / 0.12)) + (behind ? 1 : 0)
-      if (!foot || away <= RING_FRONT) continue
+      if ((!foot && !once) || away <= RING_FRONT) continue
       // A shoe has its buckle once: what stands at its edge is carried back, not the whole of it folded.
       const first = v - i
       let [low, high] = [Infinity, -Infinity]
       for (let o = first; o < first + ring; o++) {
         low = Math.min(low, drawn[o * 3]!)
         high = Math.max(high, drawn[o * 3]!)
+      }
+      if (once) {
+        // Laid out flat about the middle of the back, half a width to a radian: there its two sides meet, and over the front it is not read.
+        around[v * 2] = (low + high) / 2 + wayRound(drawn, first, ring) * (angle < 0 ? -1 : 1) * (Math.PI - away) * (high - low) / 2
+        continue
       }
       around[v * 2] = (low + high) / 2 + wayRound(drawn, first, ring) * Math.sign(angle) * (edge + (0.95 - edge) * Math.min(1, (away - RING_FRONT) / RING_FRONT)) * (high - low) / 2
     }

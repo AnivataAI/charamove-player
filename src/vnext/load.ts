@@ -69,6 +69,7 @@ export function readSurfaces(manifest: VnextManifest, geometry: ArrayBuffer): Vn
       triangles: readIndices(geometry, part.triangles!, drawn.length / 3, `parts[${i}].triangles`),
       handVertices: part.handVertices && new Uint16Array(geometry, part.handVertices.at, part.handVertices.count),
       ...(part.ornament?.sides && { sides: readFloats(geometry, part.ornament.sides) }),
+      ...(part.aroundBack && { sides: readFloats(geometry, part.aroundBack) }),
       ...(heights && { heights: Array.from({ length: heights.size }, (_, k) => readFloats(geometry, heights).filter((_, i) => i % heights.size === k)) }),
     }
   })

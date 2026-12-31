@@ -205,6 +205,7 @@ uniform vec3 u_roundMiddle;
 uniform vec3 u_roundUp;
 ${lit ? 'uniform float u_ahead;  // by how much it is put nearer here than it is: its fragments take that back, and are only ever deeper than told here\n' : ''}uniform vec2 u_whole;   // the whole figure's turn, cosine and sine
 uniform vec2 u_lens;    // from which drawing y to which the perspective in height goes (lens.ts)
+uniform float u_kept;   // of clothes: how much of it was drawn into them, and is there again as she turns
 out vec3 v_drawn;
 out vec2 v_light;
 out vec2 v_repaint;
@@ -224,9 +225,10 @@ void main() {
     float size = length(normal);
     light = size > 0.0 ? dot(whole(normal), ${lit ? 'u_from' : `vec3(${LIGHT.join(', ')})`}) / size : 0.0;${lit ? LIT_CARRIED : ''}
   }
+  float drawnAt = mix(point.z, abs(point.z), smoothstep(0.02, 0.2, 1.0 - u_whole.x)); // her back has what her front was drawn with
   point = whole(point - vec3(u_middle, 0.0, 0.0)) + vec3(u_middle, 0.0, 0.0);
   float near = u_eye.z / (u_eye.z - point.z);
-  float level = 1.0 - smoothstep(u_lens.x, u_lens.y, -point.y) * point.z / u_eye.z;
+  float level = 1.0 - smoothstep(u_lens.x, u_lens.y, -point.y) * (point.z + u_kept * (drawnAt - point.z)) / u_eye.z;
   vec2 at = vec2((point.x - u_eye.x) * near + u_eye.x, (-point.y - u_eye.y) * level * near + u_eye.y);
   vec3 from = point - u_roundMiddle;
   bool behind = u_round && dot(from - u_roundUp * dot(from, u_roundUp), vec3(u_eye.x, -u_eye.y, u_eye.z) - point) < 0.0;
@@ -416,6 +418,10 @@ in vec2 v_over;          // of an open sleeve, whether the cloth round here show
 uniform Picture u_picture;
 uniform Picture u_plain;
 uniform Picture u_back;
+uniform Picture u_behind; // of a skirt or a leg: its far side as it is seen from without
+uniform bool u_seenBehind;
+uniform bool u_flanks; // whether its sides are laid out flat in that picture
+uniform float u_aroundBack; // how much of what of its front lies at her side is painted as its back goes on, now that she has turned
 uniform bvec3 u_has;     // a plain picture, a back, rings painted anew
 ${lit ? LIT_BODY : ''}uniform vec4 u_lifted;   // how far each arm is from hanging; the drawing x that parts them, or none below 0; its own arm's
 uniform Picture u_coat;  // of the coat of cloth a skirt is under, as drawn
@@ -546,7 +552,7 @@ vec3 sides(vec2 drawn, inout float alpha, vec3 color) {
   float share = rim >= 1.5 ? (within || lined ? 0.0 : 1.0) : min(1.0, rim) * away;
   if (share <= 0.004) return color;
   vec2 at = vec2(v_repaint.x, drawn.y);
-  if (skirt && u_sides.w > 0.0) {
+  if (skirt && u_sides.w > 0.0 && !u_flanks) {
     // Folds run down to the hem, so the lower the nearer to it.
     float even = evenHem(at.x) - evenHem(drawn.x);
     even *= 1.0 - smoothstep(0.5 * u_sides.w, u_sides.w, abs(even));
@@ -554,9 +560,16 @@ vec3 sides(vec2 drawn, inout float alpha, vec3 color) {
     float off = mix(even, hem(at.x) - edge, open ? 0.0 : smoothstep(0.75, 0.9, (drawn.y - u_sides.z) / max(1.0, edge - u_sides.z)));
     at.y += off * clamp((drawn.y - u_sides.z) / max(1.0, edge - u_sides.z), 0.0, 1.0);
   }
-  vec4 round = u_has.x ? texel(u_plain, at) : texel(u_picture, at);
+  vec4 round = u_flanks ? texel(u_behind, at) : u_has.x ? texel(u_plain, at) : texel(u_picture, at);
   if (!skirt && (v_side > 5.0 || grows) && round.a < least) discard;
-  return round.a >= 200.0 / 255.0 ? mix(color, round.rgb, grown ? 1.0 : share) : color;
+  color = round.a >= 200.0 / 255.0 ? mix(color, round.rgb, grown ? 1.0 : share) : color;
+  if (u_seenBehind && rim > 1.0 && !within && !lined && inside(u_behind, drawn)) {
+    vec4 behind = texel(u_behind, drawn);
+    // Of a leg of any clearness: how much of it is there its cloth says. A skirt's gives way to the front that is carried round where it is drawn squeezed together; and where it has nothing, there its far side ends.
+    if (skirt && behind.a < 0.1 && rim > 1.4) discard;
+    if (behind.a > 0.03) color = mix(color, behind.rgb, smoothstep(1.0, 1.4, rim) * (skirt ? smoothstep(0.3, 1.0, behind.a) : 1.0));
+  }
+  return color;
 }
 void main() {
   vec2 drawn = v_drawn.xy;${onTrial ? `
@@ -588,6 +601,8 @@ void main() {
   vec4 own = ${read('u_picture', 'drawn')};
   float alpha = own.a;
   vec3 color = own.rgb;
+  // What is worn round her and has a picture of its back is there as far as that goes, not only as far as its front.
+  if (u_has.y && u_low.x == 0 && u_worn.x == 0 && back > 0.5 && inside(u_back, drawn)) alpha = max(alpha, texel(u_back, drawn).a);
   // Where the coat was drawn over a skirt, the drawing's skirt has a line of the coat's edge, to be seen once that swings aside.
   if (u_aside > 0.0 && inside(u_coat, drawn)) {
     vec2 edge = vec2(texel(u_coat, drawn + vec2(3.0, 0.0)).a - texel(u_coat, drawn - vec2(3.0, 0.0)).a, texel(u_coat, drawn + vec2(0.0, 3.0)).a - texel(u_coat, drawn - vec2(0.0, 3.0)).a);
@@ -630,6 +645,11 @@ void main() {
       vec2 at = vec2(v_repaint.x, drawn.y);
       vec4 round = u_has.x ? ${read('u_plain', 'at')} : ${read('u_picture', 'at')};
       if (u_worn.x != 0) round = roundRaised(at, drawn, back, max(raised, past), round);
+      else if (u_has.y && back > 0.5 && inside(u_back, drawn)) {
+        // What lies over a shoulder has a far side of its own as well: from the outline on it is that.
+        vec4 far = texel(u_back, drawn);
+        if (far.a >= 200.0 / 255.0) round = mix(round, vec4(far.rgb, 1.0), past);
+      }
       if (round.a >= 200.0 / 255.0) color = mix(color, round.rgb, share);
     }
   }
@@ -653,6 +673,18 @@ void main() {
     // Its inside is in the shade but for the lip of its end, which is as thick as the picture's alpha tells.
     if (over) cloth.rgb *= mix(vec3(0.74, 0.68, 0.82), vec3(1.0), clamp(cloth.a * 4.0 - 3.0, 0.0, 1.0));
     color = mix(color, cloth.rgb, unrolled);
+  }
+  if (u_aroundBack > 0.0 && back < 0.5) {
+    vec4 on = texel(u_back, vec2(v_repaint.x, drawn.y));
+    if (on.a >= 200.0 / 255.0) color = mix(color, on.rgb, v_repaint.y * u_aroundBack);
+  }
+  // Into the end of a sleeve from behind one sees the inside of its front: that has none of the front's prints, but the colour of its lining, or of the cloth of its back.
+  if (over && u_worn.x != 0 && !within && back < 0.5 && inside(u_back, drawn)) {
+    vec4 lining = texel(u_back, drawn);
+    // The front of a cuff may hang lower than its back does: there it is as the nearest of that above it.
+    for (float up = 4.0; up <= 64.0 && lining.a < 200.0 / 255.0; up += 4.0) lining = texel(u_back, drawn - vec2(0.0, up));
+    // What is told of it unrolled has its own inside.
+    color = mix(u_lining.w != 0.0 ? u_lining.rgb : lining.a >= 200.0 / 255.0 ? lining.rgb : color, color, unrolled);
   }
   bool coat = over && u_worn.x == 0;
   float lined = coat ? smoothstep(${PAST_EDGE[0]}, ${PAST_EDGE[1]}, v_over.y) : 0.0;

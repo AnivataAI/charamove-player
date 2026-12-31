@@ -313,10 +313,10 @@ export class FigureMotion {
       else if (part.role === 'charm' && !part.hang) moving.charm = new CharmMotion(manifest, part.pin!, positions, part.from && (part.pin![0] < this.legs!.bones[part.side!].ankle[0] ? -1 : 1), part.lively)
       else if (part.role === 'ornament') moving.ornament = new OrnamentMotion(part.ornament!, surface, moving.restLight, !!manifest.garmentsOnTrial)
       else if (part.role === 'arm' || part.role === 'band' || part.role === 'sleeve' || part.role === 'cape') moving.worn = new WornOnArm(manifest, part, positions, surface.drawn, rest[part.side!], girths[part.side!])
-      if (part.role === 'leg' || part.role === 'foot') moving.turned = new TurnedPicture(OF_LEGS)
+      if (part.role === 'leg' || part.role === 'foot' || part.once && (part.role === 'onLeg' || part.role === 'onFoot')) moving.turned = new TurnedPicture(OF_LEGS)
       if (part.role === 'leg' || part.role === 'onLeg') moving.round = new RoundLeg(this.legs!, part.side!, positions, part.ring!)
       else if (part.role === 'skirt') moving.skirt = new SkirtMotion(manifest, this.legs!, positions, part.ring!, round.map(s => s!.positions) as [Float32Array, Float32Array], round.map(s => s!.part.ring!) as [number, number], this.legsIn(drawn), madeOf(manifest, part, cloth?.skirt, PLEATED), surfaces.find(s => s.part.role === 'pelvis')?.positions)
-      else if (part.role === 'trunk' && part.material === 'garment' && skirt) moving.over = overSkirt(manifest, positions, skirt)
+      else if (part.role === 'trunk' && part.material === 'garment' && skirt) moving.over = overSkirt(manifest, positions, skirt, !!part.aroundBack)
       return moving
     })
     this.surfaces = this.moving
@@ -725,7 +725,7 @@ export class FigureMotion {
       if (m.turned) {
         if (loose?.turned) m.turned.state = loose.turned[pictures++]!
         else if (loose) m.turned.reset()
-        m.away = m.turned.turn(away + (role === 'leg' ? low.turnedLegs : low.turnedFeet)[side!], steps * STEP)
+        m.away = m.turned.turn(away + (role === 'leg' || role === 'onLeg' ? low.turnedLegs : low.turnedFeet)[side!], steps * STEP)
       }
       m.still = low === last && role !== 'skirt' && m.still !== undefined
       if (m.still) continue
@@ -1205,8 +1205,8 @@ function sewnTo({ on, vertex, drawn: [x0, y0, z0] }: Sewn, pose: Readonly<VnextP
 }
 
 /** A coat's lie over a skirt, if any of it is over it. */
-function overSkirt(manifest: VnextManifest, positions: Float32Array, skirt: VnextSurface): OverSkirt | undefined {
-  const over = new OverSkirt(manifest, positions, skirt.positions, skirt.part.ring!)
+function overSkirt(manifest: VnextManifest, positions: Float32Array, skirt: VnextSurface, round: boolean): OverSkirt | undefined {
+  const over = new OverSkirt(manifest, positions, skirt.positions, skirt.part.ring!, round)
   return over.any ? over : undefined
 }
 
