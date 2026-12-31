@@ -1,8 +1,10 @@
 // Reads a vNext figure and the shared hand from where a host keeps them.
 
 import type { VnextManifest, VnextPart } from './format'
+import type { VnextUnread } from './garment'
 import type { Vec3 } from './math'
 import { readVnextHandManifest, readVnextManifest, VnextPackageError } from './format'
+import { leftOut, unreadGarments, unreadInWords } from './garment'
 import { readFloats, readIndices } from './geometry'
 
 /** The hand every figure shares, ready to pose and draw. */
@@ -39,11 +41,17 @@ export interface VnextSurface {
 /** A figure read whole: drawn by any number of players at once. */
 export interface VnextFigure {
   readonly manifest: VnextManifest
+  /** The parts of which it is not known what they are made of, though the package means to tell it (unreadGarments): they go as if it told nothing. None of them, if all is well. */
+  readonly unread?: readonly VnextUnread[]
   readonly surfaces: readonly VnextSurface[]
   /** Its colours as stored, straight (atlasBitmap). */
   readonly atlas: ImageBitmap
   /** Its colours multiplied by its alpha (bloodBitmap). */
   readonly blood: ImageBitmap | null
+  /** Which garment each place of the atlas is of (lit.ts), on a figure that tells what light does to them. */
+  readonly marks?: ImageBitmap | null
+  /** Which way each small piece in it leans. */
+  readonly shape?: ImageBitmap | null
 }
 
 /** A figure's surfaces from its manifest and geometry file; what decodeVnextFigure does without the pictures. */
@@ -121,17 +129,22 @@ async function pictures(wanted: ([url: URL, made: typeof atlasBitmap] | null)[],
 export async function loadVnextFigure(url: string | URL, options: { signal?: AbortSignal } = {}): Promise<VnextFigure> {
   const at = new URL(url, globalThis.location?.href)
   const manifest = readVnextManifest(await (await fetched(at, options.signal)).json())
+  const left = leftOut(manifest)
+  if (left) console.warn(left)
+  const unread = unreadGarments(manifest)
+  if (unread.length) console.error(unreadInWords(unread))
   const beside = (file: string) => new URL(file, at)
   const geometry = await (await fetched(beside(manifest.geometry.file), options.signal)).arrayBuffer()
   const surfaces = readSurfaces(manifest, geometry)
-  const [atlas, blood] = await pictures([[beside(manifest.atlas.file), atlasBitmap], manifest.blood ? [beside(manifest.blood.file), bloodBitmap] : null], options.signal)
-  for (const [field, stated, picture] of [['atlas', manifest.atlas, atlas], ['blood', manifest.blood, blood]] as const) {
+  const { marks: told, shape: leans } = manifest.light ?? {}
+  const [atlas, blood, marks, shape] = await pictures([[beside(manifest.atlas.file), atlasBitmap], manifest.blood ? [beside(manifest.blood.file), bloodBitmap] : null, told ? [beside(told.file), atlasBitmap] : null, leans ? [beside(leans.file), atlasBitmap] : null], options.signal)
+  for (const [field, stated, picture] of [['atlas', manifest.atlas, atlas], ['blood', manifest.blood, blood], ['light.marks', told, marks], ['light.shape', leans, shape]] as const) {
     if (stated && picture && (picture.width !== stated.width || picture.height !== stated.height)) {
-      closing([atlas!, blood!])
+      closing([atlas!, blood!, marks!, shape!])
       throw new VnextPackageError(field, 'This figure package has a picture of another size than it says')
     }
   }
-  return { manifest, surfaces, atlas: atlas!, blood: blood! }
+  return { manifest, unread, surfaces, atlas: atlas!, blood: blood!, ...(marks && { marks }), ...(shape && { shape }) }
 }
 
 /** Loads the shared hand whose `hand.json` is at `url`. One is enough for every figure. */
@@ -146,5 +159,5 @@ export async function loadVnextHand(url: string | URL, options: { signal?: Abort
 
 /** Lets a figure's or a hand's pictures go, once no player draws it. */
 export function closeVnext(loaded: VnextFigure | VnextHand): void {
-  closing('atlas' in loaded ? [loaded.atlas, loaded.blood] : [loaded.front, loaded.back])
+  closing('atlas' in loaded ? [loaded.atlas, loaded.blood, loaded.marks ?? null, loaded.shape ?? null] : [loaded.front, loaded.back])
 }

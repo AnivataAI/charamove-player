@@ -52,6 +52,8 @@ export class TrunkMotion {
   private hereAt = Number.NaN
   private pose!: Readonly<VnextPose>
   private headTurn!: Affine
+  /** The figure x of the face's middle, and how far from it the head is round: beyond lies the flat of its sides. */
+  private face: readonly [number, number] | null = null
   /** What the hips do to a height that takes so much of their lean; null without legs. */
   private readonly ride: ReturnType<typeof rideOf>
   /** The whole figure's turn about its middle: its cosine and sine. Nothing here takes part in it; it is done last. */
@@ -80,10 +82,31 @@ export class TrunkMotion {
     return 0.34 + 0.66 * (1 - smoothstep(600, 1330, level))
   }
 
-  /** How much of the head's own turn a height takes: skin of the neck, or hair that hangs behind it. */
-  headShare(drawingY: number, hold: HeadHold): number {
+  /** How much of the head's own turn is taken at a height, and for hair at a figure x: skin of the neck, or hair that hangs behind it. */
+  headShare(drawingY: number, hold: HeadHold, x = Number.NaN): number {
     const level = this.level(drawingY)
-    return hold === 'neck' ? 0.8 * (1 - smoothstep(345, 425, level)) : 1 - smoothstep(290, 430, level)
+    if (hold === 'neck') return 0.8 * (1 - smoothstep(345, 425, level))
+    const loose = 1 - smoothstep(290, 430, level)
+    if (!this.face || Number.isNaN(x)) return loose
+    const [middle, half] = this.face
+    const behind = 1 - smoothstep(0.95 * half, 1.6 * half, Math.abs(x - middle))
+    return loose + (1 - smoothstep(340, 400, level) - loose) * behind
+  }
+
+  /**
+   * Tells how broad the face is, from the head's own mesh as drawn: that is round as far as the face goes. Hair behind
+   * the face goes all the way with it down to the chin: what lagged there would come out in front of a jaw that turns away.
+   */
+  setFace(head: Float32Array): void {
+    let from = Infinity
+    let to = -Infinity
+    for (let o = 0; o < head.length; o += 3) {
+      const level = this.level(-head[o + 1]!)
+      if (level < 300 || level > 364 || head[o + 2]! <= 0) continue
+      from = Math.min(from, head[o]!)
+      to = Math.max(to, head[o]!)
+    }
+    this.face = to > from ? [(from + to) / 2, (to - from) / 2] : null
   }
 
   /** The hips' own yaw, in degrees, that all above them goes along with. */
@@ -218,8 +241,34 @@ export class TrunkMotion {
       const a = row * TABLE_WIDTH
       const b = a + TABLE_WIDTH
       const still = flat[row] === 1
-      const [a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13] = [table[a]!, table[a + 1]!, table[a + 2]!, table[a + 3]!, table[a + 4]!, table[a + 5]!, table[a + 6]!, table[a + 7]!, table[a + 8]!, table[a + 9]!, table[a + 10]!, table[a + 11]!, table[a + 12]!, table[a + 13]!]
-      const [d0, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13] = [table[b]! - a0, table[b + 1]! - a1, table[b + 2]! - a2, table[b + 3]! - a3, table[b + 4]! - a4, table[b + 5]! - a5, table[b + 6]! - a6, table[b + 7]! - a7, table[b + 8]! - a8, table[b + 9]! - a9, table[b + 10]! - a10, table[b + 11]! - a11, table[b + 12]! - a12, table[b + 13]! - a13]
+      const a0 = table[a]!
+      const a1 = table[a + 1]!
+      const a2 = table[a + 2]!
+      const a3 = table[a + 3]!
+      const a4 = table[a + 4]!
+      const a5 = table[a + 5]!
+      const a6 = table[a + 6]!
+      const a7 = table[a + 7]!
+      const a8 = table[a + 8]!
+      const a9 = table[a + 9]!
+      const a10 = table[a + 10]!
+      const a11 = table[a + 11]!
+      const a12 = table[a + 12]!
+      const a13 = table[a + 13]!
+      const d0 = table[b]! - a0
+      const d1 = table[b + 1]! - a1
+      const d2 = table[b + 2]! - a2
+      const d3 = table[b + 3]! - a3
+      const d4 = table[b + 4]! - a4
+      const d5 = table[b + 5]! - a5
+      const d6 = table[b + 6]! - a6
+      const d7 = table[b + 7]! - a7
+      const d8 = table[b + 8]! - a8
+      const d9 = table[b + 9]! - a9
+      const d10 = table[b + 10]! - a10
+      const d11 = table[b + 11]! - a11
+      const d12 = table[b + 12]! - a12
+      const d13 = table[b + 13]! - a13
       for (let i = from; i < to; i++) {
         const o = order[i]!
         const t = on[i]!
@@ -321,9 +370,15 @@ export class TrunkMotion {
     return (points, normal, before, facing, out) => {
       const [a, b, c, , e, f, g, , i, j, k, l] = Array.from(before) as [number, number, number, number, number, number, number, number, number, number, number, number]
       // Normals go by the cofactors, which also turn them over where a side is the other mirrored.
-      const [na, nb, nc] = [f * k - g * j, g * i - e * k, e * j - f * i]
-      const [ne, nf, ng] = [c * j - b * k, a * k - c * i, b * i - a * j]
-      const [ni, nj, nk] = [b * g - c * f, c * e - a * g, a * f - b * e]
+      const na = f * k - g * j
+      const nb = g * i - e * k
+      const nc = e * j - f * i
+      const ne = c * j - b * k
+      const nf = a * k - c * i
+      const ng = b * i - a * j
+      const ni = b * g - c * f
+      const nj = c * e - a * g
+      const nk = a * f - b * e
       for (let v = 0, o = 0; v < out.length; v++, o += 3) {
         const px = normal[o]!
         const py = normal[o + 1]!

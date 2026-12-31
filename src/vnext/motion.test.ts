@@ -3,9 +3,9 @@ import type { VnextManifest } from './format'
 import type { VnextPose } from './pose'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ArmBones, resolveArm } from './arm'
+import { ArmBones, armReach, resolveArm } from './arm'
 import { OverSkirt } from './coat'
-import { BROAD, madeFigure, madeHand, SKIRTED, SLIGHT, TROUSERED } from './figure.test-support'
+import { BROAD, madeFigure, madeHand, SKIRTED, SLEEVED, SLIGHT, TROUSERED } from './figure.test-support'
 import { LegsMotion } from './legs'
 import { Lens } from './lens'
 import { readHandMesh, readSurfaces } from './load'
@@ -168,7 +168,8 @@ test('a wide sleeve hangs from an arm held out, a narrow one does not', () => {
     }
     return (lowest('arm0') - lowest('sleeve0')) / build.armScale
   }
-  assert.ok(below(SLIGHT) < 6, `narrow: ${below(SLIGHT)}`)
+  // The skin leaves the shoulder a little sooner than cloth does.
+  assert.ok(below(SLIGHT) < 9, `narrow: ${below(SLIGHT)}`)
   assert.ok(below(BROAD) > 20, `wide: ${below(BROAD)}`)
 })
 
@@ -185,6 +186,126 @@ test('a wide sleeve slides down a raised arm by a little, and does not gather at
   motion.update(patchPose(standingPose(), { left: { elbow: [0, -1, 0], forearm: [0, 0, 0], twist: 0 } }), 0)
   const share = long() / hanging
   assert.ok(share > 0.8 && share < 0.92, `${share} of its length`)
+})
+
+for (const [name, build] of Object.entries(BUILDS)) {
+  test(`${name}: an arm level or up with its forearm up keeps its girth all along, and gets there without a jump`, () => {
+    // With the opening a little inward of the arm’s own middle, as it is on the figures measured.
+    const { motion, points } = made(build, ({ arms }) => arms.forEach(a => a.opening.forEach(p => p[0] += 60 * a.scale)))
+    const arm = motion.surfaces.find(s => s.surface.part.name === 'arm0')!.surface
+    const ring = arm.part.ring!
+    const areas = () => {
+      const p = points('arm0')
+      return Array.from({ length: p.length / 3 / ring }, (_, r) => {
+        const at = (i: number) => p.subarray((r * ring + i % ring) * 3, (r * ring + i % ring) * 3 + 3)
+        const [x, y, z] = [0, 1, 2].map(c => Array.from({ length: ring }, (_, i) => at(i)[c]! / ring).reduce((a, b) => a + b))
+        const sum = [0, 0, 0]
+        for (let i = 0; i < ring; i++) {
+          const [a, b] = [at(i), at(i + 1)].map(q => [q[0]! - x!, q[1]! - y!, q[2]! - z!])
+          for (let c = 0; c < 3; c++) sum[c]! += a![(c + 1) % 3]! * b![(c + 2) % 3]! - a![(c + 2) % 3]! * b![(c + 1) % 3]!
+        }
+        return Math.hypot(...sum) / 2
+      })
+    }
+    const ways = [
+      { elbow: [0.1225, 0.9925, 0], forearm: [180, 0, -6.6] },
+      { elbow: [0.55, 0.75, -0.35], forearm: [28, 0, -3] },
+      { elbow: [0.9, 0, 0.3], forearm: [20, 0, 0] },
+      { elbow: [0.55, -0.75, 0.35], forearm: [10, 0, 0] },
+    ]
+    motion.update(patchPose(standingPose(), { left: { ...ways[0], twist: 0 } as never }), 0)
+    const hanging = areas()
+    const whole = hanging.length
+    const heights = hanging.map((_, r) => arm.positions[r * ring * 3 + 1]!)
+    let before = points('arm0').slice()
+    for (let k = 1; k <= 90; k++) {
+      const [a, b, t] = [ways[Math.floor((k - 1) / 30)]!, ways[Math.floor((k - 1) / 30) + 1]!, ((k - 1) % 30 + 1) / 30]
+      const between = (u: number[], v: number[]) => u.map((x, i) => x + (v[i]! - x) * t)
+      motion.update(patchPose(standingPose(), { left: { elbow: between(a.elbow, b.elbow), forearm: between(a.forearm, b.forearm), twist: 0 } as never }), 0)
+      const now = areas()
+      // From where it turns to short of the elbow: a ring above that is half on the trunk, and folds as the arm goes up.
+      for (let r = 0; r < whole; r++) {
+        if (heights[r]! > -900 && heights[r]! < -480) assert.ok(now[r]! > 0.9 * hanging[r]!, `${k}, ring ${r}: ${now[r]! / hanging[r]!}`)
+      }
+      const far = furthest(points('arm0'), before)
+      assert.ok(far < 60, `${k}: ${far} in one step`)
+      before = points('arm0').slice()
+    }
+  })
+}
+
+for (const [name, build] of Object.entries(BUILDS)) {
+  test(`${name}: an arm level or up with its forearm up has a round elbow, no notch above it, and no shade of its own up to the shoulder`, () => {
+    const { motion, points } = made(build, ({ arms }) => arms.forEach(a => a.opening.forEach(p => p[0] += 60 * a.scale)))
+    const arm = motion.surfaces.find(s => s.surface.part.name === 'arm0')!
+    const { positions, part } = arm.surface
+    const ring = part.ring!
+    const drawn = arm.restLight.slice()
+    const heights = Array.from({ length: positions.length / 3 / ring }, (_, r) => positions[r * ring * 3 + 1]!)
+    const direction = (a: number[], b: number[]) => Math.atan2(b[1]! - a[1]!, b[0]! - a[0]!)
+    for (const [elbow, forearm] of [[[0.9, 0, 0.3], [20, 0, 0]], [[0.72, -0.38, 0.33], [15, 0, 0]], [[0.55, -0.75, 0.35], [10, 0, 0]]]) {
+      motion.update(patchPose(standingPose(), { left: { elbow, forearm, twist: 0 } as never }), 0)
+      const p = points('arm0')
+      // The outside of the bend is to the left and down: the furthest there of each ring, and even steps along that.
+      const outside = heights.flatMap((y, r) => {
+        if (y < -640 || y > -220) return []
+        const at = Array.from({ length: ring }, (_, i) => [p[(r * ring + i) * 3]!, p[(r * ring + i) * 3 + 1]!])
+        const [m, n] = [r - 1, r + 1].map(each => [0, 1].map(c => Array.from({ length: ring }, (_, i) => p[(each * ring + i) * 3 + c]!).reduce((sum, v) => sum + v) / ring))
+        const [dx, dy] = [n![0]! - m![0]!, n![1]! - m![1]!]
+        return [at.reduce((best, q) => q[0]! * dy - q[1]! * dx < best[0]! * dy - best[1]! * dx ? q : best)]
+      })
+      const steps = [outside[0]!]
+      for (const q of outside) {
+        while (Math.hypot(q[0]! - steps.at(-1)![0]!, q[1]! - steps.at(-1)![1]!) >= 5) {
+          const last = steps.at(-1)!
+          const far = Math.hypot(q[0]! - last[0]!, q[1]! - last[1]!)
+          steps.push([last[0]! + (q[0]! - last[0]!) * 5 / far, last[1]! + (q[1]! - last[1]!) * 5 / far])
+        }
+      }
+      const turns = steps.slice(5, -5).map((q, j) => {
+        const by = direction(q, steps[j + 10]!) - direction(steps[j]!, q)
+        return -Math.atan2(Math.sin(by), Math.cos(by)) * 180 / Math.PI
+      })
+      // As the picture has it: the skin's shade is by how much less it faces the light than as drawn. Of what one sees of a ring, the mean.
+      const shades = heights.flatMap((y, r) => {
+        if (y < -780 || y > -480) return []
+        const of = Array.from({ length: ring }, (_, i) => r * ring + i)
+        const depth = of.reduce((sum, v) => sum + p[v * 3 + 2]!, 0) / ring
+        const seen = of.filter(v => p[v * 3 + 2]! > depth)
+        return [seen.reduce((sum, v) => sum + Math.max(-0.3, arm.light[v]!) - Math.max(-0.3, arm.restLight[v]!), 0) / seen.length]
+      })
+      const where = elbow!.join(' ')
+      assert.ok(Math.max(...turns) < 50, `${where}: a corner of ${Math.max(...turns)}`)
+      assert.ok(Math.min(...turns) > -3, `${where}: turns back by ${-Math.min(...turns)}`)
+      assert.ok(Math.max(...shades) - Math.min(...shades) < 0.25, `${where}: from ${Math.min(...shades)} to ${Math.max(...shades)}`)
+    }
+    motion.update(standingPose(), 0)
+    assert.equal(furthest(arm.restLight, drawn), 0)
+  })
+}
+
+test('hair behind the face goes with it down to the jaw, and hair beside it hangs back as it goes down', () => {
+  const { manifest } = made(SLIGHT)
+  const trunk = new TrunkMotion(manifest)
+  const { chin } = manifest.landmarks
+  const jaw = [...Array.from({ length: 400 }, (_, i) => chin - i)].find(y => trunk.level(y) <= 336)!
+  const lagging = trunk.headShare(jaw, 'hair')
+  assert.ok(lagging > 0.5 && lagging < 0.85, `${lagging}`)
+  // A head as round as the pipeline makes it: in front as far as the face goes, and flat behind that at its sides.
+  const head: number[] = []
+  for (let y = chin - 200; y <= chin; y += 7) {
+    for (let x = -200; x <= 200; x += 7) head.push(trunk.middle + x, -y, Math.max(94 - 108 * (x / 100) ** 2, -22))
+  }
+  trunk.setFace(Float32Array.from(head))
+  for (const x of [-80, 0, 80]) assert.equal(trunk.headShare(jaw, 'hair', trunk.middle + x), 1)
+  for (const x of [-190, 190]) assert.equal(trunk.headShare(jaw, 'hair', trunk.middle + x), lagging)
+  assert.equal(trunk.headShare(manifest.landmarks.shoulder, 'hair', trunk.middle), 0)
+  let last = 1
+  for (let x = 0; x <= 200; x += 5) {
+    const share = trunk.headShare(jaw, 'hair', trunk.middle + x)
+    assert.ok(share <= last && last - share < 0.08, `${x}: ${last} to ${share}`)
+    last = share
+  }
 })
 
 test('a loose end pushed into the trunk comes out in front of it', () => {
@@ -275,7 +396,7 @@ test('what goes with an arm is lit as its normals there say, breathing or not, o
         const sign = Math.sign(now.reduce((sum, l, v) => sum + l * light[v]!, 0))
         const off = Array.from(light, (l, v) => Math.abs(l - now[v]! * sign)).sort((a, b) => a - b)
         // The breath steps where the figure's middle plane goes through it: that is no shape of its own to be lit.
-        assert.ok(off[Math.floor(off.length * 0.5)]! < 1e-5 && off[Math.floor(off.length * 0.95)]! < 0.02 && off.at(-1)! < ('breath' in patch ? 0.08 : 1e-4), `${part.name} is ${off.at(-1)} off`)
+        assert.ok(off[Math.floor(off.length * 0.5)]! < 1e-5 && off[Math.floor(off.length * 0.95)]! < 0.02 && off.at(-1)! < ('breath' in patch ? 0.12 : 1e-4), `${part.name} is ${off.at(-1)} off`)
         seen++
       }
       assert.ok(seen >= 4)
@@ -283,8 +404,41 @@ test('what goes with an arm is lit as its normals there say, breathing or not, o
   }
 })
 
+test('an arm at rest is as it is built, and one bent hard has a blunt point for an elbow, not a ball, that is taken in as it folds right up', () => {
+  const { manifest, motion } = made(BROAD)
+  const { positions, part } = motion.surfaces.find(s => s.surface.part.name === 'arm0')!.surface
+  const reach = armReach(positions, part.ring!)
+  const back = (bend: number, what: 'worn' | 'skin') => {
+    const pose = resolveArm(manifest, 0, { elbow: [0, -1, 0], forearm: [bend, 0, 0], twist: 0, wrist: [0, 0], fingers: VNEXT_HAND_SHAPES.open })
+    const bones = new ArmBones(pose, what, reach)
+    // The middle of the arm, and how far its skin is from there all round, at the elbow.
+    const at = (y: number) => {
+      const ring = Array.from({ length: 48 }, (_, i) => bones.point(-14 + 50 * Math.cos(i * Math.PI / 24), y, 50 * Math.sin(i * Math.PI / 24)))
+      const m = [0, 1, 2].map(z => ring.reduce((sum, p) => sum + p[z]!, 0) / ring.length)
+      return Math.max(...ring.map(p => Math.hypot(p[0] - m[0]!, p[1] - m[1]!, p[2] - m[2]!)))
+    }
+    // How far out of the bend it stands: past the elbow's middle, away from the shoulder and the wrist.
+    const [m, up, down] = [-429, -929, 0].map(y => bones.point(-14, y, 0))
+    const out = m!.map((v, z) => 2 * v - up![z]! - down![z]!)
+    const past = Math.max(...[-60, -40, -20, 0, 20, 40, 60].flatMap(s => Array.from({ length: 48 }, (_, i) => bones.point(-14 + 50 * Math.cos(i * Math.PI / 24), -429 + s, 50 * Math.sin(i * Math.PI / 24)))
+      .map(p => p.reduce((sum, v, z) => sum + (v - m![z]!) * out[z]!, 0) / Math.hypot(...out))))
+    return { elbow: at(-429), above: at(-429 - 60), below: at(-429 + 60), past }
+  }
+  for (const y of [-600, -429, -300]) {
+    const pose = resolveArm(manifest, 0, { elbow: [0, -1, 0], forearm: [0, 0, 0], twist: 0, wrist: [0, 0], fingers: VNEXT_HAND_SHAPES.open })
+    const [skin, worn] = [new ArmBones(pose, 'skin', reach), new ArmBones(pose, 'worn')]
+    assert.ok(furthest(skin.point(30, y, 20), worn.point(30, y, 20)) < 1e-6)
+  }
+  const bent = back(100, 'skin')
+  assert.ok(bent.elbow > bent.above && bent.elbow > bent.below, `${JSON.stringify(bent)}`)
+  for (const bend of [100, 130, 150]) assert.ok(back(bend, 'skin').elbow < back(bend, 'worn').elbow, `nearer than the ball it was at ${bend}`)
+  assert.ok(back(150, 'skin').past < 0.7 * bent.past, `folded right up its tip is taken in: ${back(150, 'skin').past} of ${bent.past}`)
+})
+
 test('an arm\'s bones turn a mesh as they turn a point, whatever order its heights come in', () => {
-  const { manifest } = made(BROAD)
+  const { manifest, motion } = made(BROAD)
+  const skin = motion.surfaces.find(s => s.surface.part.name === 'arm0')!.surface
+  const reach = armReach(skin.positions, skin.part.ring!)
   const pose = resolveArm(manifest, 0, { elbow: [0.7, -0.6, 0.4], forearm: [110, 12, -50], twist: 130, wrist: [28, -18], fingers: VNEXT_HAND_SHAPES.open })
   const [low, high] = [-930, 200]
   const count = 1200
@@ -293,8 +447,8 @@ test('an arm\'s bones turn a mesh as they turn a point, whatever order its heigh
     falling: (i: number) => 1 - i / count,
     jumping: (i: number) => i * 0.618 % 1,
   }
-  for (const what of ['worn', 'hand'] as const) {
-    const bones = new ArmBones(pose, what).prepare(low, high)
+  for (const what of ['worn', 'hand', 'skin'] as const) {
+    const bones = new ArmBones(pose, what, reach).prepare(low, high)
     for (const [order, share] of Object.entries(orders)) {
       const out = Float32Array.from({ length: count * 3 }, (_, i) => i % 3 === 1 ? low + (high - low) * share((i - 1) / 3) : Math.sin(i) * 45)
       const at = out.slice()
@@ -363,6 +517,20 @@ test('what hangs loose does not shiver as the figure sways, however long the fra
   const steps = (i: number) => Math.floor(i * 144 / 60 + 1e-6)
   const whole = swayed(60, i => i && steps(i) - steps(i - 1))
   assert.ok(Object.values(whole).some(at => shiver(at) > 0.1), Object.entries(whole).map(([part, at]) => `${part} ${shiver(at)}`).join())
+})
+
+test('a lock is not left behind by a head that goes evenly along, but for what the air does, in a package that is measured', () => {
+  const { manifest, motion } = made(SLIGHT)
+  motion.trunk.setPose(standingPose())
+  const end = (measured: boolean, by: number) => {
+    const lock = new StrandMotion({ ...manifest, ...(measured && { garmentsOnTrial: true }) }, manifest.parts.find(p => p.name === 'lock')!, motion.trunk)
+    // Up, clear of the trunk: 0.18 m a second, near enough.
+    for (let i = 0; i < 240; i++) lock.advance((out, o) => out[o + 1]! += by * i, i && 4.8, 0)
+    return lock.points.at(-2)! - by * 239
+  }
+  const behind = (measured: boolean) => end(measured, 0) - end(measured, 8)
+  const [before, now] = [behind(false), behind(true)]
+  assert.ok(now > 0 && now < before / 5, `${before} ${now}`)
 })
 
 test('a lock put out in front of the trunk is not thrown off it', () => {
@@ -647,4 +815,86 @@ test('a figure without legs is as it was whatever the pose says of them, but for
   plain.motion.update(patchPose(standingPose(), { yaw: 10 }), 0)
   asked.motion.update(patchPose(standingPose(), { yaw: 10, leftFoot: { y: 100 }, hip: { x: 40, yaw: 30, roll: 5 } }), 0)
   asked.motion.surfaces.forEach((s, i) => assert.equal(furthest(s.points, plain.motion.surfaces[i]!.points), 0, s.surface.part.name))
+})
+
+test('the shoulder under a sleeve goes along the middle of it as the arm is lifted; one a sleeve leaves bare does not', () => {
+  const shoulder = (change?: (manifest: VnextManifest) => void) => {
+    const { motion } = made(SLEEVED, change)
+    motion.update(patchPose(standingPose(), { left: RAISED }), 0)
+    const { points, surface: { positions } } = motion.surfaces.find(s => s.surface.part.name === 'arm0')!
+    return points.filter((_, o) => positions[Math.floor(o / 3) * 3 + 1]! < -845)
+  }
+  const bare = shoulder(m => delete m.parts.find(p => p.name === 'arm0')!.covered)
+  assert.ok(furthest(shoulder(), bare) > 3)
+  assert.equal(furthest(shoulder(m => m.parts = m.parts.filter(p => p.name !== 'sleeve0')), bare), 0)
+})
+
+for (const [name, build] of Object.entries(BUILDS)) {
+  test(`${name}: how far a forearm comes toward the viewer is told as its arm lies, either side and whichever way she has turned`, () => {
+    const { motion, manifest, points } = made(build)
+    let seen = 0
+    for (const forearm of [[28, 0, -3], [60, 40, 0], [90, -60, 20], [250, 0, 0], [180, 0, -6.6]] as const) {
+      for (const [turn, yaw] of [[0, 0], [70, 0], [-70, 0], [0, 25], [150, -20]] as const) {
+        const pose = standingPose()
+        pose.turn = turn
+        pose.yaw = yaw
+        for (const arm of [pose.left, pose.right]) Object.assign(arm, { elbow: [0.35, 0.9, 0.1], forearm: [...forearm], twist: 0 })
+        motion.update(pose, 0)
+        for (const side of [0, 1] as const) {
+          const { elbow: [, elbowY], wrist: [, wristY], scale } = manifest.arms[side]
+          const { surface: { drawn } } = motion.surfaces.find(s => s.surface.part.name === `arm${side}`)!
+          const at = points(`arm${side}`)
+          // The middle of what was drawn a little above the wrist less that of what was a little below the elbow.
+          const middleAt = (y: number) => {
+            const near: number[][] = []
+            for (let o = 0; o < drawn.length; o += 3) {
+              if (Math.abs(drawn[o + 1]! - y) < 12) near.push([at[o]!, at[o + 1]!, at[o + 2]!])
+            }
+            return [0, 1, 2].map(k => near.reduce((sum, p) => sum + p[k]!, 0) / near.length)
+          }
+          const from = middleAt(elbowY + 0.35 * (wristY - elbowY))
+          const to = middleAt(elbowY + 0.75 * (wristY - elbowY))
+          const [c, s] = [Math.cos(turn * Math.PI / 180), Math.sin(turn * Math.PI / 180)]
+          const way = [0, 1, 2].map(k => to[k]! - from[k]!)
+          const toward = (way[2]! * c - way[0]! * s) / Math.hypot(...way)
+          assert.ok(Math.abs(toward - motion.ahead[side]) < 0.2, `${forearm} turned ${turn} ${yaw}, arm ${side}: ${toward} but ${motion.ahead[side]}`)
+          if (Math.abs(toward) > 0.3) seen++
+          assert.ok(scale > 0)
+        }
+      }
+    }
+    assert.ok(seen > 20, String(seen))
+  })
+}
+
+test('what hangs beside a foot or a leg goes where that goes, hangs plumb, and swings along it but never into it', () => {
+  const { motion, points } = made({ ...SKIRTED, dangling: true })
+  const surfaceOf = (name: string) => motion.surfaces.find(s => s.surface.part.name === name)!.surface
+  motion.update(standingPose(), 0)
+  for (const name of ['foot0star', 'foot1star', 'leg1star']) assert.ok(furthest(points(name), surfaceOf(name).positions) < 1e-3, name)
+  const top = (name: string, of: ArrayLike<number>) => [0, 1, 2].map(z => (of[z]! + of[3 + z]!) / 2)
+  const low = (of: ArrayLike<number>) => [0, 1, 2].map(z => (of[6 + z]! + of[9 + z]!) / 2)
+  const gap = (star: string, foot: string, now: boolean) => {
+    const [a, b] = [top(star, now ? points(star) : surfaceOf(star).positions), now ? points(foot) : surfaceOf(foot).positions]
+    return Math.hypot(...[0, 1, 2].map(z => a[z]! - b[z]!))
+  }
+  for (const [side, star] of [[0, 'foot0star'], [1, 'foot1star']] as const) {
+    const away = side === 0 ? -1 : 1
+    const foot = side === 0 ? 'leftFoot' : 'rightFoot'
+    let [into, along] = [0, 0]
+    for (let i = 0; i < 240; i++) {
+      const t = Math.min(1, i / 12)
+      motion.update(patchPose(standingPose(), { [foot]: { x: away * 60 * t, y: 120 * t, z: 160 * t, pitch: 30 * t } }), 6)
+      const [across, out] = motion.looseState().charms[1 + side]!
+      into = Math.max(into, -away * across)
+      along = Math.max(along, Math.abs(out))
+    }
+    assert.ok(into <= 0, `${star} into the shoe ${into}`)
+    assert.ok(along > 0.02, `${star} ${along}`)
+    // Its pin is as far from the foot's own points as it was drawn, and it hangs straight down again though the foot is tipped.
+    assert.ok(Math.abs(gap(star, `foot${side}`, true) - gap(star, `foot${side}`, false)) < 0.05)
+    const [a, b] = [top(star, points(star)), low(points(star))]
+    assert.ok(Math.abs(a[0]! - b[0]!) < 0.5 && Math.abs(a[2]! - b[2]!) < 0.5, `${a} ${b}`)
+    motion.update(standingPose(), 0)
+  }
 })

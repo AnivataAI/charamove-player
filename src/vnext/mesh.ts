@@ -36,9 +36,53 @@ export function normals(points: Float32Array, triangles: Uint16Array, out: Float
   }
 }
 
+/** Which vertices each has beside it: from where on in `of`, and which. */
+export interface Beside { from: Uint32Array, of: Uint16Array }
+export function besides(count: number, triangles: Uint16Array): Beside {
+  const sets = Array.from({ length: count }, () => new Set<number>())
+  for (let i = 0; i < triangles.length; i += 3) {
+    for (let k = 0; k < 3; k++) {
+      sets[triangles[i + k]!]!.add(triangles[i + (k + 1) % 3]!)
+      sets[triangles[i + (k + 1) % 3]!]!.add(triangles[i + k]!)
+    }
+  }
+  const from = new Uint32Array(count + 1)
+  sets.forEach((set, v) => { from[v + 1] = from[v]! + set.size })
+  return { from, of: Uint16Array.from(sets.flatMap(set => [...set].sort((a, b) => a - b))) }
+}
+
+/** Evens normals out with those beside them, `times` over, each time half and half; they come out as long as one. The edge of a plain shade would show each small triangle else. */
+export function evenNormals(normal: Float32Array, { from, of }: Beside, times: number): void {
+  const count = from.length - 1
+  const next = new Float32Array(normal.length)
+  for (let round = 0; round <= times; round++) {
+    for (let v = 0, o = 0; v < count; v++, o += 3) {
+      const l = Math.sqrt(normal[o]! * normal[o]! + normal[o + 1]! * normal[o + 1]! + normal[o + 2]! * normal[o + 2]!) || 1
+      normal[o]! /= l
+      normal[o + 1]! /= l
+      normal[o + 2]! /= l
+    }
+    if (round === times) return
+    for (let v = 0, o = 0; v < count; v++, o += 3) {
+      let [x, y, z] = [0, 0, 0]
+      for (let i = from[v]!; i < from[v + 1]!; i++) {
+        const b = of[i]! * 3
+        x += normal[b]!
+        y += normal[b + 1]!
+        z += normal[b + 2]!
+      }
+      const all = from[v + 1]! - from[v]! || 1
+      next[o] = normal[o]! + x / all
+      next[o + 1] = normal[o + 1]! + y / all
+      next[o + 2] = normal[o + 2]! + z / all
+    }
+    normal.set(next)
+  }
+}
+
 /** Where the light comes from for a figure that has turned by `whole`, a cosine and sine, as it was before it turned. */
-export function lightOn([c, s]: readonly [number, number]): Readonly<Vec3> {
-  return [LIGHT[0] * c - LIGHT[2] * s, LIGHT[1], LIGHT[0] * s + LIGHT[2] * c]
+export function lightOn([c, s]: readonly [number, number], from: Readonly<Vec3> = LIGHT): Readonly<Vec3> {
+  return [from[0] * c - from[2] * s, from[1], from[0] * s + from[2] * c]
 }
 
 /** How far each vertex faces the light, −1…1, from normals(); `facing` is −1 for a mesh wound inside out. */

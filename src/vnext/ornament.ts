@@ -40,6 +40,8 @@ const SETTLING = 720
 const GRAVITY = 9.8
 /** Small light things hang calmer than they would by themselves: this share of what stops one dead is taken out of its swing. */
 const CALM = 0.24
+/** As measured that is lost in its ring, to what it hangs from, and only this to the air: half of what a cubic metre of that weighs, against so many kilograms for each square metre the wind meets. The latter is a guess, not measured. */
+const AIR = 0.6 / 3
 /** A piece counts as no lighter than this share of the whole, or it would be flung about. */
 const LEAST_MASS = 0.06
 /** No piece hangs further from plumb than this. */
@@ -120,7 +122,7 @@ class Chain {
   private readonly calm: number
   private readonly fastest: number
 
-  constructor(private readonly swing: VnextSwing, private readonly seat: Seat) {
+  constructor(private readonly swing: VnextSwing, private readonly seat: Seat, private readonly measured: boolean) {
     const { joints, masses, metre } = swing
     this.drawn = joints.slice(1).map((joint, i) => minus(joint, joints[i]!))
     this.lengths = this.drawn.map(d => Math.hypot(...d))
@@ -195,7 +197,7 @@ class Chain {
 
   /** The next `seconds`, by the end of which its seat is `t` of the way from `last` to `to`. */
   private tick(t: number, last: { seat: Seat, bodies: Body[] }, to: Seat, bodies: Body[], seconds: number): void {
-    const { points, speeds, twists, twistSpeeds, swing: { joints, radii, lies } } = this
+    const { points, speeds, twists, twistSpeeds, swing, swing: { joints, radii, lies } } = this
     const seat = t === 1 ? to : { at: toward(last.seat.at, to.at, t), out: unit(toward(last.seat.out, to.out, t)), up: unit(toward(last.seat.up, to.up, t)) }
     const m = between(this.seat, seat)
     const before = points.map(p => [...p] as Vec3)
@@ -208,8 +210,14 @@ class Chain {
     })
     points[0] = transform(m, ...joints[0]!)
     const keep = Math.exp(-this.calm * seconds)
+    // How fast what it hangs from goes: that takes it along, and does not stop it.
+    const along: Vec3 = this.measured && seconds > 0 ? minus(points[0]!, before[0]!).map(v => v / seconds) as Vec3 : [0, 0, 0]
     for (let i = 1; i < points.length; i++) {
-      speeds[i] = plus(speeds[i]!, DOWN, this.gravity * seconds).map(v => v * keep) as Vec3
+      speeds[i] = plus(speeds[i]!, DOWN, this.gravity * seconds).map((v, z) => along[z]! + (v - along[z]!) * keep) as Vec3
+      if (this.measured) {
+        const held = 1 / (1 + AIR / swing.metre * Math.hypot(...speeds[i]!) * seconds)
+        speeds[i] = speeds[i]!.map(v => v * held) as Vec3
+      }
       points[i] = plus(points[i]!, speeds[i]!, seconds)
     }
     this.link()
@@ -245,8 +253,8 @@ class Chain {
     }
     for (let i = 1; i < points.length; i++) {
       const speed = minus(points[i]!, before[i]!).map(v => v / seconds) as Vec3
-      const size = Math.hypot(...speed)
-      speeds[i] = size > this.fastest ? speed.map(v => v * this.fastest / size) as Vec3 : speed
+      const size = Math.hypot(...minus(speed, along))
+      speeds[i] = size > this.fastest ? speed.map((v, z) => along[z]! + (v - along[z]!) * this.fastest / size) as Vec3 : speed
     }
   }
 
@@ -318,9 +326,9 @@ export class OrnamentMotion implements OrnamentShown {
   readonly rests: Rests | null
 
   /** `restLight` is filled in: how far each vertex faces the light as drawn. */
-  constructor(readonly ornament: VnextOrnament, private readonly surface: VnextSurface, restLight: Float32Array) {
+  constructor(readonly ornament: VnextOrnament, private readonly surface: VnextSurface, restLight: Float32Array, measured = false) {
     const { positions, triangles, drawn } = surface
-    this.chain = ornament.swing ? new Chain(ornament.swing, ornament.seat) : null
+    this.chain = ornament.swing ? new Chain(ornament.swing, ornament.seat, measured) : null
     this.solids = ornament.swing?.solids ?? []
     this.piece = ornament.swing ? Float32Array.from({ length: positions.length / 3 }, (_, v) => drawn[v * 3 + 2]!) : null
     this.rests = ornament.armRests?.some(Boolean) ? restsOf(positions, triangles, ornament) : null

@@ -5,6 +5,7 @@ import type { Anime25DPlaybackDocument } from '../src/package/types'
 import type { HeadPainter } from '../src/vnext/face'
 import type { VnextPart } from '../src/vnext/format'
 import type { VnextFigure, VnextHand, VnextPosePatch, VnextView } from '../src/vnext/index'
+import type { VnextSurface } from '../src/vnext/load'
 import { ADORNED, BROAD, madeFigure, madeHand, madePicture, SKIRTED, SLEEVED, SLIGHT, TROUSERED } from '../src/vnext/figure.test-support'
 import { layersBehind, makeVnextHead, VNEXT_HEAD_FORMAT, VNEXT_HEAD_VERSION } from '../src/vnext/head'
 import { patchPose, standingPose, VNEXT_HAND_SHAPES, VnextPlayer } from '../src/vnext/index'
@@ -524,16 +525,109 @@ async function raisedSleeve(canvas: HTMLCanvasElement, hand: VnextHand, counts: 
   tell('an arm that comes through above where it is covered', above, above > 100 && above < thick)
 
   // How the edges slant tells how the cloth is carried round the side: of the front the front's own, by its slant alone.
-  const slanting = (row: number, by: (x: number) => number): VnextFigure => {
+  /** The column a sleeve's lower end is about. */
+  const middleOf = ({ drawn }: VnextSurface): number => {
+    const low = Array.from({ length: drawn.length / 3 }, (_, v) => v).slice(-drawn.length / 9).map(v => drawn[v * 3]!)
+    return low.reduce((sum, x) => sum + x, 0) / low.length
+  }
+  const slanting = (row: number, by: (x: number) => number, painted = atlas): VnextFigure => {
     const figure = as(p => p.raised ? { frontOnly: true } : {})
-    return { ...figure, surfaces: figure.surfaces.map(s => s.part.raised ? { ...s, heights: s.heights!.map((heights, i) => i === row ? heights.map((y, x) => y + by(x)) : heights) } : s) }
+    return { ...figure, atlas: painted, surfaces: figure.surfaces.map(s => s.part.raised ? { ...s, heights: s.heights!.map((heights, i) => i === row ? heights.map((y, x) => y + by(x - middleOf(s))) : heights) } : s) }
   }
   const front = draw(slanting(0, () => 0), poses.away!)
   const told = (row: number, by: (x: number) => number) => differing(front, draw(slanting(row, by), poses.away!), 8)
-  const [own, shifted, others] = [told(0, x => x / 2), told(0, () => 5), told(1, x => x / 2)]
-  tell('a sleeve’s front with its edge slanting', own, own > 200)
+  const [shifted, others] = [told(0, () => 5), told(1, x => x / 2)]
   tell('a sleeve’s front with its edge a little lower', shifted, shifted === 0)
   tell('a sleeve’s front with the back’s edge slanting', others, others === 0)
+  // The more the edge falls to both sides, the further up is what is carried round them. On cloth lighter by its height
+  // that is how much darker it gets: by which way and how far it moves, not by where round the side it is read.
+  const ramp = pixels.slice()
+  for (const { part: { back } } of surfaces) {
+    if (!back) continue
+    for (let y = 0; y < back.h; y++) {
+      const light = Math.max(0, 250 - 0.75 * (back.h - 1 - y))
+      for (let x = 0; x < back.w; x++) ramp.set([light, light, light], ((back.v + y) * width + back.u + x) * 4)
+    }
+  }
+  const graded = await atlasBitmap(new ImageData(ramp, width, height * 2))
+  const level = draw(slanting(0, () => 0, graded), poses.away!)
+  const moved = (slant: number): number => {
+    const now = draw(slanting(0, x => slant * Math.abs(x), graded), poses.away!)
+    return Math.round(level.reduce((sum, v, i) => sum + v - now[i]!, 0) / 3)
+  }
+  const SLANTS = [0, 0.25, 0.5, 1, 2]
+  const follows = (sums: number[]): boolean => Math.abs(sums[0]!) < 20 && sums.every((sum, i) => i === 0 || sum - sums[i - 1]! > 100)
+  const steps = SLANTS.map(moved)
+  steps.forEach((sum, i) => counts[`a sleeve’s front, its edge slanting by ${SLANTS[i]}`] = sum)
+  if (!follows(steps)) failures.push(`a sleeve’s front does not go with the slant of its edge: ${steps.join(', ')}`)
+  // What would not go with it, or go the other way, is to be told.
+  const [never, backward] = [SLANTS.map(() => moved(0)), SLANTS.map(slant => moved(-slant))]
+  if (follows(never) || follows(backward)) failures.push(`a sleeve’s front that does not go with its edge is not told: ${never.join(', ')}; ${backward.join(', ')}`)
+  counts['a sleeve’s front, its edge slanting the other way'] = backward.at(-1)!
+  letGo()
+  return failures
+}
+
+/** A ribbon that hangs before a shirt throws a narrow shade there, no deeper and no broader for being further off. */
+async function sheetShade(canvas: HTMLCanvasElement, hand: VnextHand, counts: Record<string, number>): Promise<string[]> {
+  const failures: string[] = []
+  const { manifest, geometry } = madeFigure(SLIGHT)
+  const { blood: _, ...rest } = manifest
+  const { width, height } = manifest.atlas
+  // White below, the ribbon purple above it.
+  const pixels = new Uint8ClampedArray(width * height * 8)
+  for (let i = 0; i < width * height * 2; i++) pixels.set(i < width * height ? [240, 240, 244, 255] : [110, 60, 190, 255], i * 4)
+  const atlas = await atlasBitmap(new ImageData(pixels, width, height * 2))
+  const surfaces = readSurfaces(manifest, geometry.buffer)
+  const coat = surfaces.find(s => s.part.name === 'coat')!
+  const under = surfaces.filter(s => s.part.role === 'body' || s.part.role === 'arm')
+  const { center: [middle], offsetX } = manifest.drawing
+  const cloth = { kind: 'shirting_plain', dark: 0.94, light: 1.05, least: 0.89, most: 1.05, deepest: 0.62, tone: [1, 1, 0.5] as [number, number, number] }
+  const light = { from: [0.3, 0.4, 0.866] as [number, number, number], garments: [{ id: 'shirt', base: 0.94, color: [0.94, 0.94, 0.96] as [number, number, number], ...cloth }, { id: 'ribbon', base: 0.3, color: [0.43, 0.24, 0.75] as [number, number, number], ...cloth }], of: { shirt: ['shirt'], ribbon: ['ribbon'] } }
+  const figure = (gap: number, hangs: boolean): VnextFigure => {
+    const hang = hangs ? { hang: { to: 'body', at: [], free: [], layer: 1 } as unknown as NonNullable<VnextPart['hang']> } : {}
+    const shirt: VnextSurface = { ...coat, part: { ...coat.part, name: 'shirt', bias: 6, ...hang } }
+    // It was drawn a little beside where it lies now: it has moved.
+    const ribbon: VnextSurface = {
+      ...coat,
+      part: { ...coat.part, name: 'ribbon', bias: 7, picture: { ...coat.part.picture!, v: coat.part.picture!.v + height }, ...hang },
+      positions: coat.positions.map((v, i) => i % 3 === 2 ? v + gap : i % 3 === 0 ? middle + (v - middle) * 0.12 : v),
+      drawn: coat.drawn.map((v, i) => i % 3 === 0 ? middle - offsetX + 14 + (v - middle + offsetX) * 0.12 : v),
+    }
+    const worn = [...under, shirt, ...gap > 0 ? [ribbon] : []]
+    return { manifest: { ...rest, atlas: { ...manifest.atlas, height: height * 2 }, parts: worn.map(s => s.part), light } as VnextFigure['manifest'], atlas, blood: null, surfaces: worn }
+  }
+  const { draw, letGo } = drawing(canvas, figure(0, true), hand, failures)
+  const { armpit, waist } = manifest.landmarks
+  const look = (gap: number, hangs: boolean) => draw(figure(gap, hangs), { turn: 20 }, { x: middle - offsetX, y: (armpit + waist) / 2, scale: 2 })
+  /** How much darker the shirt is right beside the ribbon, and how far from that it is any darker, in drawing pixels: of all rows about the middle. */
+  const shade = (gap: number, hangs: boolean): [number, number] => {
+    const [plain, now] = [look(0, hangs), look(gap, hangs)]
+    const fall = Array.from({ length: 80 }, () => 0)
+    for (let y = HEIGHT / 2 - 40; y < HEIGHT / 2 + 40; y++) {
+      // The ribbon is far bluer than it is green.
+      const own = Array.from({ length: WIDTH }, (_, x) => (y * WIDTH + x) * 4).map(i => now[i + 2]! - now[i + 1]! > 90)
+      const [first, last] = [own.indexOf(true), own.lastIndexOf(true)]
+      for (let k = 0; k < fall.length; k++) {
+        for (const x of [first - 1 - k, last + 1 + k]) fall[k]! += (plain[(y * WIDTH + x) * 4 + 1]! - now[(y * WIDTH + x) * 4 + 1]!) / 160
+      }
+    }
+    // Past the edge itself.
+    const beside = fall.slice(2)
+    return [Math.round(beside[0]!), (beside.findLastIndex(v => v > 2) + 1) / 2]
+  }
+  const GAPS = [2, 4, 8, 16, 32]
+  const holds = (seen: [number, number][]): boolean => seen[0]![0] >= 8 && seen.at(-1)![0] <= seen[0]![0] * 0.6
+    && seen.every(([deep, broad], i) => broad <= 8 && (i === 0 || deep <= seen[i - 1]![0] + 2))
+  const [now, before] = [GAPS.map(gap => shade(gap, true)), GAPS.map(gap => shade(gap, false))]
+  now.forEach(([deep, broad], i) => {
+    counts[`the shade of a ribbon ${GAPS[i]} off, how deep`] = deep
+    counts[`the shade of a ribbon ${GAPS[i]} off, how broad`] = broad
+  })
+  if (!holds(now)) failures.push(`the shade of a ribbon does not go as it comes off: ${now.join('; ')}`)
+  // One that gets broader or deeper the further off it is, is to be told.
+  if (holds(before) || holds(now.toReversed())) failures.push(`the shade of a ribbon that grows as it comes off is not told: ${before.join('; ')}`)
+  counts['the shade of what is no such ribbon 32 off, how broad'] = before.at(-1)![1]
   letGo()
   return failures
 }
@@ -608,6 +702,7 @@ export async function run(playback: Anime25DPlaybackDocument, playbackAtlas: str
   failures.push(...legsAndWaist(canvas, skirted, trousered, hand, counts))
   failures.push(...await raisedSleeve(canvas, hand, counts))
   failures.push(...neckAndCollar(canvas, slight, hand, counts))
+  failures.push(...await sheetShade(canvas, hand, counts))
   failures.push(...await paintedHead([slight, broad], hand, playback, playbackAtlas, counts))
   let renderer = ''
   for (const samples of [1, 2, 3, 4]) {

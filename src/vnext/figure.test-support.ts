@@ -13,7 +13,7 @@ export interface MadeFigure { manifest: VnextManifest, geometry: Uint8Array<Arra
 export interface MadeHand { manifest: VnextHandManifest, geometry: Uint8Array<ArrayBuffer> }
 
 /** Everything about the figure that may differ from one to the next. */
-export interface Build { height: number, armScale: number, sleeveWidth: number, offsetX: number, legs?: 'skirt' | 'trousers', raised?: boolean, adorned?: boolean }
+export interface Build { height: number, armScale: number, sleeveWidth: number, offsetX: number, legs?: 'skirt' | 'trousers', raised?: boolean, adorned?: boolean, dangling?: boolean }
 export const SLIGHT: Build = { height: 1200, armScale: 0.55, sleeveWidth: 1.15, offsetX: 40 }
 export const BROAD: Build = { height: 1500, armScale: 0.75, sleeveWidth: 2.4, offsetX: 0 }
 export const SKIRTED: Build = { ...SLIGHT, legs: 'skirt' }
@@ -215,6 +215,21 @@ export function madeFigure(build: Build = SLIGHT): MadeFigure {
         return [upper ? between(hip, knee, y) : between(knee, ankle, y), wide, wide]
       }))
       add({ name: `foot${side}`, role: 'foot', material: 'garment', side, ring: RING, bias: 6 }, rings(ankle[1] - 20, whole - 10, 8, () => [ankle[0], atAnkle * 1.3, atAnkle * 1.6]))
+    }
+    if (build.dangling) {
+      for (const [side, from, up] of [[0, 'foot', 10], [1, 'foot', 10], [1, 'leg', 120]] as const) {
+        const { ankle } = bones[side]!
+        const away = side === 0 ? -1 : 1
+        const mesh: Mesh = { points: [], drawn: [], triangles: grid(2, 2, false) }
+        const at = (x: number, y: number) => [ankle[0] + away * half * 0.22 + x, ankle[1] - up + y] as const
+        for (const [x, y] of [[-6, 0], [6, 0], [-6, 60], [6, 60]] as const) {
+          const [across, down] = at(x, y)
+          mesh.points.push(...lens.place(across + offsetX, down, 4), 4)
+          mesh.drawn.push(across, down, 0)
+        }
+        const [x, y] = at(0, 0)
+        add({ name: `${from}${side}star`, role: 'charm', material: 'ornament', side, from, bias: 10, pin: [...lens.place(x + offsetX, y, 4), 4] }, mesh)
+      }
     }
     if (skirted) {
       const hem = down(0.42)

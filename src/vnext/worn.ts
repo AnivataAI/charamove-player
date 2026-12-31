@@ -2,25 +2,52 @@
 // the arm is lifted, what is near the shoulder turns only part of the way and is drawn taut between trunk and arm, and
 // a sleeve wider than the arm in it hangs down from it and slides back toward the shoulder.
 
-import type { ArmBones, ResolvedArm } from './arm'
+import type { ArmBones, ResolvedArm, Wring } from './arm'
 import type { VnextManifest, VnextPart, VnextSide } from './format'
 import type { Frame, Vec3 } from './math'
+import { ELBOW } from './arm'
 import { Lens } from './lens'
-import { clamp, compose, onLine, rotate, rotation, smoothstep, turnBetween } from './math'
+import { clamp, compose, cross, DEG, onLine, rotate, rotation, smoothstep, turnBetween } from './math'
 
 /** How much of the way between trunk and arm is drawn straight, the rest along the curve of the turn. */
 const TAUT = 0.9
 /** How far from the opening, in arm's widths, cloth has come all the way with the arm. */
 const FOLLOWS_BY = 0.9
+/** How far below the top of the shoulder an arm's own armpit is, in arm's widths; and how far out along it the shoulder is round. */
+const ARMPIT = 1.15
+const SHOULDER_FOLLOWS = 0.4
+/** Skin between trunk and arm is not drawn as taut as cloth. */
+const SKIN_TAUT = 0.5
+/** By which height an arm's skin is the shared hand's, and over how many times as long as it is off there. */
+const INTO_HAND = -8
+const INTO_HAND_OVER = 6
 /** A cape lies over the shoulder and follows later. */
 const CAPE_FOLLOWS = 1.6
 /** How far what is too wide slides back down a raised arm. */
 const SLIDE = 0.2
+/** Cloth that hangs from a level arm closes to the arm at its sides, by no more than this, and is so much the longer downwards. */
+const CLOSES = 0.38
+const LONGER = 0.35
 /** Heights on the shared arm that tell how the upper arm and the forearm lie. */
 const UPPER = -800
 const FORE = -200
-const ELBOW_Y = -429
+const ELBOW_Y = ELBOW[1]
 const ORIGIN: Vec3 = [0, 0, 0]
+const UP: Vec3 = [0, 1, 0]
+const SHOULDER_Y = -929
+/** How far an arm may turn about its own length with the shoulder drawn across that; what is more is wrung out of it down the upper arm, every ring as a whole. */
+const WRINGS = 80 * DEG
+/** Turned further than that it lets go of what it took too, so much of each degree more, down to this. */
+const GIVES = 0.6
+const LEFT = 20 * DEG
+/** Once so much of that is in the arm, its skin goes round and its shape does not. */
+const KEPT = 0.7
+/** Near half a turn from the middle, where the count goes over from one way round to the other, nothing is wrung out: so both ways come to the same there. */
+const PARTS = [140 * DEG, 180 * DEG] as const
+/** The middle of all the ways round a lifted arm is turned: past half a turn from there it is counted the other way round. The same however far it is lifted, or the count would go over while the arm only rises. */
+const MIDDLE = 90 * DEG
+/** An arm near the body keeps the shoulder it has: there a small move of the elbow turns it far about its length, and wringing that out would throw the sleeve round. All of it is wrung out only once the arm is lifted so far. */
+const LIFTED = [35 * DEG, 65 * DEG] as const
 
 /** The mean width of the arm at each ring of its skin, for telling how much wider a sleeve is. */
 export interface ArmGirth { heights: number[], half: number[] }
@@ -93,16 +120,25 @@ interface Loose {
   /** How far each ring is past the elbow, bent gently. */
   bend: number[]
   smoother: Smoother
+  /** How much wider than the arm in it each ring is: what it may close by at its sides. */
+  spare: number[]
 }
 
 export class WornOnArm {
-  private readonly heights: Float32Array
+  readonly heights: Float32Array
   /** From where the bones put each vertex at rest to where it was drawn. */
   private readonly offset: Float32Array
+  /** Where each vertex was drawn, in the shared arm's space. */
   private readonly rest: Float32Array
+  readonly ring: number
   /** How much of the arm's turn each vertex takes. */
-  private readonly follows: Float32Array
+  readonly follows: Float32Array
   private readonly loose: Loose | null
+  private taut: number
+  /** Whether it is the arm's own skin. */
+  private readonly skin: boolean
+  /** The arm's own armpit, as a height on the shared arm. */
+  private readonly armpit: number
 
   constructor(
     manifest: VnextManifest,
@@ -113,6 +149,7 @@ export class WornOnArm {
     girth: ArmGirth,
   ) {
     const count = positions.length / 3
+    this.ring = part.ring!
     this.heights = new Float32Array(count)
     this.offset = new Float32Array(positions.length)
     this.rest = positions.slice()
@@ -123,39 +160,73 @@ export class WornOnArm {
       const y = positions[o + 1]!
       this.heights[v] = y
       restPose.bones.apply(this.rest, o, y)
-      // Skin runs into the shared hand at the wrist; a cuff stays where it was drawn.
-      const own = part.material === 'garment' ? 1 : 1 - smoothstep(-60, -8, y)
-      for (let z = 0; z < 3; z++) {
-        const off = (at[o + z]! - this.rest[o + z]!) * own
-        this.offset[o + z] = off
-        this.rest[o + z]! += off
-      }
+      for (let z = 0; z < 3; z++) this.offset[o + z] = at[o + z]! - this.rest[o + z]!
     }
+    // Skin runs into the shared hand at the wrist, the slower the further that is from where it was drawn: else its rings would be pushed through one another. A cuff stays where it was drawn.
+    let far = 0
+    if (part.material !== 'garment') this.heights.forEach((y, v) => far = Math.abs(y + 34) > 34 ? far : Math.max(far, Math.hypot(...this.offset.subarray(v * 3, v * 3 + 3))))
+    const from = INTO_HAND - clamp(far * INTO_HAND_OVER, 52, 320)
+    for (let v = 0; v < count; v++) {
+      const own = part.material === 'garment' ? 1 : 1 - smoothstep(from, INTO_HAND, this.heights[v]!)
+      for (let o = v * 3; o < v * 3 + 3; o++) this.rest[o]! += this.offset[o]! *= own
+    }
+    this.skin = part.role === 'arm'
+    this.taut = this.skin ? SKIN_TAUT : TAUT
+    const { shoulder, scale, opening } = manifest.arms[side]
+    this.armpit = Math.min(SHOULDER_Y + (opening.at(-1)![1] + shoulder[1]) / scale, UPPER + 220)
     this.follows = followsArm(manifest, part, this.rest)
     this.loose = part.role === 'sleeve' ? this.looseness(part.ring!, girth) : null
   }
 
   /** Every vertex with the arm so, in the shared arm's space, into `out`. */
   pose(arm: ResolvedArm, bones: ArmBones, out: Float32Array): void {
-    const { offset, rest, follows } = this
+    this.turn(arm, bones, out, 0, 0, out.length)
+    if (this.loose) this.hangLoose(this.loose, bones, out)
+  }
+
+  /** Goes round the shoulder just as the skin in it does: cloth that is told where that is lies on it, and is not drawn through it. */
+  asSkin(): void {
+    this.taut = SKIN_TAUT
+  }
+
+  get drawn(): Float32Array {
+    return this.rest
+  }
+
+  /** One ring of it so, as the arm alone has it, into `out` from `at` on. */
+  poseRing(arm: ResolvedArm, bones: ArmBones, r: number, out: Float32Array, at: number): void {
+    const size = this.ring * 3
+    this.turn(arm, bones, out, at, r * size, size)
+  }
+
+  private turn(arm: ResolvedArm, bones: ArmBones, out: Float32Array, at: number, first: number, size: number): void {
+    const { offset, rest, follows, taut } = this
     const { near } = arm
-    out.set(this.positions)
+    out.set(this.positions.subarray(first, first + size), at)
+    const wrung = bones.wring?.by ?? wrungBy(this.restPose.upper, bones.frame(UPPER))
     const { axis, angle } = turnBetween(this.restPose.upper, bones.frame(UPPER))
+    if (wrung !== 0) {
+      this.turnWrung(bones, out, at, first, size, near, wrung)
+      return
+    }
     const [kx, ky, kz] = axis
     const backCos = Math.cos(angle)
     const backSin = -Math.sin(angle)
-    for (let v = 0, o = 0; o < out.length; v++, o += 3) {
+    for (let n = 0; n < size; n += 3) {
+      const o = at + n
+      const f = first + n
+      const v = f / 3
       const g = follows[v]!
       if (g === 0) {
-        out[o] = rest[o]!
-        out[o + 1] = rest[o + 1]!
-        out[o + 2] = rest[o + 2]!
+        out[o] = rest[f]!
+        out[o + 1] = rest[f + 1]!
+        out[o + 2] = rest[f + 2]!
         continue
       }
       bones.apply(out, o, this.heights[v]!)
-      const x = out[o]! + offset[o]! * near
-      const y = out[o + 1]! + offset[o + 1]! * near
-      const z = out[o + 2]! + offset[o + 2]! * near
+      const x = out[o]! + offset[f]! * near
+      const y = out[o + 1]! + offset[f + 1]! * near
+      const z = out[o + 2]! + offset[f + 2]! * near
       if (g === 1) {
         out[o] = x
         out[o + 1] = y
@@ -166,18 +237,164 @@ export class WornOnArm {
       // the curve is what keeps its girth: turned back to rest, mixed there, and turned part of the way again.
       let d = (kx * x + ky * y + kz * z) * (1 - backCos)
       const h = 1 - g
-      const bx = rest[o]! * h + (x * backCos + (ky * z - kz * y) * backSin + kx * d) * g
-      const by = rest[o + 1]! * h + (y * backCos + (kz * x - kx * z) * backSin + ky * d) * g
-      const bz = rest[o + 2]! * h + (z * backCos + (kx * y - ky * x) * backSin + kz * d) * g
+      const bx = rest[f]! * h + (x * backCos + (ky * z - kz * y) * backSin + kx * d) * g
+      const by = rest[f + 1]! * h + (y * backCos + (kz * x - kx * z) * backSin + ky * d) * g
+      const bz = rest[f + 2]! * h + (z * backCos + (kx * y - ky * x) * backSin + kz * d) * g
       const c = Math.cos(angle * g)
       const s = Math.sin(angle * g)
       d = (kx * bx + ky * by + kz * bz) * (1 - c)
-      const curve = 1 - TAUT
-      out[o] = (bx * c + (ky * bz - kz * by) * s + kx * d) * curve + (rest[o]! * h + x * g) * TAUT
-      out[o + 1] = (by * c + (kz * bx - kx * bz) * s + ky * d) * curve + (rest[o + 1]! * h + y * g) * TAUT
-      out[o + 2] = (bz * c + (kx * by - ky * bx) * s + kz * d) * curve + (rest[o + 2]! * h + z * g) * TAUT
+      const curve = 1 - taut
+      out[o] = (bx * c + (ky * bz - kz * by) * s + kx * d) * curve + (rest[f]! * h + x * g) * taut
+      out[o + 1] = (by * c + (kz * bx - kx * bz) * s + ky * d) * curve + (rest[f + 1]! * h + y * g) * taut
+      out[o + 2] = (bz * c + (kx * by - ky * bx) * s + kz * d) * curve + (rest[f + 2]! * h + z * g) * taut
     }
-    if (this.loose) this.hangLoose(this.loose, bones, out)
+  }
+
+  /** How much of what the arm is wrung by has gone into it at a height: none at the armpit, all at the elbow. */
+  private wrungAt(y: number): number {
+    return smoothstep(this.armpit, ELBOW_Y, y)
+  }
+
+  /**
+   * The same for an arm turned so far about its own length that a ring drawn across that would close: both the arm and what it is
+   * drawn from are turned by what is too much, each its part, so that between them there is never more than the shoulder can take.
+   */
+  private turnWrung(bones: ArmBones, out: Float32Array, at: number, first: number, size: number, near: number, wrung: number): void {
+    const { offset, rest, follows, taut } = this
+    const from = unit(this.restPose.upper[1])
+    const now = bones.wring?.upper ?? bones.frame(UPPER)
+    const to = unit(now[1])
+    // The arm with none of what is too much in it.
+    const { axis, angle } = turnBetween(this.restPose.upper, now.map(v => rotate(v, ORIGIN, to, -wrung)) as Frame)
+    for (let n = 0; n < size; n += 3) {
+      const o = at + n
+      const f = first + n
+      const v = f / 3
+      const g = follows[v]!
+      const drawn: Vec3 = [rest[f]!, rest[f + 1]!, rest[f + 2]!]
+      if (g === 0) {
+        out.set(drawn, o)
+        continue
+      }
+      const share = this.wrungAt(this.heights[v]!)
+      const held = -wrung * (1 - share)
+      if (this.skin && held !== 0) this.keepShape(out, o, v, wrung)
+      if (this.skin && !bones.wring && held !== 0) out.set(rotate([out[o]!, out[o + 1]!, out[o + 2]!], ELBOW, UP, held), o)
+      bones.apply(out, o, this.heights[v]!)
+      const there: Vec3 = [out[o]! + offset[f]! * near, out[o + 1]! + offset[f + 1]! * near, out[o + 2]! + offset[f + 2]! * near]
+      const p = this.skin ? there : rotate(there, ORIGIN, to, held)
+      if (g === 1) {
+        out.set(p, o)
+        continue
+      }
+      const a = rotate(drawn, ORIGIN, from, wrung * share)
+      const back = rotate(p, ORIGIN, axis, -angle)
+      const curved = rotate([0, 1, 2].map(z => a[z]! * (1 - g) + back[z]! * g) as Vec3, ORIGIN, axis, angle * g)
+      for (let z = 0; z < 3; z++) out[o + z] = curved[z]! * (1 - taut) + (a[z]! * (1 - g) + p[z]! * g) * taut
+    }
+  }
+
+  /** How far an arm so is turned about its own length past what the shoulder takes; none if it is not. */
+  wringIn(bones: ArmBones): Wring | undefined {
+    const upper = bones.frame(UPPER)
+    const by = wrungBy(this.restPose.upper, upper)
+    return by === 0 ? undefined : { by, upper, held: y => -by * (1 - this.wrungAt(y)), kept: y => this.keptAt(y) }
+  }
+
+  /**
+   * How far each vertex faced the light as drawn, into `out`; of an arm that is wrung, what was drawn where it lies now. The light
+   * goes by where a side of the arm has come to, not by which side it is: else the wrung part would be in a shade of its own.
+   */
+  litAsDrawn(bones: ArmBones, light: Float32Array, out: Float32Array): boolean {
+    const wrung = bones.wring?.by ?? 0
+    if (wrung === 0 && !this.relit) return false
+    out.set(light)
+    this.relit = wrung !== 0
+    if (!this.relit) return true
+    this.round ??= this.angles()
+    for (let v = 0; v < light.length; v++) {
+      const held = bones.wring!.held(this.heights[v]!)
+      if (held !== 0) out[v] = this.readRound(light, v, held)
+    }
+    return true
+  }
+
+  /** How much of the arm's shape stays where it was at a height while its skin goes round: by some way down from the armpit, all of it. An arm is broader than it is deep, and would have a waist where it is half way round. */
+  private keptAt(y: number): number {
+    return smoothstep(0, KEPT, this.wrungAt(y))
+  }
+
+  private keepShape(out: Float32Array, o: number, v: number, wrung: number): void {
+    const { ring } = this
+    const first = Math.floor(v / ring) * ring
+    if (this.shaped.first !== first || this.shaped.wrung !== wrung) this.shape(first, wrung)
+    const k = this.shaped.by[v - first]!
+    out[o] = ELBOW[0] + (out[o]! - ELBOW[0]) * k
+    out[o + 2] = out[o + 2]! * k
+  }
+
+  /** By how much each vertex of a ring is brought out or in so that its shape stays where it was, and it as big round as before. */
+  private shape(first: number, wrung: number): void {
+    const { ring, positions } = this
+    const round = this.round ??= this.angles()
+    const by = new Float32Array(ring)
+    for (let i = 0; i < ring; i++) {
+      const v = first + i
+      const y = this.heights[v]!
+      const held = -wrung * (1 - this.wrungAt(y))
+      by[i] = 1 + (this.readRound(round.far, v, held) / round.far[v]! - 1) * this.keptAt(y)
+    }
+    let [was, is] = [0, 0]
+    for (let i = 0; i < ring; i++) {
+      const j = (i + 1) % ring
+      const [a, b] = [(first + i) * 3, (first + j) * 3]
+      const area = (positions[a]! - ELBOW[0]) * positions[b + 2]! - (positions[b]! - ELBOW[0]) * positions[a + 2]!
+      was += area
+      is += area * by[i]! * by[j]!
+    }
+    const whole = Math.sqrt(was / is) || 1
+    this.shaped = { first, wrung, by: by.map(k => k * whole) }
+  }
+
+  private shaped = { first: -1, wrung: 0, by: new Float32Array(0) }
+
+  /** Of numbers to a vertex, that on its ring where the vertex comes to if it is turned by `held`. */
+  private readRound(of: Float32Array, v: number, held: number): number {
+    const { ring } = this
+    const { angle, order } = this.round!
+    const r = Math.floor(v / ring) * ring
+    const whole = 2 * Math.PI
+    const at = angle[v]! + held
+    const to = at - whole * Math.floor(at / whole)
+    let j = 0
+    for (let end = ring; j < end;) {
+      const half = (j + end) >> 1
+      if (angle[order[r + half]!]! <= to) j = half + 1
+      else end = half
+    }
+    const [a, b] = [order[r + (j + ring - 1) % ring]!, order[r + j % ring]!]
+    const from = angle[a]! - (j === 0 ? whole : 0)
+    return of[a]! + (of[b]! - of[a]!) * (to - from) / (angle[b]! + (j === ring ? whole : 0) - from || 1)
+  }
+
+  private relit = false
+  /** Where round its ring each vertex lies, 0…2π, how far from the bone, and each ring's vertices in that order. */
+  private round: { angle: Float32Array, far: Float32Array, order: Uint16Array } | null = null
+
+  private angles(): { angle: Float32Array, far: Float32Array, order: Uint16Array } {
+    const { positions, ring } = this
+    const angle = new Float32Array(positions.length / 3)
+    const far = new Float32Array(angle.length)
+    const order = new Uint16Array(angle.length)
+    for (let r = 0; r < angle.length; r += ring) {
+      for (let i = r; i < r + ring; i++) {
+        const [x, z] = [positions[i * 3]! - ELBOW[0], positions[i * 3 + 2]!]
+        angle[i] = (Math.atan2(x, z) + 2 * Math.PI) % (2 * Math.PI)
+        far[i] = Math.hypot(x, z)
+      }
+      order.set(Array.from({ length: ring }, (_, i) => r + i).sort((a, b) => angle[a]! - angle[b]!), r)
+    }
+    return { angle, far, order }
   }
 
   /** How loose each ring of a sleeve is; null for a sleeve that fits all along. */
@@ -204,6 +421,7 @@ export class WornOnArm {
         return smoothstep(ELBOW_Y - reach, ELBOW_Y + reach, y)
       }),
       smoother,
+      spare: width.map((w, r) => clamp(1 - 1.15 * arm[r]! / w, 0, CLOSES)),
     }
   }
 
@@ -216,6 +434,8 @@ export class WornOnArm {
     const turned = this.restPose.fore.map(v => rotate(v, ORIGIN, upper.axis, upper.angle)) as Frame
     const fore = turnBetween(turned, bones.frame(FORE))
     const lifted = rotation(ORIGIN, upper.axis, upper.angle)
+    const wrung = wrungBy(this.restPose.upper, bones.frame(UPPER))
+    const from = unit(this.restPose.upper[1])
     const slid: Vec3 = [0, 0, 0]
     for (let r = 0; r < count; r++) {
       const along = alongRings(now, r)
@@ -226,19 +446,61 @@ export class WornOnArm {
       if (k === 0) continue
       const down = downFrom(along)
       const place = [0, 1, 2].map(z => now[z]![r]! + (down[z]! - hang[r]![z]!) * over[r]! + slid[z]!)
-      const turn = compose(rotation(ORIGIN, fore.axis, fore.angle * bend[r]!), lifted)
+      const all = compose(rotation(ORIGIN, fore.axis, fore.angle * bend[r]!), lifted)
+      const turn = wrung === 0 ? all : compose(all, rotation(ORIGIN, from, -wrung * (1 - this.wrungAt(this.heights[r * ring]!))))
+      const level = Math.hypot(...down)
+      const closes = k * loose.spare[r]! * Math.max(0, smoothstep(0.25, 0.8, level) - smoothstep(0.25, 0.8, Math.hypot(...hang[r]!)))
+      const under: Vec3 = level > 1e-3 ? [down[0] / level, down[1] / level, down[2] / level] : [0, -1, 0]
+      const beside = cross(along, under)
       for (let i = r * ring; i < (r + 1) * ring; i++) {
         const o = i * 3
         const x = this.rest[o]! - middles[0]![r]!
         const y = this.rest[o + 1]! - middles[1]![r]!
         const z = this.rest[o + 2]! - middles[2]![r]!
-        for (let c = 0; c < 3; c++) {
-          const at = turn[c * 4]! * x + turn[c * 4 + 1]! * y + turn[c * 4 + 2]! * z + place[c]!
-          out[o + c] = out[o + c]! * (1 - k) + at * k
-        }
+        const at = [0, 1, 2].map(c => turn[c * 4]! * x + turn[c * 4 + 1]! * y + turn[c * 4 + 2]! * z) as Vec3
+        const aside = closes * (at[0] * beside[0] + at[1] * beside[1] + at[2] * beside[2])
+        const below = closes * LONGER * (at[0] * under[0] + at[1] * under[1] + at[2] * under[2])
+        for (let c = 0; c < 3; c++) out[o + c] = out[o + c]! * (1 - k) + (at[c]! - aside * beside[c]! + below * under[c]! + place[c]!) * k
       }
     }
   }
+}
+
+function unit([x, y, z]: Vec3): Vec3 {
+  const l = Math.hypot(x, y, z) || 1
+  return [x / l, y / l, z / l]
+}
+
+/** By how much more than a shoulder can take the upper arm is turned about its own length, besides being lifted. */
+/** How far an upper arm so is lifted from how it was drawn, and turned about its own length past that, counted from the middle of all ways; in degrees. */
+export function turnOf(rest: Frame, now: Frame): { swing: number, turn: number } {
+  const from = unit(rest[1])
+  const to = unit(now[1])
+  const across = cross(from, to)
+  const size = Math.hypot(...across)
+  const swing = Math.atan2(size, from[0] * to[0] + from[1] * to[1] + from[2] * to[2])
+  const a = unit(size > 1e-6 ? rotate(rest[0], ORIGIN, unit(across), swing) : rest[0])
+  const b = unit(now[0])
+  const c = cross(a, b)
+  const turn = Math.atan2(c[0] * to[0] + c[1] * to[1] + c[2] * to[2], a[0] * b[0] + a[1] * b[1] + a[2] * b[2])
+  return { swing: swing / DEG, turn: (turn - 2 * Math.PI * Math.round((turn - MIDDLE) / (2 * Math.PI))) / DEG }
+}
+
+function wrungBy(rest: Frame, now: Frame): number {
+  const from = unit(rest[1])
+  const to = unit(now[1])
+  const across = cross(from, to)
+  const size = Math.hypot(...across)
+  const swing = Math.atan2(size, from[0] * to[0] + from[1] * to[1] + from[2] * to[2])
+  const a = unit(size > 1e-6 ? rotate(rest[0], ORIGIN, unit(across), swing) : rest[0])
+  const b = unit(now[0])
+  const c = cross(a, b)
+  const turn = Math.atan2(c[0] * to[0] + c[1] * to[1] + c[2] * to[2], a[0] * b[0] + a[1] * b[1] + a[2] * b[2])
+  const whole = 2 * Math.PI
+  const counted = turn - whole * Math.round((turn - MIDDLE) / whole)
+  const over = Math.abs(counted) - WRINGS
+  if (over <= 0) return 0
+  return Math.sign(counted) * (over + Math.min(WRINGS - LEFT, over * GIVES)) * (1 - smoothstep(...PARTS, Math.abs(counted - MIDDLE))) * smoothstep(...LIFTED, swing)
 }
 
 /** Where each vertex was drawn, in the shared arm's space: the arm at rest goes back exactly there. */
@@ -260,8 +522,10 @@ function whereDrawn(manifest: VnextManifest, side: VnextSide, positions: Float32
 /** How much of the arm's turn each vertex takes: none on the opening's line or inside it, all of it about an arm's width away. */
 function followsArm(manifest: VnextManifest, part: VnextPart, rest: Float32Array): Float32Array {
   const { shoulder, scale, width, opening } = manifest.arms[part.side!]
-  const line = opening.map(([x, y]) => [(x - shoulder[0]) / scale, (-y - shoulder[1]) / scale] as const)
-  const reach = FOLLOWS_BY * width / scale * (part.role === 'cape' ? CAPE_FOLLOWS : 1)
+  let line = opening.map(([x, y]) => [(x - shoulder[0]) / scale, (-y - shoulder[1]) / scale] as const)
+  // A sleeve hangs from the whole of its opening; the arm in it grows out of the body only down to its own armpit.
+  if (part.role === 'arm') line = above(line, line[0]![1] - ARMPIT * width / scale)
+  const reach = FOLLOWS_BY * width / scale * (part.role === 'cape' ? CAPE_FOLLOWS : part.role === 'arm' ? SHOULDER_FOLLOWS / FOLLOWS_BY : 1)
   const out = new Float32Array(rest.length / 3)
   const top = line[0]!
   const armpit = line.at(-1)!
@@ -291,6 +555,14 @@ function followsArm(manifest: VnextManifest, part: VnextPart, rest: Float32Array
     out[v] = smoothstep(0.12 * reach, reach, away)
   }
   return out
+}
+
+/** So much of a line that runs down as lies above a height. */
+function above(line: readonly (readonly [number, number])[], low: number): (readonly [number, number])[] {
+  const end = line.findIndex(([, y]) => y < low)
+  if (end <= 0) return [...line]
+  const [a, b] = [line[end - 1]!, line[end]!]
+  return [...line.slice(0, end), [a[0] + (b[0] - a[0]) * (low - a[1]) / (b[1] - a[1]), low]]
 }
 
 /** Each ring's middle, smoothed along the arm: x, y and z apart. */

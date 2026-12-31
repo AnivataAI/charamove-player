@@ -10,6 +10,7 @@ import { readHandMesh, readSurfaces } from './load'
 import { transform } from './math'
 import { FigureMotion } from './motion'
 import { headHold, holderOf, overDrawing } from './neck'
+import { OrnamentMotion } from './ornament'
 import { patchPose, standingPose } from './pose'
 import { STEP } from './strand'
 
@@ -113,6 +114,21 @@ test('it does not shiver as the head shakes, however long the frames are', () =>
   // As it would if a frame were held to steps of 1/144 second, now two and now three of them.
   const steps = (i: number) => Math.floor(i * 144 / 60 + 1e-6)
   assert.ok(shiver(60, i => i && (steps(i) - steps(i - 1)) / 144) > 0.1)
+})
+
+test('it hangs as good as plumb from a head that goes evenly along, in a package that is measured', () => {
+  const { manifest, surfaces } = made().motion
+  const { ornament } = manifest.parts.find(p => p.name === 'drop')!
+  const surface = surfaces.find(s => s.surface.part.name === 'drop')!.surface
+  const lag = (measured: boolean) => {
+    const hung = new OrnamentMotion({ ...ornament!, swing: { ...ornament!.swing!, solids: [] } }, surface, new Float32Array(surface.positions.length / 3), measured)
+    const [points, light] = [new Float32Array(surface.positions.length), new Float32Array(surface.positions.length / 3)]
+    for (let i = 0; i < 150; i++) hung.pose(new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 8 * i]), () => { throw new Error('on the head only') }, i && 1 / 30, undefined, points, light)
+    const [a, b] = [middle(points, 0, 8), middle(points, 8, 16)]
+    return Math.atan2(a[2] - b[2], a[1] - b[1]) / DEG
+  }
+  const [before, now] = [lag(false), lag(true)]
+  assert.ok(before > 3 && now > 0 && now < 1, `${before} ${now}`)
 })
 
 test('it swings after a quick turn, no further than it may, and comes to rest', () => {

@@ -22,6 +22,8 @@ export interface VnextArmPose {
    * palm, roll, swing.
    */
   fingers: number[][]
+  /** Whether thumb and first finger hold what cloth there is between their tips, from 0.5 up: it goes along till they let go. Without, they do not. */
+  holds?: number
 }
 
 /** Where a foot is from where it was drawn: it stays there whatever the body does. Nothing on a figure without legs. */
@@ -143,6 +145,7 @@ export function checkPose(pose: Readonly<VnextPose>): void {
     if (Math.hypot(...arm.elbow) < 1e-6) throw new VnextPackageError(`${side}.elbow`, 'This pose has an elbow at its shoulder')
     numbers(arm.forearm, 3, `${side}.forearm`)
     numbers([arm.twist, ...arm.wrist], 3, `${side}.wrist`)
+    numbers([arm.holds ?? 0], 1, `${side}.holds`)
     if (arm.fingers.length !== 5) throw new VnextPackageError(`${side}.fingers`, 'This pose needs five fingers')
     arm.fingers.forEach((finger, i) => {
       numbers(finger, i < 4 ? 4 : 6, `${side}.fingers[${i}]`)

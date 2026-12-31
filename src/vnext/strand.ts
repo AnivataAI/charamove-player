@@ -1,20 +1,28 @@
-// What hangs loose: ends of bands and locks of hair, each a line of points drawn after where it hung, late; and stiff
-// charms that swing from a pin. A frame is gone on by in even ticks of about STEP seconds: with ticks of always the same
+// What hangs loose: ends of bands and locks of hair, each a line of points drawn after where it hung, late. A frame is gone on by in even ticks of about STEP seconds: with ticks of always the same
 // length a frame of 1/60 second would have now two and now three of them, while the figure goes on as far in each, and
 // what hangs from it would shiver.
 
 import type { VnextManifest, VnextPart } from './format'
 import type { TrunkMotion } from './trunk'
+import { metreOf } from './charm'
 import { Lens } from './lens'
 import { clamp } from './math'
 
 /** What the motion of what hangs loose is told in, in seconds: six steps to a frame of a film. A frame may be any number of them, whole or not. */
 export const STEP = 1 / 144
-/** Speeds are told a film frame at a time: this many steps. */
-const STEPS_A_FRAME = 6
 
 const LOCK = { pinned: 9, pull: 0.06, pullAll: 0.0055, keep: 0.95, swing: 0.36, stretch: 0.95 }
 const END = { pinned: 2, pull: 0.03, pullAll: 0.0045, keep: 0.955, swing: 0.5, stretch: 0.93 }
+
+/**
+ * What stops a line is told against what it is held by, which takes it along; but in packages as before, against the
+ * picture. What of that the air does is told by itself: it leans back as something hung that goes evenly on through still
+ * air, by half of what a cubic metre of air weighs, against so many kilograms for each square metre of a lock. The latter
+ * is a guess, not measured.
+ */
+const AIR = 0.6 / 0.3
+/** Falling, in metres a second each second. */
+const GRAVITY = 9.8
 
 /** How many ticks `steps` are gone on by in, none longer than a step. */
 function ticksOf(steps: number): number {
@@ -38,16 +46,29 @@ export class StrandMotion {
   private readonly last: Float64Array
   /** Between neighbours, between every other point, and along the line from where it is held. */
   private readonly length: number[]
+  private readonly lens: Lens
+  private readonly offsetX: number
   private readonly length2: number[]
   private readonly along: number[]
   private readonly depth: number[]
   private started = false
+  /** How far it leans in air, of what it hangs down, for each pixel a step it goes and those again; -1 in packages as before. */
+  private readonly air: number
+  /** How far what holds it goes a step. */
+  private readonly went = new Float64Array(3)
+  /** Where each vertex stands beside its place on the line to be seen where it was drawn: across the ribbon, and up. */
+  private seen?: Float64Array
+  /** How much nearer each vertex is than the package has it. */
+  private lift: Float32Array | null = null
 
   constructor(manifest: VnextManifest, private readonly part: VnextPart, private readonly trunk: TrunkMotion) {
+    this.lens = new Lens(manifest)
+    this.offsetX = manifest.drawing.offsetX
+    const { lens } = this
     const { rows, line, from } = part.strand!
     this.count = rows
     this.feel = from === 'head' ? LOCK : END
-    const lens = new Lens(manifest)
+    this.air = manifest.garmentsOnTrial ? AIR / GRAVITY / (metreOf(manifest) * STEP) ** 2 : -1
     this.rest = Float64Array.from(line.flatMap(([x, y, z]) => [...lens.place(x + manifest.drawing.offsetX, y, z), z]))
     const far = (i: number, j: number) => Math.hypot(this.rest[i * 3]! - this.rest[j * 3]!, this.rest[i * 3 + 1]! - this.rest[j * 3 + 1]!, this.rest[i * 3 + 2]! - this.rest[j * 3 + 2]!)
     this.length = line.map((_, i) => i > 0 ? far(i, i - 1) : 0)
@@ -63,6 +84,12 @@ export class StrandMotion {
     this.last = new Float64Array(rows * 3)
   }
 
+  /** Brings each vertex of the ribbon so much nearer; it is still seen where it was drawn. */
+  raise(lift: Float32Array | null): void {
+    this.lift = lift
+    this.seen = undefined
+  }
+
   /** Lets the line hang still wherever it is held next. */
   reset(): void {
     this.started = false
@@ -76,8 +103,13 @@ export class StrandMotion {
       this.before.set(this.goal)
       this.points.set(this.goal)
       this.speed.fill(0)
+      this.went.fill(0)
     }
     const ticks = ticksOf(steps)
+    if (this.air > 0 && ticks > 0) {
+      const o = (this.feel.pinned - 1) * 3
+      for (let z = 0; z < 3; z++) this.went[z] = (this.goal[o + z]! - this.before[o + z]!) / steps
+    }
     for (let s = 1; s <= ticks; s++) this.step(s / ticks, steps / ticks, wind)
     if (ticks > 0) this.before.set(this.goal)
     // A frame of no time still takes along what is held.
@@ -95,12 +127,16 @@ export class StrandMotion {
     this.before.set(this.goal)
     this.points.set(points)
     this.speed.fill(0)
+    this.went.fill(0)
     this.started = true
   }
 
   /** Goes on by `h` of a step, by the end of which what it hangs from is `t` of the way from the last frame to this. */
   private step(t: number, h: number, wind: number): void {
-    const { count: n, points: p, speed, last, goal, before, feel } = this
+    const { count: n, points: p, speed, last, goal, before, feel, went } = this
+    const [x, y, w] = went as unknown as readonly [number, number, number]
+    const fast = Math.sqrt(x * x + y * y + w * w)
+    const leans = this.air > 0 ? this.air * fast / Math.sqrt(1 + (this.air * fast * fast) ** 2) : 0
     const pinned = feel.pinned
     const keep = feel.keep ** h
     last.set(p)
@@ -117,10 +153,13 @@ export class StrandMotion {
       }
       const a = (i - pinned + 1) / (n - pinned)
       const pull = feel.pull * (1 - a) ** 2 + feel.pullAll
-      speed[o] = speed[o]! * keep + ((gx - p[o]!) * pull + wind * a * 0.05) * h
-      speed[o + 1] = speed[o + 1]! * keep + (gy - p[o + 1]!) * pull * h
-      speed[o + 2] = speed[o + 2]! * keep + (gz - p[o + 2]!) * pull * h
-      for (let z = 0; z < 3; z++) p[o + z]! += clamp(speed[o + z]!, -9, 9) * h
+      const back = h + this.along[i]! * leans
+      speed[o] = x + (speed[o]! - x) * keep + ((gx - p[o]! - x * back) * pull + wind * a * 0.05) * h
+      speed[o + 1] = y + (speed[o + 1]! - y) * keep + (gy - p[o + 1]! - y * back) * pull * h
+      speed[o + 2] = w + (speed[o + 2]! - w) * keep + (gz - p[o + 2]! - w * back) * pull * h
+      p[o]! += (x + clamp(speed[o]! - x, -9, 9)) * h
+      p[o + 1]! += (y + clamp(speed[o + 1]! - y, -9, 9)) * h
+      p[o + 2]! += (w + clamp(speed[o + 2]! - w, -9, 9)) * h
       const dx = p[o]! - gx
       const dy = p[o + 1]! - gy
       const dz = p[o + 2]! - gz
@@ -148,9 +187,10 @@ export class StrandMotion {
     }
     // A point goes on no faster than it was let go.
     for (let i = pinned * 3; i < n * 3; i++) {
-      const went = (p[i]! - last[i]!) / h
-      const v = speed[i]!
-      speed[i] = went * v <= 0 ? went * 0.4 : Math.sign(v) * Math.min(Math.abs(v), Math.abs(went))
+      const along = went[i % 3]!
+      const gone = (p[i]! - last[i]!) / h - along
+      const v = speed[i]! - along
+      speed[i] = along + (gone * v <= 0 ? gone * 0.4 : Math.sign(v) * Math.min(Math.abs(v), Math.abs(gone)))
     }
   }
 
@@ -197,11 +237,26 @@ export class StrandMotion {
     }
   }
 
+  /** What lies nearer to the viewer than the line looks farther out from the middle of the picture: it is put that much closer in. */
+  private seenAsDrawn(across: Float32Array): Float64Array {
+    const { rows, columns, line } = this.part.strand!
+    const seen = new Float64Array(rows * columns * 2)
+    for (let v = 0; v < rows * columns; v++) {
+      const i = Math.floor(v / columns)
+      const [x, y, z] = line[i]!
+      const [atX, atY] = this.lens.place(x + this.offsetX + across[v * 3]!, y, z + across[v * 3 + 2]! + (this.lift?.[v] ?? 0))
+      seen[v * 2] = atX - this.rest[i * 3]!
+      seen[v * 2 + 1] = atY - this.rest[i * 3 + 1]!
+    }
+    return seen
+  }
+
   /** The ribbon's vertices along the line, into `out`: it is as wide as drawn and turns with the line. */
   ribbon(across: Float32Array, yaw: number, out: Float32Array): void {
     const { rows, columns } = this.part.strand!
     const wx = Math.cos(yaw)
     const wz = -Math.sin(yaw)
+    const seen = this.seen ??= this.seenAsDrawn(across)
     for (let i = 0; i < rows; i++) {
       const a = Math.max(0, i - 1) * 3
       const b = Math.min(rows - 1, i + 1) * 3
@@ -230,10 +285,10 @@ export class StrandMotion {
       }
       for (let j = 0; j < columns; j++) {
         const o = (i * columns + j) * 3
-        const off = across[o]!
-        const depth = across[o + 2]!
+        const off = seen[(i * columns + j) * 2]!
+        const depth = across[o + 2]! + (this.lift?.[i * columns + j] ?? 0)
         out[o] = this.points[i * 3]! + dx * off + depth * Math.sin(yaw)
-        out[o + 1] = this.points[i * 3 + 1]! + dy * off
+        out[o + 1] = this.points[i * 3 + 1]! + dy * off + seen[(i * columns + j) * 2 + 1]!
         out[o + 2] = this.points[i * 3 + 2]! + dz * off + depth * Math.cos(yaw)
       }
     }
@@ -246,49 +301,4 @@ function direction(p: Float64Array, a: number, b: number): [number, number, numb
   const z = p[b + 2]! - p[a + 2]!
   const l = Math.sqrt(x * x + y * y + z * z) || 1
   return [x / l, y / l, z / l]
-}
-
-/** A charm on its pin: how far it swings across and out, driven by how the pin moves. */
-export class CharmMotion {
-  /** Radians, across the picture and toward the viewer. */
-  across = 0
-  out = 0
-  private acrossSpeed = 0
-  private outSpeed = 0
-  private pin: [number, number] | null = null
-  private moved = 0
-
-  reset(): void {
-    this.across = this.out = this.acrossSpeed = this.outSpeed = this.moved = 0
-    this.pin = null
-  }
-
-  advance(pinX: number, pinZ: number, steps: number): void {
-    if (steps <= 0) {
-      this.pin ??= [pinX, pinZ]
-      return
-    }
-    if (this.pin) {
-      // How far the pin goes in a film frame, whatever the frame.
-      const a = STEPS_A_FRAME / steps
-      const mx = (pinX - this.pin[0]) * a
-      const mz = (pinZ - this.pin[1]) * a
-      const ticks = ticksOf(steps)
-      const h = steps / ticks
-      for (let s = 0; s < ticks; s++) {
-        this.acrossSpeed = this.acrossSpeed * 0.985 ** h - (this.across * 0.012 + (mx - this.moved) * 0.0011 * a) * h
-        this.across = clamp(this.across + this.acrossSpeed * h, -0.32, 0.32)
-        this.outSpeed = this.outSpeed * 0.98 ** h + (Math.abs(mz) * 0.0004 - this.out * 0.012) * h
-        this.out += this.outSpeed * h
-      }
-      this.moved = mx
-    }
-    this.pin = [pinX, pinZ]
-  }
-
-  place(across: number, out: number): void {
-    this.reset()
-    this.across = across
-    this.out = out
-  }
 }

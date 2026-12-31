@@ -6,6 +6,8 @@
 export type { HeadPainter, VnextFace, VnextHead } from './face'
 export type { VnextArm, VnextHandManifest, VnextManifest, VnextPart } from './format'
 export { readVnextHandManifest, readVnextManifest, VNEXT_FORMAT, VNEXT_HAND_FORMAT, VNEXT_VERSION, VnextPackageError } from './format'
+export type { VnextUnread } from './garment'
+export { unreadGarments, unreadInWords } from './garment'
 export type { VnextFigure, VnextHand } from './load'
 export { closeVnext, loadVnextFigure, loadVnextHand } from './load'
 export type { VnextFrame, VnextPlayerOptions } from './player'

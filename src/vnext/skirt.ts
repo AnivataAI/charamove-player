@@ -1,11 +1,16 @@
 // The skirt: a net hung from the waist. It wants to hang as it was drawn, comes after the hips late, and lies on the
 // legs. The surface itself is carried by the net: only how far each of its points is from where it was drawn.
 
+import type { Fabric } from './cloth'
 import type { VnextManifest, VnextSide } from './format'
 import type { Hips, LegLine, LegPose, LegsMotion } from './legs'
 import type { Turn, Vec3 } from './math'
+import { HangingCloth } from './cloth'
+import { rowsOf, shareAlong, turnedNet } from './clothskin'
+import { tall } from './garment'
 import { ringAt } from './legs'
 import { clamp, DEG, minus, plus, smoothstep, transform, turnBack, turned, turnThen, unit } from './math'
+import { RoundHips } from './roundhips'
 import { STEP } from './strand'
 
 /** The net's rows at most; across it has a point to every other vertex of a ring. */
@@ -22,7 +27,7 @@ const EDGE = 4
 /** Where between two of them it is looked at. */
 const ALONG = [0.5, 0.25, 0.75]
 /** What a wind of 1 does to its hem. */
-const WIND = 900
+export const WIND = 900
 /** Numbers to a capsule: from, its way, that way's length squared, the radius there and how much it grows; its lowest and highest y, and its greatest radius. */
 const CAPSULE = 12
 
@@ -43,7 +48,8 @@ class RoundLegs {
       const halves: number[] = []
       this.off.push(heights.map((y, r) => {
         const box = [0, 2].map((axis) => {
-          let [low, high] = [Infinity, -Infinity]
+          let low = Infinity
+          let high = -Infinity
           for (let i = r * ring[side]; i < (r + 1) * ring[side]; i++) {
             low = Math.min(low, surfaces[side][i * 3 + axis]!)
             high = Math.max(high, surfaces[side][i * 3 + axis]!)
@@ -53,7 +59,9 @@ class RoundLegs {
         halves.push(Math.max(box[0]![1], box[1]![1]))
         return [box[0]![0] - legs.middleAt(side, y)[0], 0, box[1]![0]]
       }))
-      const [hip, knee, ankle] = [bone.hip[1], bone.knee[1], bone.ankle[1]]
+      const hip = bone.hip[1]
+      const knee = bone.knee[1]
+      const ankle = bone.ankle[1]
       const reach = legs.kneeReach(side)
       const pieces = bone.thigh.length - 1
       const ys = [
@@ -80,7 +88,19 @@ class RoundLegs {
     this.capsules = new Float64Array(this.count * CAPSULE)
   }
 
-  pose(lines: readonly LegLine[], hips: Hips): this {
+  /** The capsules of the pose before, for what is worked out between the two; and those between. */
+  private before: Float64Array | null = null
+  private now: Float64Array | null = null
+
+  /** Has them stand a `share` of the way from the last pose() to this one. */
+  between(share: number): void {
+    const { capsules: c, before, now } = this
+    if (!before || !now) return
+    for (let o = 0; o < c.length; o++) c[o] = before[o]! + (now[o]! - before[o]!) * share
+  }
+
+  pose(lines: readonly LegLine[], hips: Hips, keep = false): this {
+    if (keep) this.before = (this.now ?? this.capsules).slice()
     let o = 0
     for (const [side, ends] of this.ends.entries()) {
       const { points, turns } = lines[side]!
@@ -100,6 +120,7 @@ class RoundLegs {
         last = { at, half }
       }
     }
+    if (keep) this.now = this.capsules.slice()
     return this
   }
 
@@ -199,8 +220,10 @@ class RoundLegs {
 }
 
 /** What moves the skirt in a frame. */
-export interface SkirtDrive { hips: Hips, legs: readonly [LegPose, LegPose], lines: readonly [LegLine, LegLine], wind: number }
+export interface SkirtDrive { hips: Hips, legs: readonly [LegPose, LegPose], lines: readonly [LegLine, LegLine], wind: number, turn?: number, middle?: number }
 
+/** The net keeps this much off the hips, of how far they reach: it is straight between its points, and they are round. */
+const OFF_HIPS = 1.03
 export class SkirtMotion {
   /** Points of the net round it, and its rows. */
   private readonly across: number
@@ -241,15 +264,30 @@ export class SkirtMotion {
   private readonly up: Float32Array
   private readonly pushed: Uint8Array
   private readonly aim = new Float64Array(3)
+  /** The skirt as a piece of cloth, if it is told of which. */
+  readonly cloth: HangingCloth | null = null
+  private readonly hangsOn: Float64Array
+  /** The hips under it, and how far out from them each point of the net, and of the surface, may not come nearer than. */
+  private readonly hips: RoundHips | null = null
+  private readonly onHips: Float64Array | null = null
+  private readonly fineOnHips: Float64Array | null = null
+  /** Each vertex from where the net alone would have it, as drawn, for those that are not on it: that turns with the cloth there. */
+  private readonly offNet: Float32Array | null = null
+  private readonly turnedBy: Float64Array | null = null
+  /** How high the joints of the hips are, the lower of them. What was drawn above lies on the hips, which it goes with: a thigh is round at its top, and gives way there. */
+  private readonly joint: number
+  /** How far from one point of the net to the next round the vertex between them is, 0…1. */
+  private readonly beside: Float64Array | null = null
 
   /** How far the cloth is from hanging as drawn, in degrees of a swing from the waist. */
   swung = 0
 
-  constructor(manifest: VnextManifest, private readonly motion: LegsMotion, private readonly positions: Float32Array, private readonly ring: number, surfaces: readonly [Float32Array, Float32Array], rings: readonly [number, number], still: Omit<SkirtDrive, 'wind'>) {
+  constructor(manifest: VnextManifest, private readonly motion: LegsMotion, private readonly positions: Float32Array, private readonly ring: number, surfaces: readonly [Float32Array, Float32Array], rings: readonly [number, number], still: Omit<SkirtDrive, 'wind'>, fabric?: Fabric, pelvis?: Float32Array) {
     this.waist = -manifest.legs!.waist
+    this.joint = Math.min(motion.bones[0].hip[1], motion.bones[1].hip[1])
     const rows = positions.length / 3 / ring
     this.across = ring / 2
-    this.rows = Math.min(MOST_ROWS, rows)
+    this.rows = Math.min(fabric ? rowsOf(positions, ring) : MOST_ROWS, rows)
     this.ringOf = Array.from({ length: this.rows }, (_, k) => Math.round(k * (rows - 1) / (this.rows - 1)))
     const count = this.rows * this.across
     this.rest = new Float64Array(count * 3)
@@ -261,10 +299,14 @@ export class SkirtMotion {
 
     this.round = new RoundLegs(motion, surfaces, rings).pose(still.lines, still.hips)
     const room = (p: ArrayLike<number>, o: number) => Math.max(-60, this.round.outside(p[o]!, p[o + 1]!, p[o + 2]!))
-    this.room = Float64Array.from({ length: count }, (_, i) => Math.min(5, room(this.rest, i * 3)))
+    // Cloth is straight from one point of its net to the next: over a round leg it must lie off it by as much as that cuts off.
+    const thick = Math.min(...motion.bones.map(b => Math.min(...b.thigh)))
+    const cuts = (i: number) => fabric ? Math.max(this.hoop[i]!, this.hoop[i % this.across ? i - 1 : i - 1 + this.across]!) ** 2 / (8 * thick) : 0
+    this.room = Float64Array.from({ length: count }, (_, i) => Math.min(5 + cuts(i), room(this.rest, i * 3)))
     this.fine = Float32Array.from({ length: positions.length / 3 }, (_, v) => Math.min(3, room(positions, v * 3)))
 
-    const [hipY, kneeY] = [motion.middle[1], (motion.bones[0].knee[1] + motion.bones[1].knee[1]) / 2]
+    const hipY = motion.middle[1]
+    const kneeY = (motion.bones[0].knee[1] + motion.bones[1].knee[1]) / 2
     const hold = (y: number) => smoothstep(0, 0.5, (hipY - y) / (hipY - kneeY))
     this.hold = Float64Array.from({ length: count }, (_, i) => hold(this.rest[i * 3 + 1]!))
     this.fineHold = Float32Array.from({ length: positions.length / 3 }, (_, v) => hold(positions[v * 3 + 1]!))
@@ -284,6 +326,45 @@ export class SkirtMotion {
       const t = (r - this.ringOf[row]!) / (this.ringOf[row + 1]! - this.ringOf[row]!)
       return { row, share: r / (rows - 1) * (this.rows - 1), weights: curve(t) }
     })
+    this.hangsOn = new Float64Array(fabric ? count * 3 : 0)
+    if (!fabric) return
+    if (pelvis) {
+      const hips = this.hips = new RoundHips(pelvis)
+      hips.pose(still.hips.affine)
+      hips.pose(still.hips.affine)
+      hips.between(1)
+      this.onHips = Float64Array.from({ length: count }, (_, i) => Math.min(OFF_HIPS, hips.drawn(this.rest[i * 3]!, this.rest[i * 3 + 1]!, this.rest[i * 3 + 2]!)))
+      this.fineOnHips = Float64Array.from({ length: positions.length / 3 }, (_, v) => Math.min(1, hips.drawn(positions[v * 3]!, positions[v * 3 + 1]!, positions[v * 3 + 2]!)))
+    }
+    this.cloth = this.hung(fabric, manifest.landmarks.chin)
+    this.turnedBy = new Float64Array(count * 9)
+    this.beside = Float64Array.from({ length: count }, (_, i) => shareAlong(this.rest, i, this.next(i), positions, this.vertexOf(i) + 1))
+    this.offNet = Float32Array.from(positions)
+    this.widen(this.rest)
+    for (let v = 0; v < positions.length / 3; v++) {
+      const { row, weights } = this.between[Math.floor(v / ring)]!
+      for (let n = 0; n < 4; n++) {
+        const from = (clamp(row - 1 + n, 0, this.rows - 1) * ring + v % ring) * 3
+        for (let z = 0; z < 3; z++) this.offNet[v * 3 + z]! -= weights[n]! * this.wide[from + z]!
+      }
+    }
+  }
+
+  /** The skirt as a piece of hanging cloth (cloth.ts), out of the legs. */
+  private hung(fabric: Fabric, chin: number): HangingCloth {
+    const { across, rows, rest, round, room, lifted, goal, hold, joint, motion: { bones } } = this
+    const metre = (-chin - (bones[0].ankle[1] + bones[1].ankle[1]) / 2) / tall(!!fabric.of)
+    return new HangingCloth({ across, rows, closed: true, rest, metre }, fabric, {
+      at: (share) => {
+        round.between(share)
+        this.hips?.between(share)
+      },
+      push: (p, o, i) => {
+        const up = lifted[i]!
+        const hips = this.hips?.push(p, o, this.onHips![i]!) ?? false
+        return round.push(p, o, room[i]! + 7 * up - Math.max(0, rest[o + 1]! - joint), up > 0.1 ? goal : null, o, smoothstep(0.1, 0.4, up) * hold[i]!) || hips
+      },
+    })
   }
 
   /** The vertex of the surface that a point of the net was taken from. */
@@ -298,10 +379,15 @@ export class SkirtMotion {
   /** Lets it hang still wherever the hips are next. */
   reset(): void {
     this.started = false
+    this.cloth?.reset()
+  }
+
+  get fickle(): object[] {
+    return [this, this.round, ...this.cloth ? [this.cloth] : [], ...this.hips ? [this.hips] : []]
   }
 
   get state(): Float64Array {
-    return this.points
+    return this.cloth?.points ?? this.points
   }
 
   /** Where the cloth wants to be: the front goes up with a thigh that comes forward, the back with one that goes back, the side with one that goes out. The far side of a leg that leaves just hangs. */
@@ -338,7 +424,10 @@ export class SkirtMotion {
       raise *= below
       spread *= below
       // Raised about the hips' line, then spread to the side.
-      const [ca, sa, cs, ss] = [Math.cos(raise), -Math.sin(raise), Math.cos(spread), Math.sin(spread)]
+      const ca = Math.cos(raise)
+      const sa = -Math.sin(raise)
+      const cs = Math.cos(spread)
+      const ss = Math.sin(spread)
       const y1 = (py - hipY) * ca - pz * sa
       const z1 = (py - hipY) * sa + pz * ca
       const x2 = (px - x0) * cs - y1 * ss + x0
@@ -351,11 +440,31 @@ export class SkirtMotion {
   }
 
   /** Goes on by `steps` (strand.ts STEP), or with `stored` stands as it did in a frame; and puts the surface into `out`. */
-  advance(drive: SkirtDrive, steps: number, out: Float32Array, stored?: ArrayLike<number>): void {
+  advance(drive: SkirtDrive, steps: number, out: Float32Array, stored?: ArrayLike<number>, seconds = 0): void {
     const { rest, goal, goalBefore, points, before, across } = this
     const lift = this.lifting(drive)
     for (let i = 0; i < this.lifted.length; i++) this.lifted[i] = lift(rest[i * 3]!, rest[i * 3 + 1]!, rest[i * 3 + 2]!, goal, i * 3)
-    this.round.pose(drive.lines, drive.hips)
+    this.round.pose(drive.lines, drive.hips, this.cloth !== null)
+    this.hips?.pose(drive.hips.affine)
+    if (this.cloth) {
+      const { hips: { affine: [a, b, c, d, e, f, g, h, i, j, k, l] }, wind, turn = 0, middle = this.motion.middle[0] } = drive
+      const at = this.hangsOn
+      for (let o = 0; o < at.length; o += 3) {
+        const x = rest[o]!
+        const y = rest[o + 1]!
+        const z = rest[o + 2]!
+        at[o] = a! * x + b! * y + c! * z + d!
+        at[o + 1] = e! * x + f! * y + g! * z + h!
+        at[o + 2] = i! * x + j! * y + k! * z + l!
+      }
+      const to = { goal: at, turn, middle, wind: wind * WIND }
+      if (stored) this.cloth.restore(to, stored)
+      else this.cloth.advance(to, seconds)
+      this.round.between(1)
+      this.hips?.between(1)
+      this.surface(drive.hips, lift, out)
+      return
+    }
     const hipsAt = plus(this.motion.middle, drive.hips.by)
     if (stored) {
       points.set(stored)
@@ -415,7 +524,8 @@ export class SkirtMotion {
       const r = Math.floor(i / across) / (rows - 1)
       const pull = (34 + 260 * (1 - r) ** 3) * (1 - 0.55 * lifted[i]!)
       const kept = keep ?? Math.exp(-(5.5 + 7 * (1 - r)) * h)
-      const [blown, fall] = [wind * r * WIND, lifted[i]! * r * FALL]
+      const blown = wind * r * WIND
+      const fall = lifted[i]! * r * FALL
       for (let z = 0; z < 3; z++) {
         const o = i * 3 + z
         const x = p[o]!
@@ -465,7 +575,9 @@ export class SkirtMotion {
       }
       for (let i = across; i < count; i++) {
         const o = i * 3
-        const [x, y, z] = [p[o]!, p[o + 1]!, p[o + 2]!]
+        const x = p[o]!
+        const y = p[o + 1]!
+        const z = p[o + 2]!
         const up = lifted[i]!
         if (!round.push(p, o, room[i]! + 7 * up, up > 0.1 ? goal : null, o, smoothstep(0.1, 0.4, up) * this.hold[i]!)) continue
         // It does not fly off by what it was pushed.
@@ -518,30 +630,40 @@ export class SkirtMotion {
     }
   }
 
+  /** Each row of the net at every vertex of a ring: half of them lie on the net, the others half way between two of its points. */
+  private widen(net: Float64Array): void {
+    const { across, rows, ring, wide, beside } = this
+    const half = curve(0.5)
+    for (let row = 0; row < rows; row++) {
+      for (let j = 0; j < ring; j++) {
+        const c = j >> 1
+        for (let z = 0; z < 3; z++) {
+          const at = (k: number) => net[(row * across + (c + k + across) % across) * 3 + z]!
+          // Cloth is straight from one thread to the next, and what was drawn between them turns with it (offNet); a curve there would draw it long at a crease.
+          wide[(row * ring + j) * 3 + z] = j % 2 === 0 ? at(0) : beside ? at(0) + (at(1) - at(0)) * beside[row * across + c]! : half[0]! * at(-1) + half[1]! * at(0) + half[2]! * at(1) + half[3]! * at(2)
+        }
+      }
+    }
+  }
+
   /** The surface from the net. */
   private surface(hips: Hips, lift: ReturnType<SkirtMotion['lifting']>, out: Float32Array): void {
     const { rest, points, moved, across, rows, ring, wide, positions, lifted, round, aim } = this
     const back: Turn = turnBack(hips.turn)
     for (let o = 0; o < points.length; o += 3) {
       const at = transform(hips.affine, rest[o]!, rest[o + 1]!, rest[o + 2]!)
-      const d = turned(back, [points[o]! - at[0], points[o + 1]! - at[1], points[o + 2]! - at[2]])
+      const loose = this.cloth?.moved
+      const d = turned(back, loose ? [loose[o]!, loose[o + 1]!, loose[o + 2]!] : [points[o]! - at[0], points[o + 1]! - at[1], points[o + 2]! - at[2]])
       moved.set(d, o)
     }
-    this.soften()
+    // Cloth bends as far as it does by itself; this would make it shorter there.
+    if (!this.cloth) this.soften()
     let most = 0
     for (let o = 0; o < moved.length; o += 3) most = Math.max(most, Math.hypot(moved[o]!, moved[o + 1]!, moved[o + 2]!))
     this.swung = most / (this.drop || 1) / DEG
-    // Each row of the net at every vertex of a ring: half of them lie on the net, the others half way between two of its points.
-    const half = curve(0.5)
-    for (let row = 0; row < rows; row++) {
-      for (let j = 0; j < ring; j++) {
-        const c = j >> 1
-        for (let z = 0; z < 3; z++) {
-          const at = (k: number) => moved[(row * across + (c + k + across) % across) * 3 + z]!
-          wide[(row * ring + j) * 3 + z] = j % 2 === 0 ? at(0) : half[0]! * at(-1) + half[1]! * at(0) + half[2]! * at(1) + half[3]! * at(2)
-        }
-      }
-    }
+    this.widen(moved)
+    const turns = this.cloth && !this.cloth.home ? turnedNet(this.cloth.net, moved, this.turnedBy!) : null
+    const off = this.offNet
     const [a, b, c, d, e, f, g, h, i, j, k, l] = hips.affine
     for (let r = 0; r < this.between.length; r++) {
       const { row, share, weights } = this.between[r]!
@@ -553,14 +675,29 @@ export class SkirtMotion {
       for (let n = 0; n < ring; n++) {
         const o = (r * ring + n) * 3
         const m = n * 3
-        const x = positions[o]! + w0 * wide[r0 + m]! + w1 * wide[r1 + m]! + w2 * wide[r2 + m]! + w3 * wide[r3 + m]!
-        const y = positions[o + 1]! + w0 * wide[r0 + m + 1]! + w1 * wide[r1 + m + 1]! + w2 * wide[r2 + m + 1]! + w3 * wide[r3 + m + 1]!
-        const z = positions[o + 2]! + w0 * wide[r0 + m + 2]! + w1 * wide[r1 + m + 2]! + w2 * wide[r2 + m + 2]! + w3 * wide[r3 + m + 2]!
+        let x = positions[o]! + w0 * wide[r0 + m]! + w1 * wide[r1 + m]! + w2 * wide[r2 + m]! + w3 * wide[r3 + m]!
+        let y = positions[o + 1]! + w0 * wide[r0 + m + 1]! + w1 * wide[r1 + m + 1]! + w2 * wide[r2 + m + 1]! + w3 * wide[r3 + m + 1]!
+        let z = positions[o + 2]! + w0 * wide[r0 + m + 2]! + w1 * wide[r1 + m + 2]! + w2 * wide[r2 + m + 2]! + w3 * wide[r3 + m + 2]!
+        if (turns && off && Math.abs(off[o]!) + Math.abs(off[o + 1]!) + Math.abs(off[o + 2]!) > 0.05) {
+          const u = off[o]!
+          const v = off[o + 1]!
+          const w = off[o + 2]!
+          const side = n % 2 === 0 ? 0 : this.beside![above * across + (n >> 1)]!
+          const next = ((n >> 1) + 1) % across
+          for (const [q, by] of [[above * across + (n >> 1), (1 - t) * (1 - side)], [above * across + next, (1 - t) * side], [(above + 1) * across + (n >> 1), t * (1 - side)], [(above + 1) * across + next, t * side]] as const) {
+            if (by === 0) continue
+            const m9 = q * 9
+            x += by * (turns[m9]! * u + turns[m9 + 1]! * v + turns[m9 + 2]! * w)
+            y += by * (turns[m9 + 3]! * u + turns[m9 + 4]! * v + turns[m9 + 5]! * w)
+            z += by * (turns[m9 + 6]! * u + turns[m9 + 7]! * v + turns[m9 + 8]! * w)
+          }
+        }
         out[o] = a! * x + b! * y + c! * z + d!
         out[o + 1] = e! * x + f! * y + g! * z + h!
         out[o + 2] = i! * x + j! * y + k! * z + l!
         this.pushed[r * ring + n] = 0
         this.up[r * ring + n] = 0
+        if (this.hips && !this.cloth!.home) this.hips.push(out, o, this.fineOnHips![r * ring + n]!)
         if (!below) continue
         const left = n >> 1
         const right = (left + 1) % across
@@ -568,7 +705,7 @@ export class SkirtMotion {
         const up = (lifted[above * across + left]! * (1 - u) + lifted[above * across + right]! * u) * (1 - t) + (lifted[(above + 1) * across + left]! * (1 - u) + lifted[(above + 1) * across + right]! * u) * t
         if (up > 0.1) lift(positions[o]!, positions[o + 1]!, positions[o + 2]!, aim, 0)
         this.up[r * ring + n] = up
-        this.pushed[r * ring + n] = Number(round.push(out, o, this.fine[r * ring + n]! + 4 * smoothstep(0, 0.12, up) + 7 * up, up > 0.1 ? aim : null, 0, smoothstep(0.1, 0.4, up) * this.fineHold[r * ring + n]!))
+        this.pushed[r * ring + n] = Number(round.push(out, o, this.fine[r * ring + n]! + (this.cloth ? -Math.max(0, positions[o + 1]! - this.joint) : 4 * smoothstep(0, 0.12, up)) + 7 * up, up > 0.1 ? aim : null, 0, smoothstep(0.1, 0.4, up) * this.fineHold[r * ring + n]!))
       }
     }
     this.closeEdges(out)

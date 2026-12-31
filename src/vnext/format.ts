@@ -2,7 +2,10 @@
 // skeleton with one shared modelled hand. docs/vnext-format.md describes every field. It has nothing in common with
 // the playback package of ../package: neither reads the other.
 
+import type { VnextEdge, VnextGarment } from './garment'
+import type { VnextLight } from './lit'
 import type { Json } from './reading'
+import { MOST_LIT, MOST_SEAMS, TAKES } from './lit'
 import { above, accessor, fileName, numbers, object, picture, rising, rows, VnextPackageError } from './reading'
 
 export { VnextPackageError } from './reading'
@@ -45,6 +48,7 @@ export type VnextRole =
   | 'cape' // lies over the shoulder and follows the arm later
   | 'hand' // the shared hand
   | 'palm' // wound round the shared hand
+  | 'held' // stiff, and held in the shared hand: told in the hand's own space
   | 'strand' // a loose end or a lock of hair, simulated
   | 'charm' // a stiff ornament that swings from a pin
   | 'leg' // a leg, bare or in its trousers
@@ -72,7 +76,14 @@ export interface VnextRaised {
   lining?: [number, number, number]
   /** Two to a column of the drawing, from x 0 on: the drawing y of the front's lower edge and of the back's. */
   edges: VnextAccessor
+  /**
+   * All of it as one cloth, unrolled: across, once round from the ring's first vertex on, with AROUND_OVER texels more on
+   * either side; down, evenly by the drawing y from its first ring to its last. Missing where the two above are all there is.
+   */
+  around?: VnextPicture
 }
+/** So many texels of an unrolled sleeve's own other side lie past either side of it. */
+export const AROUND_OVER = 2
 
 /** What an ornament that hangs keeps out of: a body with half widths `radii`, that goes with the head or the trunk. */
 export interface VnextSolid { on: 'head' | 'trunk', at: [number, number, number], radii: [number, number, number] }
@@ -152,6 +163,23 @@ export interface VnextOrnament {
   sides?: VnextAccessor
 }
 
+/** A place of the drawing, as `drawn` tells it: on what one sees from before, or, with 1, on the back. */
+export type VnextPlace = [x: number, y: number, back?: number]
+
+/** How something hangs that is worn on the trunk. Lines and places are told as `drawn` tells them; one that ends where it began goes all the way round. */
+export interface VnextHang {
+  /** The part it is sewn to, whatever that is of what she wears or of her arms and legs; or `body`. */
+  to: string
+  /** Along which line it is sewn, and along which it is free; without the second, it is held. An ornament has to be free somewhere, or go all the way round, or hang from another. */
+  at?: VnextPlace[]
+  free?: VnextPlace[]
+  /** What it lies on: one, and what else has less of `layer` too; or a list of all it lies on, from the nearest on. And which way it goes from where it is sewn. */
+  over?: string | string[]
+  down?: [[number, number], [number, number]]
+  /** What has less lies under it. */
+  layer: number
+}
+
 export interface VnextPart {
   name: string
   role: VnextRole
@@ -160,6 +188,13 @@ export interface VnextPart {
   side?: VnextSide
   /** How far in front of where it lies it is drawn, so layers that touch keep their order. */
   bias: number
+  /** Which of the package's garments it is a piece of: a coat and its sleeves are one. */
+  garment?: string
+  /** Of what is worn on the trunk, or an ornament: what it hangs from, one for each place it is sewn on by. And what else it is sewn to; `one`: it is one cloth with that. */
+  hang?: VnextHang | VnextHang[]
+  sewn?: { to: string, one?: boolean }[]
+  /** The one the sleeves come out of, of all that is worn on the trunk: needed once more than one such is a garment. */
+  coat?: true
   /**
    * Three to a vertex. On the trunk and head: figure space. On an arm: the shared arm's space. On a strand: across
    * from its middle, 0, depth. Missing on a palm, whose vertices are the hand's (`handVertices`), and on a hand.
@@ -184,10 +219,14 @@ export interface VnextPart {
   ring?: number
   /** For a sleeve that is cloth all the way round. */
   raised?: VnextRaised
+  /** Of a garment that opens in front: the colour of its inside, 0…255, if the drawing shows any. */
+  lining?: [number, number, number]
   /** For an arm in a sleeve, two to a column of the drawing from x 0 on: from which drawing y to which it is covered. Raised it is kept behind the cloth there. */
   covered?: VnextAccessor
   /** Only its front is drawn. */
   frontOnly?: boolean
+  /** Places in its picture with an alpha of 225 lie on top of what an arm carries. */
+  marked?: boolean
   /** Drawing x that parts the picture between the two arms: each half shows `plain` as its own arm lifts. */
   split?: number
   /**
@@ -197,6 +236,10 @@ export interface VnextPart {
    */
   neck?: [number, number, number][]
   pin?: [number, number, number]
+  /** Of a charm: how many times further than a real one so small it swings, so that it is seen to; 1 if not told. */
+  lively?: number
+  /** A charm that hangs from a foot or a leg of `side`, beside it. Missing for one on the trunk. */
+  from?: 'foot' | 'leg'
   strand?: VnextStrand
   ornament?: VnextOrnament
   /** For a skirt that is open: its far side shows only where `plain` has cloth, and is painted from there. */
@@ -249,19 +292,37 @@ export interface VnextArm {
   hang: number
   /** How the hanging wrist is bent, degrees: forward, sideways. */
   lean: [number, number]
-  hand: { length: number, wrist: number, breadth: number, tone: [number, number, number], wristTone: [number, number, number] }
+  /** How the hanging hand's fingers lie, as in a pose; missing for the shared hand's own. */
+  curl?: number[][]
+  /** `thin`: how thick its fingers are, of the shared hand's; `hanging`: its size as it was drawn, which a hand seen from its thumb is drawn with, how long the fingers and the thumb are there, and how far down out of the sleeve it hangs. */
+  hand: { length: number, wrist: number, breadth: number, thin?: number, reach?: [number, number], hanging?: { length: number, wrist: number, breadth: number, reach: [number, number], out: number, thin?: number }, tone: [number, number, number], wristTone: [number, number, number], paint?: VnextHandPaint }
 }
+
+/** How a hand is painted by its own shape, rather than from the shared hand's pictures: how her skin is in the light, in shade, and where it is flushed, all three read from her own drawing. */
+export interface VnextHandPaint { light: [number, number, number], shade: [number, number, number], flush: [number, number, number] }
+
+export interface VnextInk { tone: [number, number, number], width: number }
 
 export interface VnextManifest {
   format: typeof VNEXT_FORMAT
   version: number
+  /** What her garments are made of. Without, all cloth goes as the player is told. */
+  garments?: VnextGarment[]
+  /** Where they end, for how thick they are there. Without, or without `drawing.pixelsPerMm`, they are seen to have no thickness. */
+  edges?: VnextEdge[]
+  /** Whether they go by that already. Only for packages made to try it, till all of how cloth goes is told by it. */
+  garmentsOnTrial?: true
   drawing: {
     height: number
+    /** How large she is drawn: drawing pixels to a millimetre. */
+    pixelsPerMm?: number
     /** Added to a drawing x to give a figure x. */
     offsetX: number
     /** The point the viewer looks at, in figure x and drawing y, and the viewer's distance. */
     center: [number, number]
     distance: number
+    /** The line the drawing has round cloth and round skin: its colour as a share of what it goes round, and how wide it is. Without, it is dark and thin. */
+    ink?: Record<'cloth' | 'skin', VnextInk>
   }
   /** Heights in the drawing. */
   landmarks: { chin: number, collar: number, shoulder: number, armpit: number, waist: number }
@@ -273,6 +334,8 @@ export interface VnextManifest {
   atlas: { file: string, width: number, height: number }
   /** The atlas again as it is with blood on, clear where nothing changes. */
   blood?: { file: string, width: number, height: number }
+  /** How she was lit, and what light does to what she wears. Without, or till `garmentsOnTrial`, it is taken to come from the left, and all cloth to be alike. */
+  light?: VnextLight
   parts: VnextPart[]
 }
 
@@ -295,9 +358,12 @@ export interface VnextHandManifest {
   back: string
 }
 
+const EDGES: ReadonlySet<unknown> = new Set<VnextEdge['kind']>(['hem', 'front', 'cuff'])
+/** Places along one edge, at most. */
+const MOST_ON_EDGE = 512
 const MATERIALS: ReadonlySet<string> = new Set<VnextMaterial>(['skin', 'cloth', 'band', 'garment', 'ornament', 'head', 'hand', 'lock'])
-const ROLES: ReadonlySet<string> = new Set<VnextRole>(['body', 'trunk', 'head', 'backHair', 'arm', 'band', 'sleeve', 'cape', 'hand', 'palm', 'strand', 'charm', 'leg', 'foot', 'onLeg', 'onFoot', 'pelvis', 'skirt', 'ornament'])
-const ON_ARM: ReadonlySet<string> = new Set<VnextRole>(['arm', 'band', 'sleeve', 'cape', 'hand', 'palm'])
+const ROLES: ReadonlySet<string> = new Set<VnextRole>(['body', 'trunk', 'head', 'backHair', 'arm', 'band', 'sleeve', 'cape', 'hand', 'palm', 'held', 'strand', 'charm', 'leg', 'foot', 'onLeg', 'onFoot', 'pelvis', 'skirt', 'ornament'])
+const ON_ARM: ReadonlySet<string> = new Set<VnextRole>(['arm', 'band', 'sleeve', 'cape', 'hand', 'palm', 'held'])
 const ON_LEG: ReadonlySet<string> = new Set<VnextRole>(['leg', 'foot', 'onLeg', 'onFoot'])
 
 /** Whether a part goes with one of the legs. */
@@ -508,6 +574,146 @@ function lowRings(p: Json, count: number, atlas: Json, bytes: number, field: str
   if (p.hemEven !== undefined) numbers([p.hemEven], 1, `${field}.hemEven`)
 }
 
+/** The edges of garments of these parts. */
+function readEdges(value: unknown, parts: readonly Json[]): void {
+  if (value === undefined) return
+  if (!Array.isArray(value) || value.length > MOST_PARTS) throw new VnextPackageError('edges', `This figure package needs a list of at most ${MOST_PARTS}`)
+  value.forEach((one, i) => {
+    const field = `edges[${i}]`
+    const { part, kind, line, far, closed, inward, color, lineColor } = object(one, field)
+    if (!parts.some(p => p.name === part && p.positions !== undefined && !isOnLeg(p.role as VnextRole))) throw new VnextPackageError(`${field}.part`, 'This figure package has an edge of a part it does not have')
+    if (!EDGES.has(kind)) throw new VnextPackageError(`${field}.kind`, 'This figure package has an edge this player does not know')
+    if (!Array.isArray(line) || line.length < 2 || line.length > MOST_ON_EDGE) throw new VnextPackageError(`${field}.line`, `This figure package needs an edge of 2 to ${MOST_ON_EDGE} places`)
+    line.forEach((at, j) => numbers(at, 2, `${field}.line[${j}]`))
+    if (!Array.isArray(far) || far.length !== line.length || !far.every(v => v === 0 || v === 1)) throw new VnextPackageError(`${field}.far`, 'This figure package has an edge without its side')
+    if (typeof closed !== 'boolean' || (inward !== 1 && inward !== -1)) throw new VnextPackageError(field, 'This figure package has a malformed edge')
+    const colors = Array.isArray(color) ? color : [color]
+    if ((Array.isArray(color) && color.length !== line.length) || ![...colors, ...(lineColor === undefined ? [] : [lineColor])].every(c => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c))) throw new VnextPackageError(`${field}.color`, 'This figure package has an edge without its colour')
+  })
+}
+
+/** What she was lit by, and what of that is known of her garments. */
+function readLight(value: unknown, atlas: Json, parts: Json[]): void {
+  if (value === undefined) return
+  const fail = (field: string, why: string): never => { throw new VnextPackageError(`light.${field}`, why) }
+  const light = object(value, 'light')
+  numbers(light.from, 3, 'light.from')
+  if (Math.abs(Math.hypot(...light.from as number[]) - 1) > 0.01) fail('from', 'This figure package has a direction that is not a unit long')
+  if (light.garments === undefined && light.marks === undefined && light.of === undefined) return
+  if (!Array.isArray(light.garments) || light.garments.length === 0 || light.garments.length > MOST_LIT) return fail('garments', `This figure package needs a list of at most ${MOST_LIT}`)
+  const ids = new Set<unknown>()
+  for (const [i, one] of light.garments.entries()) {
+    const field = `garments[${i}]`
+    const { id, kind, base, dark, light: bright, least, most, deepest = least, tone, color } = object(one, `light.${field}`)
+    if (typeof id !== 'string' || id === '' || ids.has(id)) fail(`${field}.id`, 'This figure package has a garment without a name of its own')
+    ids.add(id)
+    if (typeof kind !== 'string' || !Object.hasOwn(TAKES, kind)) fail(`${field}.kind`, 'This figure package has a garment of something this player does not know')
+    const told = [base, dark, bright, least, most, deepest]
+    numbers(told, 6, `light.${field}`)
+    const [b, d, l, low, high, deep] = told as [number, number, number, number, number, number]
+    if (!(b > 0 && b <= 1 && low > 0 && low <= 1 && deep > 0 && deep <= 1 && d >= low && d <= 1 && l >= 1 && l <= 8 && high >= 1 && high <= 8)) fail(field, 'This figure package has a garment lighter or darker than can be')
+    numbers(tone, 3, `light.${field}.tone`)
+    if ((tone as number[]).some(v => v < 0 || v > 4)) fail(`${field}.tone`, 'This figure package has a shade of no colour')
+    if (color !== undefined) {
+      numbers(color, 3, `light.${field}.color`)
+      if ((color as number[]).some(v => v < 0 || v > 1) || !(color as number[]).some(v => v > 0)) fail(`${field}.color`, 'This figure package has a garment of no colour')
+    }
+  }
+  const marks = object(light.marks, 'light.marks')
+  fileName(marks.file, 'light.marks.file')
+  if (marks.width !== Math.ceil(atlas.width as number / 2) || marks.height !== Math.ceil(atlas.height as number / 2)) fail('marks', 'This figure package has its garments marked otherwise than its atlas is laid out')
+  if (light.shape !== undefined) {
+    const shape = object(light.shape, 'light.shape')
+    fileName(shape.file, 'light.shape.file')
+    if (shape.width !== Math.ceil(atlas.width as number / 4) || shape.height !== Math.ceil(atlas.height as number / 4)) fail('shape', 'This figure package has its small pieces told otherwise than its atlas is laid out')
+  }
+  if (light.seams !== undefined) {
+    if (!Array.isArray(light.seams) || light.seams.length > MOST_SEAMS) return fail('seams', `This figure package needs a list of at most ${MOST_SEAMS}`)
+    const pairs = new Set<string>()
+    for (const [i, one] of light.seams.entries()) {
+      const field = `seams[${i}]`
+      const { between, color, width, on, inside } = object(one, `light.${field}`)
+      if (!Array.isArray(between) || between.length !== 2 || between[0] === between[1] || !between.every(name => parts.some(p => p.name === name)) || pairs.has([...between].sort().join('|'))) return fail(`${field}.between`, 'This figure package has a line between two parts it does not have, or has it twice')
+      pairs.add([...between].sort().join('|'))
+      numbers(color, 3, `light.${field}.color`)
+      numbers([width, inside], 2, `light.${field}.width`)
+      if ((color as number[]).some(v => v < 0 || v > 1) || (width as number) <= 0 || (width as number) > 8 || !between.includes(on) || (inside as number) < 0 || (inside as number) > 16) fail(field, 'This figure package has a line no drawing has')
+    }
+  }
+  for (const [name, own] of Object.entries(object(light.of, 'light.of'))) {
+    if (!Array.isArray(own) || own.length === 0 || new Set(own).size !== own.length || !own.every(id => ids.has(id)) || !parts.some(p => p.name === name)) fail('of', 'This figure package has a part of a garment it does not have')
+  }
+}
+
+const OF_HEAD: ReadonlySet<VnextRole> = new Set<VnextRole>(['head', 'backHair', 'strand', 'ornament', 'hand', 'palm'])
+
+/** What is sewn on what is worn on the trunk, and to what: nothing, in the end, to itself. */
+function readHangs(parts: readonly Json[]): void {
+  // What is her head's goes by itself, and is worn by nothing.
+  const all = parts.filter(p => p.positions !== undefined && !OF_HEAD.has(p.role as VnextRole))
+  const worn = new Map(all.map(p => [p.name, p]))
+  const hangs = new Set(all.filter(p => p.role === 'trunk' || p.role === 'charm').map(p => p.name))
+  const charms = new Set(all.filter(p => p.role === 'charm').map(p => p.name))
+  const layers = new Map(all.map(({ name, hang }) => [name, Number((Array.isArray(hang) ? hang[0] : hang as Json | undefined)?.layer ?? 0)]))
+  const sewnTo = new Map<unknown, unknown[]>()
+  parts.forEach((p, i) => {
+    if (p.sewn !== undefined) {
+      if (!Array.isArray(p.sewn) || p.sewn.length > MOST_PARTS) throw new VnextPackageError(`parts[${i}].sewn`, `This figure package needs a list of at most ${MOST_PARTS}`)
+      p.sewn.forEach((one, j) => {
+        if (typeof object(one, `parts[${i}].sewn[${j}]`).to !== 'string') throw new VnextPackageError(`parts[${i}].sewn[${j}].to`, 'This figure package has a part sewn to nothing')
+      })
+    }
+    if (p.hang === undefined) return
+    const all = Array.isArray(p.hang) ? p.hang : [p.hang]
+    if (!hangs.has(p.name) || all.length === 0 || all.length > MOST_PARTS) throw new VnextPackageError(`parts[${i}].hang`, 'This figure package has a part that hangs where nothing is worn')
+    all.forEach((one, j) => {
+      const field = `parts[${i}].hang[${j}]`
+      const { to, at, free, over, down, layer } = object(one, field)
+      // An ornament may hang from another; no cloth does.
+      if (to !== 'body' && (!worn.has(to) || (charms.has(to) && !charms.has(p.name)))) throw new VnextPackageError(`${field}.to`, 'This figure package has a part sewn to one it does not have')
+      numbers([layer], 1, `${field}.layer`)
+      const on = Array.isArray(over) ? over : over === undefined ? [] : [over]
+      if (!on.every(name => name === 'body' || (worn.has(name) && name !== p.name)) || new Set(on).size !== on.length) throw new VnextPackageError(`${field}.over`, 'This figure package has a part that lies on one it does not have')
+      if (Array.isArray(over) && (on.length === 0 || on.some(name => name !== 'body' && layers.get(name)! >= (layer as number)))) throw new VnextPackageError(`${field}.over`, 'This figure package has a part that lies on what lies over it')
+      for (const [key, line] of [['at', at], ['free', free], ['down', down]] as const) {
+        if (line === undefined) continue
+        if (!Array.isArray(line) || line.length === 0 || line.length > MOST_ON_EDGE) throw new VnextPackageError(`${field}.${key}`, `This figure package needs a line of 1 to ${MOST_ON_EDGE} places`)
+        line.forEach((place, n) => {
+          const sided = key !== 'down' && Array.isArray(place) && place.length === 3
+          numbers(place, sided ? 3 : 2, `${field}.${key}[${n}]`)
+          if (sided && place[2] !== 0 && place[2] !== 1) throw new VnextPackageError(`${field}.${key}[${n}]`, 'This figure package has a place that is neither before nor behind')
+        })
+      }
+      if (free !== undefined && at === undefined) throw new VnextPackageError(`${field}.at`, 'This figure package has a part that is free, and sewn on nowhere')
+      if (charms.has(p.name) && at === undefined) throw new VnextPackageError(`${field}.at`, 'This figure package has an ornament that hangs from no place')
+      if (free !== undefined && to !== 'body' && down === undefined && ((at as unknown[]).length < 2 || (free as unknown[]).length < 2)) throw new VnextPackageError(field, 'This figure package has a part sewn on by less than a line')
+      if (down !== undefined) {
+        const [a, b] = down as [number, number][]
+        if ((down as unknown[]).length !== 2 || (a![0] === b![0] && a![1] === b![1])) throw new VnextPackageError(`${field}.down`, 'This figure package has a part that hangs no way')
+      }
+      sewnTo.set(p.name, [...sewnTo.get(p.name) ?? [], to])
+    })
+    // What hangs has to say so: left out, it would stand there as if nailed on, and nobody would be told.
+    if (charms.has(p.name) && !all.some((one) => {
+      const { to, at, free } = one as Json
+      const [first, last] = [(at as unknown[][])[0]!, (at as unknown[][]).at(-1)!]
+      return free !== undefined || charms.has(to) || ((at as unknown[]).length > 2 && first.every((v, k) => v === last[k]))
+    })) {
+      throw new VnextPackageError(`parts[${i}].hang`, 'This figure package has an ornament that hangs, and does not tell where it is free, nor goes all the way round')
+    }
+  })
+  const held = new Set<unknown>(['body'])
+  for (let on = true; on;) {
+    on = false
+    for (const name of worn.keys()) {
+      if (held.has(name) || !(sewnTo.get(name) ?? []).every(to => held.has(to))) continue
+      held.add(name)
+      on = true
+    }
+  }
+  if (held.size <= worn.size) throw new VnextPackageError('parts', 'This figure package has a part sewn to itself')
+}
+
 /** The manifest, once everything the player relies on is there; throws a VnextPackageError naming the first thing that is not. */
 export function readVnextManifest(value: unknown): VnextManifest {
   const m = head(value, VNEXT_FORMAT)
@@ -516,6 +722,19 @@ export function readVnextManifest(value: unknown): VnextManifest {
   numbers(drawing.center, 2, 'drawing.center')
   above(drawing.height, 0, 'drawing.height')
   if ((drawing.height as number) > MOST_HEIGHT) throw new VnextPackageError('drawing.height', `This figure package has a drawing more than ${MOST_HEIGHT} high`)
+  if (drawing.pixelsPerMm !== undefined) {
+    numbers([drawing.pixelsPerMm], 1, 'drawing.pixelsPerMm')
+    above(drawing.pixelsPerMm, 0, 'drawing.pixelsPerMm')
+  }
+  if (drawing.ink !== undefined) {
+    const ink = object(drawing.ink, 'drawing.ink')
+    for (const kind of ['cloth', 'skin']) {
+      const line = object(ink[kind], `drawing.ink.${kind}`)
+      numbers(line.tone, 3, `drawing.ink.${kind}.tone`)
+      numbers([line.width], 1, `drawing.ink.${kind}.width`)
+      if ((line.tone as number[]).some(v => v < 0 || v > 1) || (line.width as number) <= 0 || (line.width as number) > 8) throw new VnextPackageError(`drawing.ink.${kind}`, 'This figure package has a line no drawing has')
+    }
+  }
   // Nearer than this, an arm held out would reach the viewer.
   if ((drawing.distance as number) < (drawing.height as number)) throw new VnextPackageError('drawing.distance', 'This figure package has its viewer nearer than the drawing is high')
   const l = object(m.landmarks, 'landmarks')
@@ -535,6 +754,10 @@ export function readVnextManifest(value: unknown): VnextManifest {
     numbers(arm.elbow, 2, `${field}.elbow`)
     numbers(arm.wrist, 2, `${field}.wrist`)
     numbers(arm.lean, 2, `${field}.lean`)
+    if (arm.curl !== undefined) {
+      if (!Array.isArray(arm.curl) || arm.curl.length !== 5) throw new VnextPackageError(`${field}.curl`, 'This figure package needs a hand of five fingers')
+      arm.curl.forEach((finger, f) => numbers(finger, f < 4 ? 4 : 6, `${field}.curl[${f}]`))
+    }
     numbers([arm.scale, arm.width, arm.hang], 3, field)
     above(arm.scale, 0, `${field}.scale`)
     above(arm.width, 0, `${field}.width`)
@@ -544,10 +767,21 @@ export function readVnextManifest(value: unknown): VnextManifest {
     above((arm.wrist as number[])[1], elbowY!, `${field}.wrist`)
     rows(arm.opening, 2, 2, `${field}.opening`)
     const hand = object(arm.hand, `${field}.hand`)
-    numbers([hand.length, hand.wrist, hand.breadth], 3, `${field}.hand`)
+    numbers([hand.length, hand.wrist, hand.breadth, hand.thin ?? 1], 4, `${field}.hand`)
+    if (hand.reach !== undefined) numbers(hand.reach, 2, `${field}.hand.reach`)
+    if (hand.hanging !== undefined) {
+      const hanging = object(hand.hanging, `${field}.hand.hanging`)
+      numbers([hanging.length, hanging.wrist, hanging.breadth, hanging.out, hanging.thin ?? 1], 5, `${field}.hand.hanging`)
+      numbers(hanging.reach, 2, `${field}.hand.hanging.reach`)
+    }
     numbers(hand.tone, 3, `${field}.hand.tone`)
     numbers(hand.wristTone, 3, `${field}.hand.wristTone`)
+    if (hand.paint !== undefined) {
+      const paint = object(hand.paint, `${field}.hand.paint`)
+      for (const name of ['light', 'shade', 'flush'] as const) numbers(paint[name], 3, `${field}.hand.paint.${name}`)
+    }
   })
+  if (new Set(m.arms.map(arm => (arm as VnextArm).hand.paint === undefined)).size > 1) throw new VnextPackageError('arms', 'This figure package has one hand painted by its shape and one not')
   const legs = m.legs === undefined ? undefined : readLegs(m.legs)
   const geometry = object(m.geometry, 'geometry')
   fileName(geometry.file, 'geometry.file')
@@ -561,14 +795,20 @@ export function readVnextManifest(value: unknown): VnextManifest {
   if (!Array.isArray(m.parts)) throw new VnextPackageError('parts', 'This figure package has no parts')
   if (m.parts.length > MOST_PARTS) throw new VnextPackageError('parts', `This figure package has more than ${MOST_PARTS} parts`)
   const bytes = geometry.bytes as number
+  // What her garments are made of may be told wrongly: she then goes without (unreadGarments).
+  if (Array.isArray(m.garments) && m.garments.length > MOST_PARTS) throw new VnextPackageError('garments', `This figure package needs a list of at most ${MOST_PARTS}`)
+  if (m.garmentsOnTrial !== undefined && m.garmentsOnTrial !== true) throw new VnextPackageError('garmentsOnTrial', 'This figure package is malformed')
   m.parts.forEach((value, i) => {
     const field = `parts[${i}]`
     const p = object(value, field)
     if (typeof p.name !== 'string' || !ROLES.has(p.role as string) || !MATERIALS.has(p.material as string)) throw new VnextPackageError(field, 'This figure package has a part this player does not know')
     numbers([p.bias], 1, `${field}.bias`)
+    if (p.coat !== undefined && (p.coat !== true || p.role !== 'trunk' || p.material !== 'garment')) throw new VnextPackageError(`${field}.coat`, 'This figure package names a coat that is no garment on the trunk')
     const role = p.role as VnextRole
     const strand = role === 'strand' ? object(p.strand, `${field}.strand`) : undefined
-    const sided = isOnArm(role) || isOnLeg(role) || strand?.from === 'arm'
+    const beside = role === 'charm' && p.from !== undefined
+    if (p.from !== undefined && (role !== 'charm' || !legs || !['foot', 'leg'].includes(p.from as string))) throw new VnextPackageError(`${field}.from`, 'This figure package has something hanging from what it does not have')
+    const sided = isOnArm(role) || isOnLeg(role) || strand?.from === 'arm' || beside
     if (sided ? p.side !== 0 && p.side !== 1 : p.side !== undefined) throw new VnextPackageError(`${field}.side`, sided ? 'This figure package has an arm’s or a leg’s part without its side' : 'This figure package gives a side to a part of no arm or leg')
     if (isLow(role) && !legs) throw new VnextPackageError(`${field}.role`, 'This figure package has a part of legs it does not have')
     if (role === 'hand') return
@@ -589,7 +829,9 @@ export function readVnextManifest(value: unknown): VnextManifest {
       picture(p.back, atlas, `${field}.back`)
       if (raised.lining !== undefined) numbers(raised.lining, 3, `${field}.raised.lining`)
       columns(raised.edges, bytes, `${field}.raised.edges`)
+      if (raised.around !== undefined) picture(raised.around, atlas, `${field}.raised.around`)
     }
+    if (p.lining !== undefined) numbers(p.lining, 3, `${field}.lining`)
     if (p.covered !== undefined) {
       if (role !== 'arm') throw new VnextPackageError(`${field}.covered`, 'This figure package covers a part that is not an arm')
       columns(p.covered, bytes, `${field}.covered`)
@@ -603,7 +845,8 @@ export function readVnextManifest(value: unknown): VnextManifest {
     }
     if ((role === 'ornament') !== (p.ornament !== undefined)) throw new VnextPackageError(`${field}.ornament`, 'This figure package has an ornament that is not one')
     if (role === 'ornament') readOrnament(p.ornament, atlas, p.drawn as VnextAccessor, bytes, `${field}.ornament`, p.picture)
-    if (role === 'charm') numbers(p.pin, 3, `${field}.pin`)
+    if (p.lively !== undefined && !(role === 'charm' && typeof p.lively === 'number' && p.lively >= 1 && p.lively <= 20)) throw new VnextPackageError(`${field}.lively`, 'This figure package has something that is no charm and is to swing further, or that is to by no number from 1 to 20')
+    if (role === 'charm' && (p.pin !== undefined || p.hang === undefined)) numbers(p.pin, 3, `${field}.pin`)
     if (strand) {
       if (!['trunk', 'head', 'arm'].includes(strand.from as string) || ![strand.rows, strand.columns].every(n => Number.isInteger(n) && (n as number) > 0) || (strand.rows as number) * (strand.columns as number) !== count) throw new VnextPackageError(`${field}.strand`, 'This figure package has a broken strand')
       rows(strand.line, 3, 4, `${field}.strand.line`)
@@ -614,6 +857,9 @@ export function readVnextManifest(value: unknown): VnextManifest {
     if (!(m.parts as VnextPart[]).some(p => p.role === 'arm' && p.side === side)) throw new VnextPackageError('parts', 'This figure package is missing an arm')
     if (legs && (m.parts as VnextPart[]).filter(p => p.role === 'leg' && p.side === side).length !== 1) throw new VnextPackageError('parts', 'This figure package needs one surface to a leg')
   }
+  readEdges(m.edges, m.parts as Json[])
+  readHangs(m.parts as Json[])
+  readLight(m.light, atlas, m.parts as Json[])
   const ornaments = (m.parts as VnextPart[]).flatMap(p => p.ornament ?? [])
   const keys = new Set(ornaments.map(o => o.key))
   for (const { key, from } of ornaments) {
@@ -624,8 +870,11 @@ export function readVnextManifest(value: unknown): VnextManifest {
   const skirts = (m.parts as VnextPart[]).filter(p => p.role === 'skirt')
   if (skirts.length > 1) throw new VnextPackageError('parts', 'This figure package has more than one skirt')
   const garments = (m.parts as VnextPart[]).filter(p => p.role === 'trunk' && p.material === 'garment')
+  if (garments.filter(p => p.coat).length > 1) throw new VnextPackageError('parts', 'This figure package has more than one coat its sleeves come out of')
   const pairs = garments.reduce((sum, p) => sum + p.positions!.count, 0) * (skirts[0]?.positions!.count ?? 0)
   if (pairs > MOST_PAIRS) throw new VnextPackageError('parts', 'This figure package has too large a coat over its skirt')
+  // What light does to cloth is on trial with the rest: till then she is as she would be were nothing told of it.
+  if (!m.garmentsOnTrial && m.light !== undefined) return { ...m, light: undefined } as unknown as VnextManifest
   return value as VnextManifest
 }
 

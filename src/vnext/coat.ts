@@ -90,15 +90,16 @@ export class OverSkirt {
     return this.vertices.length > 0
   }
 
-  /** Takes a coat that has gone with the hips to where the skirt, now at `skirt`, has it. */
-  lay(points: Float32Array, skirt: Float32Array, hips: Hips): void {
+  /** Takes a coat that has gone with the hips to where the skirt, now at `skirt`, has it; without one, only off the hips to over the skirt as it was drawn. */
+  lay(points: Float32Array, skirt: Float32Array | null, hips: Hips): void {
     const { away, nearest, weights } = this
     const [a, b, c, d, e, f, g, h, i, j, k, l] = hips.affine
-    for (let o = 0; o < away.length; o += 3) {
+    const last = skirt ? away.length : 0
+    for (let o = 0; o < last; o += 3) {
       const [x, y, z] = [this.skirt[o]!, this.skirt[o + 1]!, this.skirt[o + 2]!]
-      away[o] = skirt[o]! - (a! * x + b! * y + c! * z + d!)
-      away[o + 1] = skirt[o + 1]! - (e! * x + f! * y + g! * z + h!)
-      away[o + 2] = skirt[o + 2]! - (i! * x + j! * y + k! * z + l!)
+      away[o] = skirt![o]! - (a! * x + b! * y + c! * z + d!)
+      away[o + 1] = skirt![o + 1]! - (e! * x + f! * y + g! * z + h!)
+      away[o + 2] = skirt![o + 2]! - (i! * x + j! * y + k! * z + l!)
     }
     for (let v = 0; v < this.vertices.length; v++) {
       let x = 0

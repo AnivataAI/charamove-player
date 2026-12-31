@@ -51,6 +51,48 @@ test('a broken package is refused, naming what is wrong', () => {
   assert.equal(refusedFor(m => m.landmarks.chin = m.landmarks.waist), 'landmarks')
   assert.equal(refusedFor(m => m.outline.trunk[1]![2] = null as never), 'outline.trunk[1]')
   assert.equal(refusedFor(m => m.arms.pop()), 'arms')
+  const coat = { id: 'coat', fabric: 'knit_fine', make: 'single' }
+  assert.equal(refusedFor(m => Object.assign(m, { garments: [coat] }).parts[1]!.garment = 'coat'), 'nothing')
+  // What her garments are made of may be told wrongly: she is played without it (unreadGarments).
+  assert.equal(refusedFor(m => m.parts[1]!.garment = 'coat'), 'nothing')
+  assert.equal(refusedFor(m => m.garmentsOnTrial = 1 as never), 'garmentsOnTrial')
+  for (const garments of [[coat, coat], [{ ...coat, fabric: 'jelly' }], [{ ...coat, make: 'glued' }], [null], 'coat']) assert.equal(refusedFor(m => m.garments = garments as never), 'nothing')
+  assert.equal(refusedFor(m => m.garments = Array.from({ length: 1e4 }).fill(coat) as never), 'garments')
+  const coatOf = (m: VnextManifest) => m.parts.find(p => p.name === 'coat')!
+  assert.equal(refusedFor(m => coatOf(m).coat = true), 'nothing')
+  assert.equal(refusedFor(m => coatOf(m).coat = false as never), `parts[${madeFigure().manifest.parts.findIndex(p => p.name === 'coat')}].coat`)
+  assert.equal(refusedFor(m => m.parts[0]!.coat = true), 'parts[0].coat')
+  const hang = { to: 'body', at: [[0, 0], [5, 0]] as [number, number][], free: [[0, 9], [5, 9]] as [number, number][], layer: 1 }
+  const hung = (over: object) => refusedFor(m => coatOf(m).hang = { ...hang, ...over }).replace(/^parts\[\d+\]\./, '')
+  assert.equal(hung({}), 'nothing')
+  assert.equal(hung({ to: 'no such' }), 'hang[0].to')
+  assert.equal(hung({ over: 'no such' }), 'hang[0].over')
+  assert.equal(hung({ layer: 'top' }), 'hang[0].layer')
+  assert.equal(hung({ at: undefined }), 'hang[0].at')
+  assert.equal(hung({ free: [[0, null]] }), 'hang[0].free[0]')
+  assert.equal(hung({ down: [[0, 0], [0, 0]] }), 'hang[0].down')
+  // It lies on as many as are listed, all of them under it.
+  assert.equal(hung({ over: ['body'] }), 'nothing')
+  assert.equal(hung({ over: ['body', 'body'] }), 'hang[0].over')
+  assert.equal(hung({ over: [] }), 'hang[0].over')
+  assert.equal(hung({ over: ['body', 'no such'] }), 'hang[0].over')
+  // A place is before, or behind; which way it hangs is told by the drawing alone.
+  assert.equal(hung({ at: [[0, 0, 1], [5, 0, 0]] }), 'nothing')
+  assert.equal(hung({ at: [[0, 0, 1], [5, 0, 2]] }), 'hang[0].at[1]')
+  assert.equal(hung({ free: [[0, 9, 0.5], [5, 9]] }), 'hang[0].free[0]')
+  assert.equal(hung({ down: [[0, 0, 1], [0, 5]] }), 'hang[0].down[0]')
+  assert.equal(hung({ to: 'coat' }), 'parts')
+  assert.equal(refusedFor(m => m.parts.find(p => p.role !== 'trunk')!.hang = hang).replace(/\d+/, ''), 'parts[].hang')
+  assert.equal(refusedFor(m => m.parts.push({ ...coatOf(m), name: 'lap', coat: true }) && (coatOf(m).coat = true)), 'parts')
+  const hem = { part: 'coat', kind: 'hem', line: [[1, 2], [3, 4]], far: [0, 1], closed: false, inward: 1, color: ['#ffffff', '#000000'], lineColor: '#102030', fabric: 'knit_rib', make: 'rib_folded' }
+  assert.equal(refusedFor(m => m.edges = [hem, { ...hem, color: '#ffffff' }] as never), 'nothing')
+  const broken = { part: 'cape', kind: 'pocket', line: [[1, 2]], far: [0], closed: 1, inward: 0, color: ['#ffffff'] }
+  const field = (name: string) => name === 'closed' || name === 'inward' ? 'edges[0]' : `edges[0].${name}`
+  for (const [name, value] of Object.entries(broken)) assert.equal(refusedFor(m => m.edges = [{ ...hem, [name]: value }] as never), field(name))
+  assert.equal(refusedFor(m => m.edges = [{ ...hem, lineColor: 'red' }] as never), 'edges[0].color')
+  for (const over of [{ seamPx: 0 }, { make: 'glued' }, { fabric: 'jelly' }]) assert.equal(refusedFor(m => m.edges = [{ ...hem, ...over }] as never), 'nothing')
+  assert.equal(refusedFor(m => m.edges = [{ ...hem, line: [[1, 2], [3, NaN]] }] as never), 'edges[0].line[1]')
+  assert.equal(refusedFor(m => m.drawing.pixelsPerMm = 0), 'drawing.pixelsPerMm')
   assert.equal(refusedFor(m => m.arms[1].scale = '1' as never), 'arms[1]')
   assert.equal(refusedFor(m => part(m, 'coat').role = 'hat' as never), at('coat'))
   assert.equal(refusedFor(m => part(m, 'coat').positions!.at = m.geometry.bytes), `${at('coat')}.positions`)
@@ -64,6 +106,8 @@ test('a broken package is refused, naming what is wrong', () => {
   assert.equal(refusedFor(m => part(m, 'coat').neck = part(m, 'skin').neck), `${at('coat')}.neck`)
   assert.equal(refusedFor(m => part(m, 'skin').neck!.reverse()), `${at('skin')}.neck[1]`)
   assert.equal(refusedFor(m => delete part(m, 'charm').pin), `${at('charm')}.pin`)
+  assert.equal(refusedFor(m => part(m, 'charm').side = 0), `${at('charm')}.side`)
+  assert.equal(refusedFor(m => Object.assign(part(m, 'charm'), { from: 'foot', side: 0 })), `${at('charm')}.from`)
   assert.equal(refusedFor(m => part(m, 'lock').strand!.rows++), `${at('lock')}.strand`)
   assert.equal(refusedFor(m => m.parts = m.parts.filter(p => p.name !== 'arm1')), 'parts')
   assert.equal(refusedFor(m => part(m, 'coat').handVertices = part(m, 'coat').triangles), at('coat'))
@@ -102,6 +146,11 @@ test('legs that are not whole are refused', () => {
   assert.equal(refused(m => delete part(m, 'skirt').plain), `${at('skirt', SKIRTED)}.plain`)
   assert.equal(refused(m => m.parts = m.parts.filter(p => p.name !== 'leg0')), 'parts')
   assert.equal(refused(m => m.parts.push({ ...part(m, 'skirt'), name: 'another' })), 'parts')
+})
+
+test('the inside of a coat may have a colour of its own', () => {
+  assert.equal(refusedFor(m => part(m, 'coat').lining = [150, 124, 195], SLEEVED), 'nothing')
+  assert.equal(refusedFor(m => part(m, 'coat').lining = [150, 124] as never, SLEEVED), `${at('coat', SLEEVED)}.lining`)
 })
 
 test('a sleeve that is not cloth all the way round is not taken for one', () => {
@@ -264,4 +313,44 @@ test('an ornament that could not be held or swung is refused', () => {
   }), 'parts')
   // Several parts may make one ornament.
   assert.equal(refused('clasp', o => o.key = 'pin'), 'nothing')
+})
+
+test('a charm may hang from anything she wears instead of a pin, and from another that does, but not from itself', () => {
+  const read = (hang: object | undefined, change: (star: VnextManifest['parts'][number], m: VnextManifest) => void = () => {}) => {
+    const { manifest } = madeFigure({ ...SKIRTED, dangling: true })
+    const star = manifest.parts.find(p => p.name === 'foot0star')!
+    delete star.pin
+    star.hang = hang as never
+    change(star, manifest)
+    return () => readVnextManifest(manifest)
+  }
+  const at = [[0, 0, 1], [5, 0], [0, 0, 1]]
+  for (const to of ['coat', 'skirt', 'foot0', 'leg0', 'sleeve0', 'body']) assert.doesNotThrow(read({ to, at, over: [to], layer: 20 }), to)
+  assert.throws(read(undefined), VnextPackageError)
+  assert.throws(read({ to: 'coat', layer: 20 }), /no place/)
+  // One that hangs says where it is free, or goes all the way round; it is not left standing as if nailed on.
+  const line = [[0, 0], [5, 0]]
+  assert.throws(read({ to: 'coat', at: line, layer: 20 }), /where it is free/)
+  assert.throws(read({ to: 'coat', at: [[0, 0]], layer: 20 }), /where it is free/)
+  assert.throws(read([{ to: 'coat', at: line, layer: 20 }, { to: 'coat', at: [[9, 0]], layer: 20 }]), /where it is free/)
+  assert.doesNotThrow(read({ to: 'coat', at: line, free: [[0, 9], [5, 9]], layer: 20 }))
+  assert.doesNotThrow(read([{ to: 'coat', at: line, free: [[0, 9], [5, 9]], layer: 20 }, { to: 'coat', at: [[9, 0]], layer: 20 }]))
+  assert.throws(read({ to: 'head', at, layer: 20 }), /does not have/)
+  assert.throws(read({ to: 'foot0star', at, layer: 20 }), /sewn to itself/)
+  const second = (to: string) => (star: VnextManifest['parts'][number], m: VnextManifest) => { m.parts.push({ ...structuredClone(star), name: 'drop', hang: { to, at: [[1, 1]], layer: 21 } }) }
+  assert.doesNotThrow(read({ to: 'skirt', at, layer: 20 }, second('foot0star')))
+  assert.throws(read({ to: 'drop', at, layer: 20 }, second('foot0star')), /sewn to itself/)
+  assert.throws(read({ to: 'skirt', at, layer: 20 }, (_, m) => { m.parts.find(p => p.name === 'coat')!.hang = { to: 'foot0star', at: [[0, 0]], layer: 30 } }), /does not have/)
+})
+
+test('a charm may hang from a foot or a leg, if there is one, and says of which side', () => {
+  const read = (change: (star: VnextManifest['parts'][number], m: VnextManifest) => void) => {
+    const { manifest } = madeFigure({ ...SKIRTED, dangling: true })
+    change(manifest.parts.find(p => p.name === 'foot0star')!, manifest)
+    return () => readVnextManifest(manifest)
+  }
+  assert.doesNotThrow(read(() => {}))
+  assert.throws(read(star => delete star.side), /without its side/)
+  assert.throws(read(star => star.from = 'hand' as never), /hanging from/)
+  assert.throws(read((_, m) => m.parts.find(p => p.name === 'coat')!.from = 'foot'), /hanging from/)
 })

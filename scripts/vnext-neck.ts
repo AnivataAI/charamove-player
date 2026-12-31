@@ -30,6 +30,9 @@ function middle(colours: readonly Colour[]): Colour {
   return [0, 1, 2].map(c => colours.map(colour => colour[c]!).sort((a, b) => a - b)[colours.length >> 1]!) as Colour
 }
 
+/** Further up than this share of the neck's width over the chin, from here to there, the jaw hides it and what hangs beside the face is over it: there it keeps the colour it came with. */
+const OWN_AGAIN = [0.4, 0.5] as const
+
 /**
  * Paints the neck where the figure's own head hides it in the drawing with the shadow the drawing has on it right under
  * the chin, a little deeper toward the jaw. What the drawing shows stays as it is. Without a head, or a neck to be seen
@@ -70,7 +73,7 @@ export function shadeUnderJaw(file: Uint8Array, parts: readonly Part[], chin: nu
       if (off === 0 || covered(x, y) <= TOUCHED || file[a + 3] === 0) return
       // What was put there is a guess as well: where it is darker than the shadow none of it is left.
       const darker = 1 - luminance(file.subarray(a, a + 3)) / luminance(shadow)
-      const share = Math.max(smoothstep(0, GOES_OVER, off), smoothstep(0, 0.05, darker))
+      const share = Math.max(smoothstep(0, GOES_OVER, off), smoothstep(0, 0.05, darker)) * (1 - smoothstep(OWN_AGAIN[0] * width, OWN_AGAIN[1] * width, chin - y))
       const deep = smoothstep(0, DEEPEST_FROM * width, chin - y)
       for (let c = 0; c < 3; c++) {
         const colour = shadow[c]! * (1 + (DEEPEST[c]! - 1) * deep)

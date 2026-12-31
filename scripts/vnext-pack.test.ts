@@ -16,7 +16,7 @@ import { Lens } from '../src/vnext/lens'
 import { readHandMesh, readSurfaces } from '../src/vnext/load'
 import { paintedHead } from './vnext-align'
 import { headAlone } from './vnext-headatlas'
-import { expressionEyesWithEye, featuresOverFace, partAtWaist, readPng } from './vnext-pack'
+import { expressionEyesWithEye, featuresOverFace, leadsOf, partAtWaist, readPng } from './vnext-pack'
 
 const SCRIPT = fileURLToPath(new URL('vnext-pack.ts', import.meta.url))
 function pack(...args: string[]) {
@@ -384,6 +384,25 @@ test('at the waist each of the drawing’s texels is left to the one part that i
   }
 })
 
+test('what lies on a part that is drawn as far in front or further is brought before it, in whatever order they come', () => {
+  const own = [27, 6, 6, 6, 6]
+  const parts = [
+    { key: 'pin', lies: ['collar'] },
+    { key: 'collar', lies: ['front', 'shoulder'] },
+    { key: 'front' },
+    { key: 'shoulder' },
+    { key: 'bow', lies: ['front'] },
+  ]
+  const leads = leadsOf(parts, i => [6, 6, 6, 26, 6][i]!)
+  assert.deepEqual(leads, [27, 26.5, 6, 26, 6.5])
+  assert.deepEqual(leadsOf(parts.toReversed(), i => [6, 26, 6, 6, 6][i]!), leads.toReversed())
+  // One that is before what it lies on already stays where it is, and a scene that says nothing of it is as it was.
+  assert.deepEqual(leadsOf(parts, i => own[i]!), [27, 6.5, 6, 6, 6.5])
+  assert.deepEqual(leadsOf(parts.map(({ key }) => ({ key })), i => [6, 6, 6, 26, 6][i]!), [6, 6, 6, 26, 6])
+  assert.throws(() => leadsOf([{ key: 'collar', lies: ['front'] }], () => 6), /lies on front, which there is not/)
+  assert.throws(() => leadsOf([{ key: 'a', lies: ['b'] }, { key: 'b', lies: ['a'] }], i => i), /goes round in a circle/)
+})
+
 test('a head is put where it lies in the figure’s drawing, and one of another picture is refused', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'vnext-pack-'))
   t.after(() => rmSync(dir, { recursive: true }))
@@ -466,6 +485,20 @@ test('what is painted on a face goes over it, whatever its name, and nothing els
   // A head with no face is told of elsewhere.
   const none = document(['eyebrow-L', 'front-hair'])
   assert.equal(featuresOverFace(none), none)
+})
+
+test('skin laid behind an ear stays behind it, and what no ear lies on still goes over the face', () => {
+  const at = (name: string, role: string, x: number, y: number, w: number, h: number) => ({ name, role, group: 'head', x, y, w, h })
+  const [ear, face] = [at('ears', 'ears', 0, 40, 30, 40), at('face', 'face', 20, 0, 100, 100)]
+  const names = ({ layers }: Pick<Anime25DPlaybackDocument, 'layers'>) => layers.map(layer => layer.name)
+  const document = (...layers: ReturnType<typeof at>[]) => ({ layers: layers.map((layer, z) => ({ ...layer, z })) }) as unknown as Pick<Anime25DPlaybackDocument, 'layers'>
+  // The cheek's own line, that the near ear is to cover as the head turns.
+  const line = document(at('facedetail-line', 'facedetail', 20, 45, 100, 20), ear, face)
+  assert.equal(featuresOverFace(line), line)
+  // Beside the ear, over it, or a feature: it is the face that hides it.
+  assert.deepEqual(names(featuresOverFace(document(at('blush', 'facedetail', 60, 45, 20, 20), ear, face))), ['ears', 'face', 'blush'])
+  assert.deepEqual(names(featuresOverFace(document(ear, at('blush', 'facedetail', 20, 45, 100, 20), face))), ['ears', 'face', 'blush'])
+  assert.deepEqual(names(featuresOverFace(document(at('eyebrow', 'eyebrow', 20, 45, 100, 20), ear, face))), ['ears', 'face', 'eyebrow'])
 })
 
 test('an expression’s eyes lie with the eye, under the hair, though the lashes are over it', () => {

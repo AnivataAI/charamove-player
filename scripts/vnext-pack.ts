@@ -56,15 +56,22 @@ interface ScenePart extends Omit<SceneOrnament, 'tex' | 'window' | 'round' | 'un
   /** Of a sleeve that is cloth all the way round: its front once the arm is raised, the colour of its inside, and by the drawing's columns its two edges. */
   round?: number
   up?: SceneImage
+  /** Of a skirt that is open in front: what its far side looks like from the inside. */
+  inner?: SceneImage
   lining?: [number, number, number] | null
+  /** The garment on the trunk that the sleeves come out of. */
+  coat?: boolean
   near?: number[]
   far?: number[]
   /** Of an arm: by the drawing's columns down to where a sleeve covers it, and from where, if that is not all the way up. */
   under?: number[] | null
   over?: number[] | null
   order?: number
+  /** Of what is worn on the trunk: the parts it lies on. */
+  lies?: string[]
   ring?: number
   front?: number
+  fore?: number
   mid?: number
   hand?: number
   palm?: number
@@ -105,11 +112,14 @@ interface Scene {
   trunk: number[][]
   cloth: number[][]
   arm: Record<'0' | '1', SceneArm>
-  hand: { up?: [number, number, number], tone?: [number, number, number], len: number, wrist: number, broad: number }[]
+  hand: { up?: [number, number, number], tone?: [number, number, number], len: number, wrist: number, broad: number, thin?: number, hanging?: { length: number, wrist: number, breadth: number, reach: [number, number], out: number, thin?: number } }[]
   tone: [number, number, number]
   metre?: number
   hang?: [number, number]
   lean?: [[number, number], [number, number]]
+  curl?: [number[][] | null, number[][] | null]
+  /** The line the drawing has round things (outline.py). */
+  ink?: VnextManifest['drawing']['ink']
   parts: ScenePart[]
 }
 
@@ -340,6 +350,26 @@ function biasOf(p: ScenePart, legs: SceneLegs | null): number {
   return (p.kind.startsWith('arm') ? 20 : 0) + layer
 }
 
+/** How far in front each part is drawn, once what lies on a part that is drawn further in front than itself, as a collar on what the arms carry over the shoulders, is brought before that. */
+export function leadsOf(parts: readonly Pick<ScenePart, 'key' | 'lies'>[], own: (part: number) => number): number[] {
+  const leads = parts.map((_, i) => own(i))
+  const at = new Map(parts.map((p, i) => [p.key, i]))
+  for (let round = 0; ; round++) {
+    let moved = false
+    for (const [i, p] of parts.entries()) {
+      for (const key of p.lies ?? []) {
+        const below = at.get(key)
+        if (below === undefined) throw new Error(`${p.key} lies on ${key}, which there is not`)
+        if (leads[below]! < leads[i]!) continue
+        leads[i] = leads[below]! + 0.5
+        moved = true
+      }
+    }
+    if (!moved) return leads
+    if (round > parts.length) throw new Error('what lies on what goes round in a circle')
+  }
+}
+
 /** Which of the shared hand's vertices each of a palm's is, by its place. */
 function handVertices(palm: Float32Array, stride: number, hand: Float32Array): number[] {
   const key = (v: Float32Array, o: number) => `${v[o]},${v[o + 1]},${v[o + 2]}`
@@ -376,7 +406,7 @@ function readLegs(from: string, scene: Buffer): { file: Uint8Array, legs: SceneL
     p.ring = LOW_RING
     p.v += base
     p.t += base
-    for (const image of [p.tex, p.plain]) {
+    for (const image of [p.tex, p.plain, p.inner]) {
       // There is no blood on them: with it on they are as without.
       if (image) Object.assign(image, { a: image.a + base, b: -1 })
     }
@@ -492,13 +522,15 @@ function packFigure(from: string, out: string, webp: number | null): void {
     trousers: low.trousers,
     bones: low.bone.map((b): VnextLeg => ({ hip: point(b.hip), knee: point(b.knee), ankle: point(b.ankle), widths: b.w, thigh: b.thigh })) as [VnextLeg, VnextLeg],
   }
-  const drawing: VnextManifest['drawing'] = { height: scene.lm.h, offsetX: scene.dx, center: [MIDDLE, scene.cy], distance: DISTANCE }
+  const drawing: VnextManifest['drawing'] = { height: scene.lm.h, offsetX: scene.dx, center: [MIDDLE, scene.cy], distance: DISTANCE, ...(scene.ink && { ink: scene.ink }) }
   const lens = new Lens({ drawing, ...(legs && { legs }) })
   if (low) partAtWaist(file, scene, low)
   shadeUnderJaw(file, scene.parts, scene.lm.chin)
   const geometry = new GeometryWriter()
   const atlas = new Atlas(file)
   const floats = (at: number, count: number) => new Float32Array(file.buffer, file.byteOffset + at, count)
+  const garments = scene.parts.filter(p => p.cls === 4 && roleOf(p) === 'trunk')
+  if (garments.length > 1 && !garments.some(p => p.coat)) throw new Error(`more than one garment on the trunk (${garments.map(p => p.key).join(', ')}) and none of them is marked as the coat`)
   const handPart = scene.parts.find(p => p.hand)
   if (!handPart) throw new Error('the scene has no hand')
   const pick = (values: Float32Array, stride: number, columns: number[]) => {
@@ -508,13 +540,16 @@ function packFigure(from: string, out: string, webp: number | null): void {
   }
   const hand = pick(floats(handPart.v, handPart.nv * 30), 30, [0, 1, 2])
 
-  const parts = [...low?.parts ?? [], ...scene.parts].map((p): VnextPart => {
+  const worn = [...low?.parts ?? [], ...scene.parts]
+  const leads = leadsOf(worn, i => biasOf(worn[i]!, low))
+  const parts = worn.map((p, index): VnextPart => {
     const role = roleOf(p)
     const material = MATERIALS[p.cls]
     if (!material) throw new Error(`${p.key}: no material ${p.cls}`)
     const sided = /^(?:arm|leg|foot)/.test(p.kind) ? p.kind : p.on && p.on !== 'trunk' && p.on !== 'head' ? p.on : null
-    const part: VnextPart = { name: p.key, role, material, bias: biasOf(p, low) }
+    const part: VnextPart = { name: p.key, role, material, bias: leads[index]! }
     if (sided) part.side = Number(sided.at(-1)) as VnextSide
+    if (role === 'charm' && sided) part.from = sided.startsWith('foot') ? 'foot' : 'leg'
     if (role === 'hand') return part
     const stride = p.stride ?? (p.kind === 'strip' ? 4 : p.kind.startsWith('arm') ? 30 : 6)
     const vertices = floats(p.v, p.nv * stride)
@@ -522,8 +557,9 @@ function packFigure(from: string, out: string, webp: number | null): void {
     if (role === 'ornament') {
       const made = ornamentOf(p as SceneOrnament, scene.parts as SceneOrnament[], vertices, drawing, lens, scene.metre, geometry, tip => atlas.add({ ...tip, b: -1 }, whole(tip)))
       // A head has no blood on it, and what hangs there does not say so.
-      for (const image of [p.tex!, p.window]) { if (image) image.b = -1
-}
+      for (const image of [p.tex!, p.window]) {
+        if (image) image.b = -1
+      }
       const picture = atlas.add(p.tex!, ...(p.stride || made.part.ornament?.turned ? [whole(p.tex!)] : []))
       // The atlas keeps the same object, to say later where in it the picture is.
       Object.assign(picture, made.place(picture))
@@ -577,6 +613,8 @@ function packFigure(from: string, out: string, webp: number | null): void {
     else if (p.back) {
       part.back = atlas.addLike(p.back, part.picture)
     }
+    if (p.lining && !p.round) part.lining = p.lining
+    if (p.coat) part.coat = true
     if (p.under) part.covered = geometry.floats(p.under.flatMap((y, x) => [p.over ? p.over[x]! : UNCOVERED, y]), 2)
     if (p.low) part.ring = LOW_RING
     else if (p.ring || role === 'arm') part.ring = RING
@@ -587,8 +625,10 @@ function packFigure(from: string, out: string, webp: number | null): void {
       part.plain = atlas.add(p.plain!, whole(p.plain!))
       part.hem = geometry.floats(heights, 1)
       if (even > 0) part.hemEven = even
+      if (p.inner) part.back = atlas.add(p.inner, whole(p.inner))
     }
     if (p.front) part.frontOnly = true
+    if (p.fore) part.marked = true
     if (p.mid !== undefined) part.split = p.mid
     if (p.neck?.length) part.neck = p.neck
     if (p.pin) part.pin = [p.pin[0], lens.height(p.pin[1], p.pin[2]), p.pin[2]]
@@ -607,7 +647,8 @@ function packFigure(from: string, out: string, webp: number | null): void {
       opening: a.hole,
       hang: scene.hang?.[side] ?? 38,
       lean: scene.lean?.[side] ?? [0, 0],
-      hand: { length: h.len, wrist: h.wrist, breadth: h.broad, tone, wristTone: h.up ?? tone },
+      ...(scene.curl?.[side] && { curl: scene.curl[side] }),
+      hand: { length: h.len, wrist: h.wrist, breadth: h.broad, ...(h.thin && { thin: h.thin }), ...(h.hanging && { hanging: h.hanging }), tone, wristTone: h.up ?? tone },
     }
   }) as [VnextArm, VnextArm]
 
@@ -688,19 +729,24 @@ const UNLIKE = 0.5
  * What is painted on a face, its brows, eyes, nose and mouth and what an expression adds to them, is drawn over it. A
  * picture taken apart may have some of them under the face, which then hides them: those go to just over it, in the
  * order they were in, and so under what else lies over the face, the front hair too. All the others stay as they are,
- * and a document with none is given back.
+ * and a document with none is given back. So does skin that an ear lies on: it was laid behind the ear, and over the
+ * face it would lie on the ear.
  */
 export function featuresOverFace<Of extends Pick<Anime25DPlaybackDocument, 'layers'>>(document: Of): Of {
   const { layers } = document
   // Of two, the first is the face to the player as well.
   const face = layers.findIndex(layer => layer.group === 'head' && layer.role === 'face')
-  const hidden = layers.slice(0, Math.max(0, face)).filter(layer => layer.role !== 'face' && anime25DLayerUsesFaceSurface(layer))
+  const under = layers.slice(0, Math.max(0, face))
+  const hidden = under.filter((layer, i) => layer.role !== 'face' && anime25DLayerUsesFaceSurface(layer) && !(layer.role === 'facedetail' && under.slice(i + 1).some(over => over.group === 'head' && over.role === 'ears' && overlap(layer, over))))
   if (hidden.length === 0) return document
   // The others' z is left alone: by it they are compared with one another, and it sets off how each of them sways.
   const z = layers[face]!.z
   const moved = hidden.map((layer, i) => ({ ...layer, ...(z !== undefined && { z: z + (i + 1) / (hidden.length + 1) }) }))
   return { ...document, layers: [...layers.slice(0, face + 1).filter(layer => !hidden.includes(layer)), ...moved, ...layers.slice(face + 1)] }
 }
+
+/** Whether two layers have any place in common, by their boxes. */
+const overlap = (a: Anime25DPlaybackDocument['layers'][number], b: Anime25DPlaybackDocument['layers'][number]) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 
 /** What stands in for an eye while an expression lasts; an iris-silly lies on its eye-silly-white. */
 const isExpressionEye = ({ role }: { role: string }) => role.startsWith('eye-') || role === 'iris-silly'

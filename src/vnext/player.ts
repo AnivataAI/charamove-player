@@ -3,7 +3,7 @@
 import type { HeadPainter, HeadTurn, VnextFace, VnextHead } from './face'
 import type { HeadSheet } from './headcard'
 import type { VnextFigure, VnextHand } from './load'
-import type { LooseState } from './motion'
+import type { LooseState, VnextCloth } from './motion'
 import type { HeadHold } from './neck'
 import type { VnextPose, VnextPosePatch } from './pose'
 import type { VnextView } from './renderer'
@@ -46,6 +46,8 @@ export interface VnextFrame {
 export interface VnextPlayerOptions {
   /** Samples a pixel each way, 1…4; 2 unless told. */
   samples?: number
+  /** What hangs as cloth (cloth.ts), and of which; without, a skirt goes as it always did. */
+  cloth?: VnextCloth
 }
 
 /**
@@ -57,6 +59,7 @@ export interface VnextPlayerOptions {
 export class VnextPlayer {
   private readonly gl: WebGL2RenderingContext
   private readonly samples: number
+  private readonly cloth: VnextCloth | undefined
   private figure: VnextFigure
   private motion: FigureMotion
   private renderer: VnextRenderer | null
@@ -81,7 +84,8 @@ export class VnextPlayer {
     this.gl = gl
     this.samples = Math.min(4, Math.max(1, options.samples ?? 2))
     this.figure = figure
-    this.motion = new FigureMotion(figure.manifest, figure.surfaces, hand, true)
+    this.cloth = options.cloth
+    this.motion = new FigureMotion(figure.manifest, figure.surfaces, hand, true, this.cloth)
     this.renderer = new VnextRenderer(gl, figure, hand, this.motion)
     canvas.addEventListener('webglcontextlost', this.lost)
     canvas.addEventListener('webglcontextrestored', this.restored)
@@ -196,7 +200,7 @@ export class VnextPlayer {
   replaceFigure(figure: VnextFigure): void {
     if (this.disposed) return
     checkHandFits(figure.surfaces, this.hand)
-    const motion = new FigureMotion(figure.manifest, figure.surfaces, this.hand, true)
+    const motion = new FigureMotion(figure.manifest, figure.surfaces, this.hand, true, this.cloth)
     const renderer = this.gl.isContextLost() ? null : new VnextRenderer(this.gl, figure, this.hand, motion)
     this.headsAsked++
     this.dropHead()
@@ -224,7 +228,7 @@ export class VnextPlayer {
    * writes. What hangs loose goes on from where it was; with `cut` it hangs still, as after a change of shot. `face`
    * is drawn exactly too, on a painted head; without it the face eases to what setFace() asked.
    */
-  drawPose(pose: Readonly<VnextPose>, deltaSeconds: number, options: { cut?: boolean, face?: Partial<VnextFace> } = {}): void {
+  drawPose(pose: Readonly<VnextPose>, deltaSeconds: number, options: { cut?: boolean, face?: Partial<VnextFace>, unseen?: boolean } = {}): void {
     if (this.disposed) return
     checkPose(pose)
     if (options.cut) this.motion.settle()
@@ -232,13 +236,13 @@ export class VnextPlayer {
     this.go(this.current, secondsOf(deltaSeconds), options)
   }
 
-  private go(pose: VnextPose, seconds: number, options: { cut?: boolean, face?: Partial<VnextFace> } = {}): void {
+  private go(pose: VnextPose, seconds: number, options: { cut?: boolean, face?: Partial<VnextFace>, unseen?: boolean } = {}): void {
     this.motion.update(pose, seconds / STEP, () => {
       this.head?.painter.update(this.headTurn(pose), seconds, { ...options, wind: pose.wind })
       return this.headHold(pose)
     })
     this.drawn = { version: 1, pose: structuredClone(pose), loose: this.motion.looseState() }
-    this.paint()
+    if (!options.unseen) this.paint()
   }
 
   /** The frame drawn last, as data; null until one is drawn. */

@@ -231,6 +231,34 @@ of the neck, shoulders and chest with what is worn on them, along which what tou
 It hangs down whatever the head does, is turned with the head round its own length, and swings no further than 43° from
 plumb. Its picture's edges are soft; no line is drawn round it.
 
+### 3.5 What her clothes are made of (on trial)
+
+These fields are read, and may still change: a package has them count only with `garmentsOnTrial: true`. Without it what
+she wears goes as before. Lengths are drawing pixels where nothing else is said.
+
+| Field | Meaning |
+|---|---|
+| `garments` | `id`, `fabric` and `make` of each garment. A `fabric` is one of those in `src/vnext/fabric.ts`, by its measured weight, thickness and stiffness; `make` is `single`, `double` or `pleated` |
+| `edges` | where garments end: the `part`, its `kind` (`hem`, `front` or `cuff`), the `line` in the drawing, the `color` of the cloth there, its `fabric` and `make`. A garment is seen to be as thick there as that cloth is, and casts a shade on what is under it |
+| `drawing.pixelsPerMm` | how large she is drawn. Without it the edges have no thickness |
+| `drawing.ink` | the line the drawing has round `cloth` and `skin`: `tone`, its colour as a share of what it goes round, and `width` |
+| `light` | where the drawing's light comes `from`, and what it does to each of the `garments` |
+
+And on a part:
+
+| Field | On | Meaning |
+|---|---|---|
+| `garment` | what is worn | the `id` of the garment it is a piece of; a coat and its sleeves are one |
+| `coat` | `trunk` | the one the sleeves come out of; needed once more than one part on the trunk is a garment |
+| `hang` | `trunk`, `ornament`, `charm` | what it hangs from: the part (or `body`) it is sewn `to`, the line it is sewn `at`, the line it is `free` at, what it lies `over`, which way is `down`, and its `layer`: what has less lies under it. A place is `[x, y]` as drawn, and with a third number 1 on the back |
+| `sewn` | what is worn | what else it is sewn `to`; with `one`, it is one cloth with that |
+| `lining` | `trunk` | the colour of the inside of a garment that opens in front |
+| `lively` | `charm` | how many times further than a real one so small it swings, 1 to 20 |
+
+What a package names wrongly, or a cloth of which too little is known, leaves that part to go as before;
+`unreadGarments()` tells which those are, and loading such a figure says so once. How much of what the body does her
+clothes feel (`LIVELY` in `src/vnext/fabric.ts`) is one number for every figure and a matter of taste.
+
 ## 4. `hand.json`
 
 | Field | Meaning |
