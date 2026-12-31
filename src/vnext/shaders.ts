@@ -565,11 +565,11 @@ vec3 sides(vec2 drawn, inout float alpha, vec3 color) {
   vec4 round = u_flanks ? texel(u_behind, at) : u_has.x ? texel(u_plain, at) : texel(u_picture, at);
   if (!skirt && (v_side > 5.0 || grows) && round.a < least) discard;
   color = round.a >= 200.0 / 255.0 ? mix(color, round.rgb, grown ? 1.0 : share) : color;
-  if (u_seenBehind && rim > 1.0 && !within && !lined && inside(u_behind, drawn)) {
+  if (u_seenBehind && rim > 1.0 && !within && inside(u_behind, drawn)) {
     vec4 behind = texel(u_behind, drawn);
-    // Of a leg of any clearness: how much of it is there its cloth says. A skirt's gives way to the front that is carried round where it is drawn squeezed together; and where it has nothing, there its far side ends.
+    // Of a leg of any clearness: how much of it is there its cloth says. A skirt's gives way to the front that is carried round where it is drawn squeezed together; and where it has nothing, there its far side ends, seen from within as well.
     if (skirt && behind.a < 0.1 && rim > 1.4) discard;
-    if (behind.a > 0.03) color = mix(color, behind.rgb, smoothstep(1.0, 1.4, rim) * (skirt ? smoothstep(0.3, 1.0, behind.a) : 1.0));
+    if (!lined && behind.a > 0.03) color = mix(color, behind.rgb, smoothstep(1.0, 1.4, rim) * (skirt ? smoothstep(0.3, 1.0, behind.a) : 1.0));
   }
   return color;
 }
@@ -605,7 +605,7 @@ void main() {
   vec3 color = own.rgb;
   // What is worn round her and has a picture of its back is there as far as that goes, not only as far as its front: once she has
   // turned, for till then the two share an outline, and it is the front's.
-  if (u_farOwn > 0.0 && u_has.y && u_low.x == 0 && u_worn.x == 0 && back > 0.5 && inside(u_back, drawn)) alpha = max(alpha, texel(u_back, drawn).a * u_farOwn);
+  if (u_farOwn > 0.0 && u_has.x && u_has.y && u_low.x == 0 && u_worn.x == 0 && back > 0.5 && inside(u_back, drawn)) alpha = max(alpha, texel(u_back, drawn).a * u_farOwn);
   // Where the coat was drawn over a skirt, the drawing's skirt has a line of the coat's edge, to be seen once that swings aside.
   if (u_aside > 0.0 && inside(u_coat, drawn)) {
     vec2 edge = vec2(texel(u_coat, drawn + vec2(3.0, 0.0)).a - texel(u_coat, drawn - vec2(3.0, 0.0)).a, texel(u_coat, drawn + vec2(0.0, 3.0)).a - texel(u_coat, drawn - vec2(0.0, 3.0)).a);

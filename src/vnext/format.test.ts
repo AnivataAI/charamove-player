@@ -384,3 +384,30 @@ test('a charm may hang from a foot or a leg, if there is one, and says of which 
   assert.throws(read(star => star.from = 'hand' as never), /hanging from/)
   assert.throws(read((_, m) => m.parts.find(p => p.name === 'coat')!.from = 'foot'), /hanging from/)
 })
+
+test('what a far side is told by goes with the parts that have one, and with the pictures it is painted from', () => {
+  const read = (name: string, change: (p: VnextManifest['parts'][number], m: VnextManifest) => void) => () => {
+    const { manifest } = madeFigure(SKIRTED)
+    change(manifest.parts.find(p => p.name === name)!, manifest)
+    return readVnextManifest(manifest)
+  }
+  const flanks = { left: 10, right: 200, radian: 40, until: 2 }
+  assert.doesNotThrow(read('skirt', p => Object.assign(p, { behind: p.picture, flanks })))
+  assert.throws(read('skirt', p => p.flanks = flanks), /flat that are none/)
+  for (const wrong of [{ radian: 0 }, { right: 10 }, { until: 1 }, { until: 4 }]) assert.throws(read('skirt', p => Object.assign(p, { behind: p.picture, flanks: { ...flanks, ...wrong } })), VnextPackageError)
+  assert.doesNotThrow(read('leg0', p => Object.assign(p, { behind: p.picture, once: true, plain: p.picture })))
+  assert.throws(read('leg0', p => p.once = true), /no picture for/)
+  assert.throws(read('coat', p => p.behind = p.picture), /none of its own/)
+  assert.throws(read('coat', p => Object.assign(p, { once: true, plain: p.picture })), /not of the legs/)
+
+  const around = (most: number) => (p: VnextManifest['parts'][number]) => {
+    p.back = p.picture
+    p.aroundBack = { ...p.positions!, size: 2, min: [0, 0], max: [400, most] }
+  }
+  assert.doesNotThrow(read('coat', around(1)))
+  assert.throws(read('coat', around(900)), /goes on round/)
+  assert.throws(read('coat', (p) => {
+    around(1)(p)
+    delete p.back
+  }), /goes on round/)
+})

@@ -583,6 +583,11 @@ function readOrnament(value: unknown, atlas: Json, drawn: VnextAccessor, bytes: 
   return o
 }
 
+/** Whether the second of the two numbers to a vertex is a share: from 0 to 1, but for what rounding makes of that. */
+function shares({ min, max }: VnextAccessor): boolean {
+  return min![1]! >= -1e-3 && max![1]! <= 1 + 1e-3
+}
+
 /** What the player relies on of a surface of the legs. */
 function lowRings(p: Json, count: number, atlas: Json, bytes: number, field: string): void {
   // A skirt's net has a point to every other vertex.
@@ -862,7 +867,11 @@ export function readVnextManifest(value: unknown): VnextManifest {
     picture(p.picture, atlas, `${field}.picture`)
     if (p.plain !== undefined) picture(p.plain, atlas, `${field}.plain`)
     if (p.back !== undefined) picture(p.back, atlas, `${field}.back`)
-    if (p.behind !== undefined) picture(p.behind, atlas, `${field}.behind`)
+    if (p.behind !== undefined) {
+      if (!['skirt', 'leg', 'foot'].includes(role)) throw new VnextPackageError(`${field}.behind`, 'This figure package has a far side of a part that has none of its own')
+      picture(p.behind, atlas, `${field}.behind`)
+    }
+    if (p.once !== undefined && !isLow(role)) throw new VnextPackageError(`${field}.once`, 'This figure package lays out flat a part that is not of the legs')
     if (p.flanks !== undefined) {
       const { left, right, radian, until } = (p.flanks ?? {}) as Record<string, unknown>
       numbers([left, right, radian, until], 4, `${field}.flanks`)
@@ -880,7 +889,7 @@ export function readVnextManifest(value: unknown): VnextManifest {
       if (raised.around !== undefined) picture(raised.around, atlas, `${field}.raised.around`)
     }
     if (p.lining !== undefined) numbers(p.lining, 3, `${field}.lining`)
-    if (p.aroundBack !== undefined && (role !== 'trunk' || p.back === undefined || p.neck !== undefined || accessor(p.aroundBack, 'u16', 2, bytes, `${field}.aroundBack`) !== count)) throw new VnextPackageError(`${field}.aroundBack`, 'This figure package has a back that goes on round what has none')
+    if (p.aroundBack !== undefined && (role !== 'trunk' || p.back === undefined || p.neck !== undefined || accessor(p.aroundBack, 'u16', 2, bytes, `${field}.aroundBack`) !== count || !shares(p.aroundBack as VnextAccessor))) throw new VnextPackageError(`${field}.aroundBack`, 'This figure package has a back that goes on round what has none')
     if (p.covered !== undefined) {
       if (role !== 'arm') throw new VnextPackageError(`${field}.covered`, 'This figure package covers a part that is not an arm')
       columns(p.covered, bytes, `${field}.covered`)

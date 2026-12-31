@@ -8,7 +8,7 @@ import type { Hold, OrnamentShown } from './ornament'
 import type { VnextPose } from './pose'
 import type { TrunkMotion } from './trunk'
 import { HEAD_NOD_RADIANS } from '../head/headTurn'
-import { clamp, cross, DEG, dot, inOrder, minus, plus, rotation, transform } from './math'
+import { clamp, cross, DEG, dot, inOrder, minus, plus, rotation, shorterWay, transform } from './math'
 import { alongArm } from './ornament'
 
 /** Glasses are made no narrower or wider than this many times, to be as far across as the eyes. */
@@ -24,7 +24,7 @@ const PIVOT_DEPTH = 10
 export function headTurnOn(trunk: TrunkMotion, pose: Readonly<VnextPose>, pivotY: number): HeadTurn {
   // The trunk's lean fades out only well below the neck, so that all of it is there.
   return {
-    yaw: trunk.yawAt(-pivotY) + (pose.head.yaw + trunk.hipYaw + pose.turn) * DEG,
+    yaw: trunk.yawAt(-pivotY) + (pose.head.yaw + trunk.hipYaw + shorterWay(pose.turn, 360)) * DEG,
     nod: (pose.forward + pose.head.nod) * DEG,
     roll: (pose.side + pose.head.roll) * DEG,
   }

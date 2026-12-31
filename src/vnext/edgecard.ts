@@ -151,7 +151,7 @@ export class EdgeCard {
     for (const { edge, posed, bias, tag, strip, vao, points, comes } of this.strips) {
       if (!strip.place(posed.points, whole)) continue
       gl.uniform1f(at.u_bias!, bias)
-      gl.uniform1f(at.u_kept!, posed.surface.part.side === undefined ? kept : 0)
+      gl.uniform1f(at.u_kept!, ['skirt', 'trunk'].includes(posed.surface.part.role) ? kept : 0)
       gl.uniform2f(at.u_armBias!, -strip.thick * (1 - UNDER), -strip.thick)
       gl.uniform2i(at.u_tag!, ...tag)
       gl.uniform4f(at.u_line!, ...(edge.lineColor ? rgb(edge.lineColor) : this.ink.tone), Number(!!edge.lineColor))
