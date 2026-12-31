@@ -86,6 +86,29 @@ test('the temple fades in from solid skin that shows under it', () => {
   assert.equal(at(out, 10, 20)[3], 0)
 })
 
+test('a sliver of skin past the lock, apart from the face, keeps nothing under the lock', () => {
+  const box = { x: 0, y: 0, w: 100, h: 100 }
+  const face = image(100, 100, () => [250, 220, 210, 255])
+  // The lock leaves the face below y 60, a sliver at the drawing's right edge from y 10 to 40, and one pinhole.
+  const lock = image(100, 100, (x, y) => [0, 0, 0, y >= 60 || (x >= 97 && y >= 10 && y < 40) || (x === 85 && y === 30) ? 0 : 255])
+  const out = clearHiddenTemples(box, face, [{ layer: box, image: lock }], { x0: 30, y0: 50 }, { x1: 70, y0: 50 })!
+  for (let y = 12; y < 44; y++) assert.equal(at(out, 94, y)[3], 0, `beside the sliver and under it at ${y}`)
+  // The sliver stays as it was; the pinhole is gone.
+  assert.deepEqual(at(out, 98, 25), [250, 220, 210, 255])
+  assert.equal(at(out, 85, 30)[3], 0)
+})
+
+test('a face a lock cuts in two is face on both sides of it', () => {
+  const box = { x: 0, y: 0, w: 100, h: 100 }
+  const face = image(100, 100, () => [250, 220, 210, 255])
+  // One lock from the top to the chin, and hair over the top on either side down to y 20.
+  const lock = image(100, 100, (x, y) => [0, 0, 0, (x >= 60 && x < 74) || y < 20 ? 255 : 0])
+  const out = clearHiddenTemples(box, face, [{ layer: box, image: lock }], { x0: 30, y0: 50 }, { x1: 55, y0: 50 })!
+  // Beside the smaller part too, what the lock covers fades in from it, and is whole below its top.
+  assert.deepEqual(at(out, 73, 30), [250, 220, 210, 255])
+  assert.ok(at(out, 85, 19)[3]! > 0)
+})
+
 test('behind the head the back hair is the hair in its own shadow', () => {
   const box = { x: 0, y: 0, w: 100, h: 100 }
   // Hair with a lighter and a darker tone, painted pale behind the face.

@@ -1,0 +1,14 @@
+[configuration]
+entry_symbol = "gdext_rust_init"
+compatibility_minimum = 4.4
+reloadable = false
+
+[libraries]
+linux.debug.x86_64 = "res://addons/charamove_figure/bin/libcharamove_godot.so"
+linux.release.x86_64 = "res://addons/charamove_figure/bin/libcharamove_godot.so"
+linux.debug.arm64 = "res://addons/charamove_figure/bin/libcharamove_godot.so"
+linux.release.arm64 = "res://addons/charamove_figure/bin/libcharamove_godot.so"
+macos.debug = "res://addons/charamove_figure/bin/libcharamove_godot.dylib"
+macos.release = "res://addons/charamove_figure/bin/libcharamove_godot.dylib"
+windows.debug.x86_64 = "res://addons/charamove_figure/bin/charamove_godot.dll"
+windows.release.x86_64 = "res://addons/charamove_figure/bin/charamove_godot.dll"

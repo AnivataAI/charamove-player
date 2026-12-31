@@ -109,7 +109,8 @@ const MAY_SLIP = 0.0115
 /**
  * How much of its hang the back hair can keep with this ornament on it. A drawing that is stiff and lies on both the
  * front hair and the back hair slips on them where the two hang back by different amounts: the back hair then hangs back
- * less, the less the more it would slip. 1 for any other.
+ * less, the less the more it would slip. 1 for any other. (Judged as if none of it were kept beside the face, `most`, which
+ * differs from side to side.)
  */
 export function hangKept({ pins }: Readonly<PinnedHair>, faceHeight: number, neck: Readonly<Pick<HairCarryFrame, 'neckPivotY' | 'neckBottom'>>): number {
   const front = pins.filter((pin) => pin.front).length / pins.length
@@ -118,7 +119,7 @@ export function hangKept({ pins }: Readonly<PinnedHair>, faceHeight: number, nec
   const tilted = (hang: HairHang): HairHang => {
     let copy = hung.get(hang)
     if (!copy) {
-      copy = { ...hang, kept: 1, roll: { at: 0, speed: 0 }, lean: { at: 0, speed: 0 }, settled: false, x: hang.x.slice(), y: hang.y.slice() }
+      copy = { ...hang, most: [Infinity, Infinity], kept: 1, roll: { at: 0, speed: 0 }, lean: { at: 0, speed: 0 }, settled: false, x: hang.x.slice(), y: hang.y.slice() }
       writeHairHang(copy, { ...neck, headRollAngle: JUDGED_AT }, 0)
       hung.set(hang, copy)
     }

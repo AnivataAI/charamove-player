@@ -502,8 +502,8 @@ fn readme(frames: bool) -> String {
         "- No `frames/` in this bundle: it was written without sequence frames."
     };
     format!(
-        "# Myriad figure bundle\n\n\
-         A figure for a game engine, written by myriad-figure-export (bundle version {BUNDLE_VERSION}).\n\n\
+        "# Figure bundle\n\n\
+         A figure for a game engine, written by charamove-export (bundle version {BUNDLE_VERSION}).\n\n\
          - `bundle.json`: what is here, with each file's size and SHA-256.\n\
          - `figure/`: the figure package (`manifest.json`, `atlas.png`), as the player reads it.\n\
          - `parameters.json`: the parameters that move her, with their rests and ranges.\n\
@@ -511,7 +511,7 @@ fn readme(frames: bool) -> String {
          - `LICENSE.txt`, `NOTICE.txt`: the license of the player and its engine plugins (MIT) and the work they follow.\n  \
          They cover the player's code, not the figure's artwork, which stays its owner's.\n\n\
          How to set the bundle up in Godot, Unity, Unreal or on the web:\n\
-         https://github.com/Myriad-You/charamove-player/blob/main/docs/engine-export.md\n"
+         https://github.com/AnivataAI/charamove-player/blob/main/docs/engine-export.md\n"
     )
 }
 

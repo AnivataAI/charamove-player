@@ -49,7 +49,7 @@ jobs:
       - run: cargo clippy --locked --lib --no-default-features -- -D warnings
       - run: cargo test --locked --release
         env:
-          MYRIAD_REQUIRE_GPU: '1'
+          CHARAMOVE_REQUIRE_GPU: '1'
 
   # The edit-record program (edit/): what every host saves an edited figure with. Its cases pin the bytes it writes.
   edit:
@@ -122,7 +122,7 @@ jobs:
         run: |
           # Pre-seed extension_list.cfg so Godot loads the extension at startup instead of registering it mid-import (which segfaults on headless --import teardown in 4.7).
           mkdir -p engines/godot/demo/.godot
-          printf 'res://addons/myriad_figure/myriad_figure.gdextension\n' > engines/godot/demo/.godot/extension_list.cfg
+          printf 'res://addons/charamove_figure/charamove_figure.gdextension\n' > engines/godot/demo/.godot/extension_list.cfg
           "$GODOT" --headless --path engines/godot/demo --import
         env:
           RUST_BACKTRACE: '1'
@@ -223,7 +223,7 @@ jobs:
       - run: swift build --build-tests $SWIFT_FLAGS
       - run: swift test --skip-build $SWIFT_FLAGS
         env:
-          MYRIAD_REQUIRE_GPU: '1'
+          CHARAMOVE_REQUIRE_GPU: '1'
 
   # The same player built unoptimised, as an app's debug build compiles it: the two configurations do not always report
   # the same (Swift 6.3 refused, optimising only, what RigSceneRenderer's `pictured` now works round). Of that build one

@@ -55,7 +55,7 @@ const REPO = fileURLToPath(new URL('..', import.meta.url))
 const MAX_BUFFER = 256 << 20
 
 async function runTs(pkg: string, cases: VertexCase[]): Promise<VertexRun[]> {
-  const bundled = await build({ entryPoints: [join(REPO, 'scripts/vertices.page.ts')], bundle: true, format: 'iife', globalName: 'MyriadVertices', platform: 'browser', target: 'es2022', write: false, logLevel: 'warning' })
+  const bundled = await build({ entryPoints: [join(REPO, 'scripts/vertices.page.ts')], bundle: true, format: 'iife', globalName: 'CharamoveVertices', platform: 'browser', target: 'es2022', write: false, logLevel: 'warning' })
   const manifest = readFileSync(join(pkg, 'manifest.json'), 'utf8')
   const atlas = readFileSync(join(pkg, 'atlas.png'))
   const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'] })
@@ -72,7 +72,7 @@ async function runTs(pkg: string, cases: VertexCase[]): Promise<VertexRun[]> {
     await page.goto('http://figure.test/')
     await page.addScriptTag({ content: bundled.outputFiles[0]!.text })
     await page.evaluate(`window.vertexManifest = ${manifest}`)
-    return await page.evaluate(`MyriadVertices.run(window.vertexManifest, ${JSON.stringify(cases)})`) as VertexRun[]
+    return await page.evaluate(`CharamoveVertices.run(window.vertexManifest, ${JSON.stringify(cases)})`) as VertexRun[]
   }
   finally {
     await browser.close()
@@ -91,8 +91,8 @@ function runSwift(pkg: string, cases: VertexCase[], out: string, slot: string | 
     const command = ['swift', 'test', ...(release ? ['-c', 'release'] : []), '--filter', 'dumpsVerticesForComparison']
     const [file, ...args] = slot ? ['zsh', slot, ...command] : command
     const env = { ...process.env }
-    for (const name of ['BUST_FADE', 'PHYSICS', 'MYRIAD_RENDER', 'MYRIAD_LIGHT_ONLY', 'MYRIAD_VERTICES']) delete env[name]
-    env.MYRIAD_VERTICES = specs.join('\n')
+    for (const name of ['BUST_FADE', 'PHYSICS', 'CHARAMOVE_RENDER', 'CHARAMOVE_LIGHT_ONLY', 'CHARAMOVE_VERTICES']) delete env[name]
+    env.CHARAMOVE_VERTICES = specs.join('\n')
     env.DEVELOPER_DIR ??= '/Applications/Xcode.app/Contents/Developer'
     if (!physics) env.PHYSICS = '0'
     for (const f of files) rmSync(f, { force: true })

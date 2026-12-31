@@ -1,4 +1,4 @@
-// The page's side of scripts/quality-record.ts, bundled into the page as `MyriadQuality`.
+// The page's side of scripts/quality-record.ts, bundled into the page as `CharamoveQuality`.
 
 import type { Pose, QualityStage, View } from './quality-stage.page'
 import { encodeRgbaPng } from '../src/pose/framePng'

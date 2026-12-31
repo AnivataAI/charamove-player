@@ -1,6 +1,6 @@
 # Charamove Player（Swift）
 
-Charamove Player 的 Swift/Metal 实现，包名和模块名是 `MyriadFigurePlayer`：读入并校验一套 rig 包，按每帧给定的驱动值完成变形、物理和材质，用 Metal 绘制（macOS 26 / iOS 26）。它与仓库根目录的 TypeScript 版是同一个播放器的不同实现，行为跟随 TS 版。手势臂两种都有：画出来的（扁平）和带三维模型的（`Arm3D`），抬手时身体的回应（`RigGestureCarry`）也一起接上了。
+Charamove Player 的 Swift/Metal 实现，包名和模块名是 `CharamovePlayer`：读入并校验一套 rig 包，按每帧给定的驱动值完成变形、物理和材质，用 Metal 绘制（macOS 26 / iOS 26）。它与仓库根目录的 TypeScript 版是同一个播放器的不同实现，行为跟随 TS 版。手势臂两种都有：画出来的（扁平）和带三维模型的（`Arm3D`），抬手时身体的回应（`RigGestureCarry`）也一起接上了。
 
 ## 边界
 
@@ -66,7 +66,7 @@ Charamove Player 的 Swift/Metal 实现，包名和模块名是 `MyriadFigurePla
 
 原因：
 
-- **三维手势臂的轮廓抗锯齿。** 手和手臂的轮廓形状在这里按每像素 4×4 个点取样填充（`Sources/MyriadFigurePlayer/Arm3D/Arm3DPrepare.swift` 的 `fill`），和 Chromium 画布的填充结果不同（Skia 用的是哪种算法没有对着源码核过，uncertain）。查过的一帧里，手臂图边缘的透明度差到 20/255；袖子贴图按半透明为界取色，界线两边的像素会跟着变。0.5.0 时让 TS 版也用这里的取样，14 帧的轮廓以内从 574 降到 209，另外 6 帧从 299 降到 14，换包后抬着手的 8 帧从 1128 降到 379。有三行比 0.5.0 略多：「三维手势臂」差了的像素 2940 → 2945、轮廓以内 574 → 576，「另 6 帧」轮廓以内 299 → 300，「换包前后抬着三维手势臂」轮廓以内 1586 → 1587。都是 TS 版换了读图集的办法之后多的，没有查。剩下的多在抬手途中的几帧，在袖口和袖里布的边上，没有查清（uncertain）。
+- **三维手势臂的轮廓抗锯齿。** 手和手臂的轮廓形状在这里按每像素 4×4 个点取样填充（`Sources/CharamovePlayer/Arm3D/Arm3DPrepare.swift` 的 `fill`），和 Chromium 画布的填充结果不同（Skia 用的是哪种算法没有对着源码核过，uncertain）。查过的一帧里，手臂图边缘的透明度差到 20/255；袖子贴图按半透明为界取色，界线两边的像素会跟着变。0.5.0 时让 TS 版也用这里的取样，14 帧的轮廓以内从 574 降到 209，另外 6 帧从 299 降到 14，换包后抬着手的 8 帧从 1128 降到 379。有三行比 0.5.0 略多：「三维手势臂」差了的像素 2940 → 2945、轮廓以内 574 → 576，「另 6 帧」轮廓以内 299 → 300，「换包前后抬着三维手势臂」轮廓以内 1586 → 1587。都是 TS 版换了读图集的办法之后多的，没有查。剩下的多在抬手途中的几帧，在袖口和袖里布的边上，没有查清（uncertain）。
 - **一个站姿包的衣服描线。** 衣服的描线按颜色找，颜色差一级，裙子和上衣的网格就跟着变，最多 0.04 px；11 个站姿包里只有一个这样，这里叫它描线包。0.5.1 之前 TS 版在 Chromium 里用显卡上的画布读图集，读回来的颜色会差一级；0.5.1 起改用 CPU 上的画布，读回来的颜色和这里的算法一致。这个包站姿 7 帧的轮廓以内从 70 降到 0，不再单独列。
 - **思考贴纸的颜色差一点点。** 颜色取睫毛图层的平均色。TS 版用画布读回来的颜色算，这里从预乘过的颜色除回来，两边的舍入办法不同，每个通道差不到 0.02/255，贴纸上很淡的像素舍入时会差一级。「思考贴纸」从 1226 变成 1295，轮廓以内没变，是 TS 版换了读图集的办法之后多的：原来的颜色推测碰巧更靠近这里。这里的颜色是照代码的算式从 PNG 推出来的，没有在运行时取出来对（uncertain）。
 - **各向异性过滤的取样数会跳。** 图集按 4 倍各向异性读，正着看时横竖缩放比几乎是 1（测过的一个包是 1.00005），推测显卡取 1 个点还是 2 个点就看最后一位舍入：位置只差千分之几像素，也会有一小片跟着变色，单点能差到 18/255。TS 版对自己也一样：驱动值只挪 0.000001（位移不到千分之一像素），站姿的一帧轮廓以内就有 6–126 个像素不同（这一条的数都是 0.5.0 时量的）。除去描线包、手势臂、打光和淡出后，这里的 640 帧一共差 104 px，单帧最多 6 px，推测也是这个原因（uncertain：在一个站姿包不打光的 28 帧上两端都关掉过，轮廓以内 9 变成 12，本来就太少，看不出来）。不是位置差：站姿动作那组除去描线包，各图层顶点（含耳饰和物件）和 TS 版到 0.0001 px 都相同。
@@ -78,12 +78,12 @@ Charamove Player 的 Swift/Metal 实现，包名和模块名是 `MyriadFigurePla
 清单在仓库根的 `Package.swift`：
 
 ```swift
-.package(url: "https://github.com/Myriad-You/charamove-player.git", revision: "<提交>")
-// target 里：.product(name: "MyriadFigurePlayer", package: "charamove-player")
+.package(url: "https://github.com/AnivataAI/charamove-player.git", revision: "<提交>")
+// target 里：.product(name: "CharamovePlayer", package: "charamove-player")
 ```
 
 ```swift
-import MyriadFigurePlayer
+import CharamovePlayer
 
 let asset = try RigPreviewAsset(playbackData: manifest, atlasData: atlasPNG)
 // 传整份 manifest、胸部启用且来源不是 ai-vision 时，胸部照网页版按包里上衣对胸骨的蒙皮权重摆
@@ -133,7 +133,7 @@ swift test --skip-build -c release
 
 `--skip-build` 让测试直接跑刚编好的（两步都要带 `-c release`）；不加的话 `swift test` 会再编一遍。
 
-Metal 绘制测试在没有 Metal 设备的机器上跳过；设了 `MYRIAD_REQUIRE_GPU`（CI 会设）时改为失败。
+Metal 绘制测试在没有 Metal 设备的机器上跳过；设了 `CHARAMOVE_REQUIRE_GPU`（CI 会设）时改为失败。
 
 ## 许可
 

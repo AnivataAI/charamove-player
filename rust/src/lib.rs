@@ -55,6 +55,12 @@ pub mod collar;
 #[path = "body/columns.rs"]
 pub mod columns;
 #[doc(hidden)]
+#[path = "body/sleeve_cover.rs"]
+pub mod sleeve_cover;
+#[doc(hidden)]
+#[path = "body/sleeve_seam.rs"]
+pub mod sleeve_seam;
+#[doc(hidden)]
 #[path = "skin/contact.rs"]
 pub mod contact;
 #[doc(hidden)]

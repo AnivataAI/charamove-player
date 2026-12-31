@@ -1,4 +1,4 @@
-//! `myriad-figure-export [--zip] [--frames <dir>] [--name <name>] [--package-id <id>] <package dir> <out>`
+//! `charamove-export [--zip] [--frames <dir>] [--name <name>] [--package-id <id>] <package dir> <out>`
 //!
 //! Writes the package in `<package dir>` (its `manifest.json` and `atlas.png`) out as a bundle for game engines
 //! (docs/engine-export.md): into the new folder `<out>`, or with `--zip` into the zip file `<out>`. `--frames` adds
@@ -6,15 +6,15 @@
 
 use std::path::PathBuf;
 
-use myriad_figure_export::{Frames, Options, Package, bundle, safe_name, write_dir, write_zip_file};
+use charamove_export::{Frames, Options, Package, bundle, safe_name, write_dir, write_zip_file};
 
-const USAGE: &str = "usage: myriad-figure-export [--zip] [--frames <dir>] [--name <name>] [--package-id <id>] <package dir> <out>";
+const USAGE: &str = "usage: charamove-export [--zip] [--frames <dir>] [--name <name>] [--package-id <id>] <package dir> <out>";
 
 fn main() -> std::process::ExitCode {
     match run() {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("myriad-figure-export: {error}");
+            eprintln!("charamove-export: {error}");
             std::process::ExitCode::FAILURE
         }
     }

@@ -1,7 +1,11 @@
 import type { Anime25DTorsoShellProfile } from '../package/types'
+import type { SleeveCoverBinding } from './sleeveCover'
+import type { SleeveSeamBinding } from './sleeveSeam'
 import type { Anime25DTorsoShellRotation } from './torsoDeformation'
 import { FIGURE_LEG_ROWS } from '../mesh/layerGrid'
 import { isAnime25DLiningPiece } from '../package/anime25dLayerSemantics'
+import { bindSleeveCover } from './sleeveCover'
+import { bindSleeveSeam } from './sleeveSeam'
 import { anime25DTurnedOffsetX, anime25DTurnedScale } from './torsoDeformation'
 
 /**
@@ -74,6 +78,10 @@ export interface FigureColumnBinding {
   trunk: Float32Array | null
   /** A shoe: how far out in front of its ankle each vertex is (its toe's reach at the bottom, none at the top), pixels. */
   reach: Float32Array | null
+  /** Such an arm's part under the garment over it (sleeveCover). */
+  cover: SleeveCoverBinding | null
+  /** Where such an arm meets that garment (sleeveSeam). */
+  seam: SleeveSeamBinding | null
 }
 
 /**
@@ -201,7 +209,7 @@ export function bindFigureColumn(
       trunk[v] = 1 - below * below * (3 - 2 * below)
     }
   }
-  return { axis, depth, round, whole, middleX: box.x + box.w / 2, trunk, reach }
+  return { axis, depth, round, whole, middleX: box.x + box.w / 2, trunk, reach, cover: null, seam: null }
 }
 
 /**
@@ -221,6 +229,20 @@ export function figureColumnOffsetX(
   const out = (axis - profile.centerX) * column.round[vertex]
   return anime25DTurnedOffsetX(out, column.depth[vertex] + (column.reach?.[vertex] ?? 0), profile, rotation, blend)
     + (restX - axis) * (anime25DTurnedScale(out, profile, rotation) - 1) * blend
+}
+
+/** The same for the limb's own outline at a vertex's height, `edgeX` at rest: there it has no depth. */
+export function figureColumnEdgeOffsetX(
+  edgeX: number,
+  vertex: number,
+  column: Readonly<FigureColumnBinding>,
+  profile: Readonly<Anime25DTorsoShellProfile>,
+  rotation: Readonly<Anime25DTorsoShellRotation>,
+  blend: number,
+): number {
+  const axis = column.axis[vertex]
+  const out = (axis - profile.centerX) * column.round[vertex]
+  return anime25DTurnedOffsetX(out, 0, profile, rotation, blend) + (edgeX - axis) * (anime25DTurnedScale(out, profile, rotation) - 1) * blend
 }
 
 interface LimbLayer { name: string; role: string; x: number; y: number; w: number; h: number; z?: number }
@@ -375,7 +397,13 @@ export function bindLimbColumn(
   if (!LIMB_ROLES.has(source.role)) return null
   const arm = source.role === 'handwear'
   const hemY = source.role === 'legwear' && ground ? pairHem(source, layers, art, ground) : undefined
-  return bindFigureColumn(rest, source, art(), arm ? undefined : ground && { ...ground, hemY }, arm && drawnBehind(layers, source, 'topwear'), source.role === 'footwear')
+  const column = bindFigureColumn(rest, source, art(), arm ? undefined : ground && { ...ground, hemY }, arm && drawnBehind(layers, source, 'topwear'), source.role === 'footwear')
+  if (column?.whole) {
+    const pixels = (layer: Readonly<LimbLayer>) => (layer === source ? art() : art(layer))
+    column.cover = bindSleeveCover(rest, source, layers, pixels)
+    column.seam = bindSleeveSeam(rest, source, layers, pixels)
+  }
+  return column
 }
 
 /**

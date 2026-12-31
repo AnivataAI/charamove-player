@@ -3,8 +3,10 @@
 // `cp rust/scripts/figure-oracle.ts src/ && pnpm exec tsx src/figure-oracle.ts > rust/fixtures/figure-oracle.json; rm src/figure-oracle.ts`.
 import { FigurePitch, figurePitchAngle, figurePitchRest } from './body/figurePitch'
 import { FigureTurn, laggedTurn } from './body/figureTurn'
-import { bindFigureColumn, bindLimbColumn, figureColumnOffsetX } from './body/figureColumns'
-import { figureSleeveOffsetX, anime25DTorsoShellOffsetX } from './body/torsoDeformation'
+import { bindFigureColumn, bindLimbColumn, figureColumnEdgeOffsetX, figureColumnOffsetX } from './body/figureColumns'
+import { coveredSleeveX } from './body/sleeveCover'
+import { joinedSleeveX } from './body/sleeveSeam'
+import { figureSleeveOffsetX, anime25DTorsoShellOffsetX, deformAnime25DTorsoShellPoint } from './body/torsoDeformation'
 import { blinkInterval, stepAnime25DBlink } from './motion/driverComposition'
 import { IDENTITY_DRIVER } from './motion/driver'
 import { Anime25DIrisRebound } from './face/irisRebound'
@@ -318,7 +320,8 @@ for (const [name, colour] of [['skirt', [180, 40, 60]], ['seat', skin]] as const
 }
 {
   // clearHiddenTemples: a face drawn out under side locks to the skull's outline, at two scales and three eye heights;
-  // then under hair not quite opaque, here and there, over its soft edge.
+  // then under hair not quite opaque, here and there, over its soft edge; then under hair that leaves a sliver of the
+  // face at the drawing's edge, and pinholes of a few sizes; then under a lock that cuts it in two; then all under hair.
   let seed = 7
   const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648)
   const picture = (width: number, height: number, alpha: (u: number, v: number) => number, tone: number[]) => {
@@ -336,10 +339,14 @@ for (const [name, colour] of [['skirt', [180, 40, 60]], ['seat', skin]] as const
   // Its soft edge is as opaque as a soft edge may be on the left, a step more on the right; solid skin shows under the left lock.
   const soft = (u: number, v: number) => head(u, v) === 0.6 ? (u < 0.5 ? 192 : 193) / 255 : head(u, v)
   const hair = (u: number, v: number) => v > 0.75 || Math.abs(u - 0.5) < 0.1 || (v > 0.35 && u > 0.12 && u < 0.25) ? 0 : head(u, v) === 0.6 && Math.floor(v * 24) % 3 === 0 ? 0.8 : 1
-  for (const [faceW, faceH, width, height, eyes] of [[120, 160, 60, 80, [0.25, 0.42, 0.6]], [97, 131, 97, 131, [0.25, 0.42, 0.6]], [150, 190, 64, 77, [0.25, 0.42, 0.6]], [120, 160, 60, 80, [0.5]]] as const) {
+  const hole = (x: number, y: number) => (x === 12 && y === 24) || (x === 88 && y >= 40 && y < 51) || (x === 85 && y >= 60 && y < 72)
+  const apart = (u: number, v: number) => v > 0.6 || (u > 0.93 && v > 0.3 && v < 0.55) || hole(Math.floor(u * 100), Math.floor(v * 130)) ? 0 : 1
+  const split = (u: number, v: number) => v < 0.2 || (u > 0.6 && u < 0.72) ? 1 : 0
+  const one: Record<number, typeof apart> = { 100: apart, 101: split, 102: () => 1 }
+  for (const [faceW, faceH, width, height, eyes] of [[120, 160, 60, 80, [0.25, 0.42, 0.6]], [97, 131, 97, 131, [0.25, 0.42, 0.6]], [150, 190, 64, 77, [0.25, 0.42, 0.6]], [120, 160, 60, 80, [0.5]], [100, 130, 100, 130, [0.58]], [101, 130, 101, 130, [0.5]], [102, 90, 51, 45, [0.5]]] as const) {
     const face = { x: 100, y: 50, w: faceW, h: faceH }
-    const image = picture(width, height, eyes.length === 1 ? soft : head, [236, 204, 188])
-    const covers = eyes.length === 1 ? [{ layer: face, image: picture(width, height, hair, [60, 40, 50]) }] : [
+    const image = picture(width, height, eyes.length === 1 && !one[faceW] ? soft : head, [236, 204, 188])
+    const covers = eyes.length === 1 ? [{ layer: face, image: picture(width, height, one[faceW] ?? hair, [60, 40, 50]) }] : [
       { layer: { x: 90, y: 40, w: faceW * 0.45, h: faceH * 0.8 }, image: picture(31, 47, lock(0.15), [60, 40, 50]) },
       { layer: { x: 100 + faceW * 0.6, y: 44, w: faceW * 0.45, h: faceH * 0.75 }, image: picture(29, 45, lock(0.85), [60, 40, 50]) },
       { layer: { x: 100 + faceW * 0.3, y: 46, w: faceW * 0.4, h: faceH * 0.2 }, image: picture(17, 9, () => 1, [70, 50, 60]) },
@@ -436,5 +443,84 @@ for (const [name, colour] of [['skirt', [180, 40, 60]], ['seat', skin]] as const
     })),
     hosts,
   }
+}
+// A sleeve under an open garment (sleeveCover.ts): an arm either side of her, the left one drawn well in under a cardigan's
+// panel, the right one a little out past it; the panels end above the hands. On the left the shirt pokes out past the panel in
+// a few rows, the panel is narrow in a few and set further in for a few, a thread hangs beside it and its edge is soft; its
+// lining lies behind. What is read, and where the turn takes it.
+{
+  const soft = (w: number, h: number, alpha: (x: number, y: number) => number) => {
+    const pixels = new Uint8ClampedArray(w * h * 4)
+    for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) pixels[(y * w + x) * 4 + 3] = alpha(x, y)
+    return { width: w, height: h, pixels }
+  }
+  const cloth = soft(140, 60, (x, y) => {
+    const [from, to] = y >= 20 && y < 24 ? [14, 60] : y >= 40 && y < 43 ? [14, 20] : y >= 43 && y < 46 ? [28, 36] : [14, 36]
+    return (x >= from && x < to) || (x >= 4 && x < 6) || (x >= 105 && x < 128) ? 255 : x === 36 ? 100 : x === 37 ? 30 : 0
+  })
+  const lining = soft(140, 120, () => 255)
+  const limb = soft(45, 90, (x, y) => y >= 2 && x >= 4 && x < 30 ? 255 : 0)
+  const garment = { name: 'topwear', role: 'topwear', x: 80, y: 100, w: 140, h: 60, z: 2 }
+  const under = { name: 'topwear-lining', role: 'topwear', x: 80, y: 100, w: 140, h: 120, z: 0 }
+  out.cover = [80, 180].map((x, k) => {
+    const source = { name: k ? 'handwear-R' : 'handwear-L', role: 'handwear', x, y: 110, w: 45, h: 90, z: 1 }
+    const layers = [under, source, garment]
+    const points = Float32Array.from([110, 118, 121, 124, 131, 140, 142, 145, 155, 163, 168, 175, 198].flatMap(y => [4, 10, 16, 23, 30].flatMap(dx => [x + dx, y])))
+    const column = bindLimbColumn(points, source, layers, (layer: any = source) => (layer === garment ? cloth : layer === under ? lining : limb), undefined)!
+    const { side, inner, outer, arm, share } = column.cover!
+    const placed = [0.35, -0.35].map(yaw => {
+      const rotation = { active: true, yawSine: Math.sin(yaw), yawCosine: Math.cos(yaw) }
+      return Array.from(share, (_, v) => {
+        const at = points[v * 2]
+        const sleeve = (rest: number, own: number) => figureSleeveOffsetX(rest, own, torso, rotation, 0.9, 0.8, column.middleX)
+        const offset = sleeve(at, figureColumnOffsetX(at, v, column, torso, rotation, 0.9))
+        const edge = sleeve(arm[v], figureColumnEdgeOffsetX(arm[v], v, column, torso, rotation, 0.9))
+        return [offset, coveredSleeveX(at + offset, v, column.cover!, edge, torso, rotation, 0.9, 0.8) - at]
+      })
+    })
+    return { points: Array.from(points), side, inner: Array.from(inner), outer: Array.from(outer), arm: Array.from(arm), share: Array.from(share), placed }
+  })
+}
+// A sleeve that meets the garment over it (sleeveSeam.ts): a top with a soft edge, and an arm either side, the right one's box
+// off the pixels. Down each: nothing drawn, cut along the top's edge, over it with faint paint further in, a pixel short of
+// it, clear of it, over it again, and on below the hem. Each turn is the trunk's and the arm's, which may be behind it.
+{
+  const soft = (w: number, h: number, alpha: (x: number, y: number) => number) => {
+    const pixels = new Uint8ClampedArray(w * h * 4)
+    for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) pixels[(y * w + x) * 4 + 3] = alpha(x, y)
+    return { width: w, height: h, pixels }
+  }
+  const cloth = soft(140, 60, x => x >= 20 && x < 100 ? 255 : x === 19 || x === 100 ? 100 : 0)
+  const garment = { name: 'topwear', role: 'topwear', x: 80, y: 100, w: 140, h: 60, z: 2 }
+  const reach = (y: number) => y < 14 ? 40 : y < 26 ? 48 : y < 32 ? 39 : y < 38 ? 33 : 44
+  // (Narrow, so that the garment comes out past her sides, where the arm goes by its own column alone.)
+  const body = { ...torso, radiusX: 28, radiusZ: 21 }
+  out.seam = [60, 160.375].map((x, k) => {
+    const source = { name: k ? 'handwear-R' : 'handwear-L', role: 'handwear', x, y: 110, w: 60, h: 90, z: 1 }
+    const limb = soft(60, 90, (px, y) => {
+      const from = k ? 59 - px : px
+      return y < 3 || from < 4 ? 0 : from < reach(y) ? 255 : from < 58 && y >= 14 && y < 26 ? 90 : 0
+    })
+    const points = Float32Array.from([110, 114, 121, 127, 133, 139, 143, 146, 152, 158, 163, 168, 175, 198].flatMap(y => [2, 12, 20, 31, 40, 57].flatMap(dx => [x + dx, y])))
+    const column = bindLimbColumn(points, source, [source, garment], (layer: any = source) => (layer === garment ? cloth : limb), undefined)!
+    const { side, widest, garment: edge, arm, far, share } = column.seam!
+    const turns = [[0.35, 0.35], [0.1, -0.2], [0, 0.25], [-0.06, -0.06], [-0.35, -0.2]]
+    const placed = turns.map((yaws) => {
+      const [rotation, behind] = yaws.map(yaw => ({ active: yaw !== 0, yawSine: Math.sin(yaw), yawCosine: Math.cos(yaw) }))
+      const turned = (x: number, y: number) => {
+        const point = { x, y }
+        deformAnime25DTorsoShellPoint(point, body, rotation, 0.9, null, 1, 1, 0.8)
+        return point.x
+      }
+      return Array.from(share, (_, v) => {
+        const at = points[v * 2]
+        const sleeve = (rest: number, own: number) => figureSleeveOffsetX(rest, own, body, rotation, 0.9, 0.8, column.middleX)
+        const offset = sleeve(at, figureColumnOffsetX(at, v, column, body, behind, 0.9))
+        const own = sleeve(arm[v], figureColumnEdgeOffsetX(arm[v], v, column, body, behind, 0.9))
+        return [offset, joinedSleeveX(at + offset, v, column.seam!, own, turned(edge[v], points[v * 2 + 1]), rotation.yawSine * 0.9) - at]
+      })
+    })
+    return { points: Array.from(points), side, widest, garment: Array.from(edge), arm: Array.from(arm), far: Array.from(far), share: Array.from(share), turns, placed }
+  })
 }
 console.log(JSON.stringify(out))

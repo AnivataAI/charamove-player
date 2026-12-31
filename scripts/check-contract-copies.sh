@@ -13,7 +13,7 @@ while read -r copy source; do
   for name in "contracts/$copy" "$source"; do
     grep -qF "$name" NOTICE || { echo "NOTICE does not name $name" >&2; failed=1; }
   done
-  if curl -fsSL "https://raw.githubusercontent.com/Myriad-You/myriad-core/$revision/$source" | cmp -s - "contracts/$copy"; then
+  if curl -fsSL "https://raw.githubusercontent.com/AnivataAI/myriad-core/$revision/$source" | cmp -s - "contracts/$copy"; then
     echo "contracts/$copy = myriad-core@$revision:$source"
   else
     echo "contracts/$copy differs from myriad-core@$revision:$source" >&2

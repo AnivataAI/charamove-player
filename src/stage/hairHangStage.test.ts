@@ -5,7 +5,7 @@ import type { Anime25DStage } from './stage'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { fakePage } from '../bind/atlasReads.test-support'
-import { bindHairHang, hairHangOffset, lowerLidY, writeHairHang } from '../hair/hairHang'
+import { bindHairHang, hairBesideFace, hairHangOffset, lowerLidY, writeHairHang } from '../hair/hairHang'
 import { BODY_ROLL_RADIANS, headRollRadians } from '../head/poseScale'
 import { FigurePlayer } from '../player/player'
 import { conformancePackage, fakeCanvas, installStagePage, newGlLedger } from './stage.test-support'
@@ -38,7 +38,7 @@ async function drawn(standing: boolean, driver: Partial<Anime25DDriver>, hung = 
 }
 
 async function onPage(run: () => Promise<void>) {
-  const restore = installStagePage(fakePage({ width: 100, height: 120 }), true)
+  const restore = installStagePage(fakePage({ width: 100, height: 120, pixel: () => [255, 255, 255, 255] }), true)
   try {
     await run()
   } finally {
@@ -62,8 +62,9 @@ function compare(on: Drawn, off: Drawn, hang: HairHang) {
 for (const [name, driver] of [['her head tilted', { headRoll: 1 }], ['her body leaning', { bodyLean: 1 }], ['both', { headRoll: -1, bodyLean: 1 }]] as [string, Partial<Anime25DDriver>][]) {
   test(`a bust's hair hangs back at each height alike, on the canvas cut and off it (${name})`, () => onPage(async () => {
     const [on, off] = [await drawn(false, driver), await drawn(false, driver, false)]
-    const { anchors } = conformancePackage()
-    const hang = bindHairHang([102 / 66, 60 / 66], false, anchors.face, 120, lowerLidY(anchors))!
+    const { anchors, layers: [face] } = conformancePackage()
+    const opaque = (x: number, y: number, w: number, h: number) => ({ source: { x, y, w, h }, image: { pixels: [255, 255, 255, 255], width: 1, height: 1 } })
+    const hang = bindHairHang([102 / 66, 60 / 66], false, anchors.face, 120, lowerLidY(anchors), hairBesideFace([opaque(10, 5, 80, 115)], opaque(face.x, face.y, face.w, face.h), lowerLidY(anchors), anchors.face.y1))!
     writeHairHang(hang, {
       headRollAngle: headRollRadians(driver.headRoll ?? 0), hairDrapeLength: 66 * 1.5, neckPivotY: 80, neckBottom: 90, bodyPivotY: 110, bodyBendHeight: 20,
     }, (driver.bodyLean ?? 0) * BODY_ROLL_RADIANS)

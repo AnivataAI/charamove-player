@@ -372,7 +372,7 @@ async function renderTs(packages: Packages, cases: Case[], out: string, software
     entryPoints: [join(REPO, 'scripts/parity.page.ts')],
     bundle: true,
     format: 'iife',
-    globalName: 'MyriadParity',
+    globalName: 'CharamoveParity',
     platform: 'browser',
     target: 'es2022',
     write: false,
@@ -408,10 +408,10 @@ async function renderTs(packages: Packages, cases: Case[], out: string, software
     await page.addScriptTag({ content: bundled.outputFiles[0]!.text })
     const manifestOf = (pkg: Package | undefined) => pkg ? readFileSync(join(pkg.dir, 'manifest.json'), 'utf8') : 'null'
     await page.evaluate(`window.parityManifest = ${manifestOf(packages.live)}; window.parityNext = ${manifestOf(packages.next)}; null`)
-    renderer = await page.evaluate('MyriadParity.renderer()') as string
+    renderer = await page.evaluate('CharamoveParity.renderer()') as string
     for (const c of cases) {
       const run: ParityRun = { ...c, seconds: [c.seconds].flat(), driver: c.physics === false ? { ...c.driver, physics: false } : c.driver }
-      const got = await page.evaluate(`MyriadParity.render(window.parityManifest, ${JSON.stringify(run)}, window.parityNext)`) as Array<{ png: string, width: number, height: number }>
+      const got = await page.evaluate(`CharamoveParity.render(window.parityManifest, ${JSON.stringify(run)}, window.parityNext)`) as Array<{ png: string, width: number, height: number }>
       framesOf(c, packages).forEach(({ name, size: [w, h] }, i) => {
         const { png, width, height } = got[i]!
         if (width !== w || height !== h) throw new Error(`${name}: the TypeScript player drew ${width} × ${height}, not ${w} × ${h}`)
@@ -453,7 +453,7 @@ const MAX_BUFFER = 256 << 20
 /** The environment without the settings the native renders read, so none is left over from the caller's. */
 function withoutRenderSettings(): NodeJS.ProcessEnv {
   const env = { ...process.env }
-  for (const name of ['BUST_FADE', 'PHYSICS', 'LIGHT_OVER', 'LIGHT_ATLAS_OUT', 'GLINTS', 'MYRIAD_RENDER', 'MYRIAD_LIGHT_ONLY']) delete env[name]
+  for (const name of ['BUST_FADE', 'PHYSICS', 'LIGHT_OVER', 'LIGHT_ATLAS_OUT', 'GLINTS', 'CHARAMOVE_RENDER', 'CHARAMOVE_LIGHT_ONLY']) delete env[name]
   return env
 }
 
@@ -526,7 +526,7 @@ function renderSwift(packages: Packages, cases: Case[], out: string, slot: strin
     const command = ['swift', 'test', '-c', 'release', '-Xswiftc', '-enable-testing', '-Xswiftc', '-assert-config', '-Xswiftc', 'Debug', '--filter', 'rendersAPackageForComparison']
     const [file, ...args] = slot ? ['zsh', slot, ...command] : command
     const env = withoutRenderSettings()
-    env.MYRIAD_RENDER = specs.join('\n')
+    env.CHARAMOVE_RENDER = specs.join('\n')
     env.DEVELOPER_DIR ??= '/Applications/Xcode.app/Contents/Developer'
     if (some[0]!.bustFade) env.BUST_FADE = '1'
     if (some[0]!.physics === false) env.PHYSICS = '0'

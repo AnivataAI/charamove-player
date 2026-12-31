@@ -1,4 +1,4 @@
-// The page's side of scripts/parity.ts, bundled into the page as `MyriadParity`: one run of the player as the native
+// The page's side of scripts/parity.ts, bundled into the page as `CharamoveParity`: one run of the player as the native
 // players' comparison renders step and draw it (rust/examples/render.rs, swift/Tests/…/RenderForComparison.swift). She
 // is held still (no idle sway, breathing, wind, blinks or pointer), asked for the driver, stepped at 60 frames a second
 // and asked for more on the way (`then`); each frame of `seconds` is read back as a straight RGBA PNG.

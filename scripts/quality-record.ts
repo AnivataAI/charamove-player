@@ -175,7 +175,7 @@ export function launchArgs(software: boolean): string[] {
 export async function recordClips(args: Args, clips: readonly Clip[], keysOnly = false): Promise<void> {
   const manifestText = readFileSync(join(args.pkg, 'manifest.json'), 'utf8')
   const atlas = readFileSync(join(args.pkg, 'atlas.png'))
-  const script = await bundle('quality-record.page.ts', 'MyriadQuality')
+  const script = await bundle('quality-record.page.ts', 'CharamoveQuality')
   const stamp = recordingStamp(args, keysOnly)
   if (stamp.player.dirty) console.log('the player has changes not committed: the recording\'s commit does not say what drew it')
   mkdirSync(args.out, { recursive: true })
@@ -225,7 +225,7 @@ export async function recordClips(args: Args, clips: readonly Clip[], keysOnly =
           view = { scale, x0: Math.round((canvas.width * scale - args.size) / 2), y0: Math.round((canvas.height * scale - args.size) / 2), width: args.size, height: args.size }
         }
         else {
-          const head = await page.evaluate(`MyriadQuality.measureHead(window.qualityManifest, ${Math.min(1, 1600 / canvas.height)})`) as HeadMeasure
+          const head = await page.evaluate(`CharamoveQuality.measureHead(window.qualityManifest, ${Math.min(1, 1600 / canvas.height)})`) as HeadMeasure
           const scale = Math.min(2, args.head * args.size / (head.right - head.left))
           // The eyes sit a little above the middle, as in the reference frames; the outline at eye height is centred.
           view = { scale, x0: Math.round((head.left + head.right) / 2 * scale - args.size / 2), y0: Math.round(head.eyeY * scale - args.size * 0.47), width: args.size, height: args.size }
@@ -233,7 +233,7 @@ export async function recordClips(args: Args, clips: readonly Clip[], keysOnly =
         }
       }
       const request = JSON.stringify({ clip, fps: args.fps, view, solo: args.solo, keysOnly })
-      const answer = await page.evaluate(`MyriadQuality.record({ manifest: window.qualityManifest, ...${request} })`) as RecordAnswer
+      const answer = await page.evaluate(`CharamoveQuality.record({ manifest: window.qualityManifest, ...${request} })`) as RecordAnswer
       writeFileSync(join(dir, 'clip.json'), `${JSON.stringify({ package: args.pkg, recorded: stamp, clip, ...answer })}\n`)
       const keyFrames = answer.frames.filter(f => f.key)
       const moving = keyFrames.filter(f => clip.segments.some(s => s.key === f.key && s.untilStill) && !f.held?.still)

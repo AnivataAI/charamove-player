@@ -1,7 +1,9 @@
 import type { Anime25DSecondaryDeformationBinding, Anime25DSecondaryDeformationFrame } from '../stage/secondaryDeformation'
 import { addBodyTurn } from './bodyTurnKeyforms'
-import { figureColumnOffsetX } from './figureColumns'
+import { figureColumnEdgeOffsetX, figureColumnOffsetX } from './figureColumns'
 import { laggedTurn } from './figureTurn'
+import { coveredSleeveX } from './sleeveCover'
+import { joinedSleeveX } from './sleeveSeam'
 import {
   addTorsoShellShare,
   anime25DSleeveAnchorX,
@@ -60,14 +62,35 @@ export function turnWithTorso(
     // A bust's sleeve is one rigid drawing hanging beside the cylinder, not a
     // patch of its surface; a figure's lies on the body where it covers it and is the arm's column beyond.
     // (Where it lies on the body it is as far round as the body under it, not as its arm.)
-    point.x += column !== null
-      ? figureSleeveOffsetX(restX, column, frame.torsoProfile, turn?.active ? laggedTurn(frame.torsoShellRotation, turn.trunkLag(restY), laggedBody) : rotation,
-          frame.torsoShellBlend, frontDepth, binding.figureColumn!.whole ? binding.figureColumn!.middleX : undefined)
-      : anime25DTorsoShellOffsetX(anime25DSleeveAnchorX(binding.handwearAnchorX, frame.torsoProfile), frame.torsoProfile, rotation, frame.torsoShellBlend * SLEEVE_TORSO_TRANSMISSION)
+    if (column === null) {
+      point.x += anime25DTorsoShellOffsetX(anime25DSleeveAnchorX(binding.handwearAnchorX, frame.torsoProfile), frame.torsoProfile, rotation, frame.torsoShellBlend * SLEEVE_TORSO_TRANSMISSION)
+      return
+    }
+    const limb = binding.figureColumn!
+    const onBody = turn?.active ? laggedTurn(frame.torsoShellRotation, turn.trunkLag(restY), laggedBody) : rotation
+    const behindAt = limb.whole ? limb.middleX : undefined
+    const offset = figureSleeveOffsetX(restX, column, frame.torsoProfile, onBody, frame.torsoShellBlend, frontDepth, behindAt)
+    point.x += offset
+    // The arm's own edge `at` rest, in the turn.
+    const turnedEdge = (at: number) =>
+      figureSleeveOffsetX(at, figureColumnEdgeOffsetX(at, vertex, limb, frame.torsoProfile, rotation, frame.torsoShellBlend), frame.torsoProfile, onBody, frame.torsoShellBlend, frontDepth, behindAt)
+    // On the side turned away, what the garment over it hides of the sleeve stays under it.
+    const { cover, seam } = limb
+    if (cover && cover.share[vertex] > 0 && cover.side * onBody.yawSine > 0) {
+      point.x += coveredSleeveX(restX + offset, vertex, cover, turnedEdge(cover.arm[vertex]), frame.torsoProfile, onBody, frame.torsoShellBlend, frontDepth) - restX - offset
+    }
+    // And its edge stays joined to that garment (which rounds her chest as well), wherever it would part from it.
+    if (seam && seam.share[vertex] > 0) {
+      garment.x = seam.garment[vertex]
+      garment.y = restY
+      deformAnime25DTorsoShellPoint(garment, frame.torsoProfile, onBody, frame.torsoShellBlend, frame.torsoChestShape, 1, frame.chestVolumeScale, frontDepth)
+      point.x += joinedSleeveX(restX + offset, vertex, seam, turnedEdge(seam.arm[vertex]), garment.x, onBody.yawSine * frame.torsoShellBlend) - restX - offset
+    }
   } else if (binding.torsoShellMode) {
     deformAnime25DTorsoShellPoint(point, frame.torsoProfile, rotation, frame.torsoShellBlend * torsoWeight, binding.topwear ? frame.torsoChestShape : null, binding.topwear ? (binding.chestWeights?.[vertex] ?? 1) : 1, frame.chestVolumeScale, frontDepth)
   }
 }
 
 const lagged = { active: true, yawSine: 0, yawCosine: 1 }
+const garment = { x: 0, y: 0 }
 const laggedBody = { active: true, yawSine: 0, yawCosine: 1 }

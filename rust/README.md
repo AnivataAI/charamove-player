@@ -1,6 +1,6 @@
 # Charamove Player（Rust）
 
-Charamove Player 的 Rust/wgpu 实现，crate 名是 `myriad-figure-player`：读入并校验一套 rig 包，按每帧给定的驱动值完成变形、物理结算，用 wgpu 绘制（头显上走 Vulkan，GLES 兜底，Mac 上走 Metal）。它与仓库根目录的 TypeScript 版是同一个播放器的不同实现，行为跟随 TS 版。
+Charamove Player 的 Rust/wgpu 实现，crate 名是 `charamove-player`：读入并校验一套 rig 包，按每帧给定的驱动值完成变形、物理结算，用 wgpu 绘制（头显上走 Vulkan，GLES 兜底，Mac 上走 Metal）。它与仓库根目录的 TypeScript 版是同一个播放器的不同实现，行为跟随 TS 版。
 
 ## 边界
 
@@ -80,7 +80,7 @@ Charamove Player 的 Rust/wgpu 实现，crate 名是 `myriad-figure-player`：�
 ## 用法
 
 ```rust
-use myriad_figure_player::{FigurePlayer, Prepared};
+use charamove_player::{FigurePlayer, Prepared};
 
 // 基础驱动的随机数（眨眼）由调用方给：同一串数，同一套眨眼
 let mut player = FigurePlayer::read(&manifest_bytes, &atlas_png, rand_0_to_1)?;

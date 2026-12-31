@@ -1,11 +1,11 @@
 [package]
-name = "myriad-figure-godot"
+name = "charamove-godot"
 version = "0.1.0"
-description = "Charamove Player for Godot 4: the MyriadFigure node, drawing what the native core (rust/, FigureCore) computes."
+description = "Charamove Player for Godot 4: the CharamoveFigure node, drawing what the native core (rust/, FigureCore) computes."
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
-repository = "https://github.com/Myriad-You/charamove-player"
+repository = "https://github.com/AnivataAI/charamove-player"
 publish = false
 
 [lib]
@@ -15,7 +15,7 @@ crate-type = ["cdylib"]
 # godot-rust (MPL-2.0), used as published. Built against Godot 4.4's API: it loads in Godot 4.4 and later.
 godot = { version = "0.5.6", features = ["api-4-4"] }
 # (Without its renderer: the engine draws.)
-myriad-figure-player = { path = "../../rust", default-features = false }
+charamove-player = { path = "../../rust", default-features = false }
 serde_json = "1"
 
 [profile.release]

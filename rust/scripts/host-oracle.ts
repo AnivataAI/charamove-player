@@ -1,6 +1,6 @@
 // What a host asks of the TypeScript player's figure (`Anime25DStage.armVariantGestures`, `raisedArmVariants`,
 // `aimArm`, `armGestureAim`, `hitTestTouch`), for rust/src/tests/tests_host.rs and
-// swift/Tests/MyriadFigurePlayerTests/HostTests.swift: which gestures each arm has and the aim that holds each, where an
+// swift/Tests/CharamovePlayerTests/HostTests.swift: which gestures each arm has and the aim that holds each, where an
 // aimed arm goes, and one held in a loop (`setLoop`), and what of her is under a pointer everywhere on her canvas. Run from the repository root, with
 // Chromium from `pnpm exec playwright install chromium`:
 //

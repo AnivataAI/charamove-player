@@ -1,5 +1,5 @@
 // What the TypeScript player's own driving (`Anime25DBasicDriving`, as `FigurePlayer` steps it) writes, substep by
-// substep, for rust/src/tests/tests_driving.rs and swift/Tests/MyriadFigurePlayerTests/DrivingTests.swift: the test figure
+// substep, for rust/src/tests/tests_driving.rs and swift/Tests/CharamovePlayerTests/DrivingTests.swift: the test figure
 // (src/fixtures/test-figure/) bound four ways (a bust; standing on the canvas's bottom; a bust with turn keys of her head
 // and body, a collar, sleeves and an outfit that holds her in; and that one standing), each driven through the same
 // `SCRIPT` at its own frame rate (`RATES`: steady, slow, quick, and frames long enough to be split and caught up on). Each substep: its `dt` and `time` as the stage's clock gives them (stage.ts `tick`),

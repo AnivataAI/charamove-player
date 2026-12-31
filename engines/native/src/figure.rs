@@ -3,8 +3,8 @@
 
 use std::ffi::{CString, c_char};
 
-use myriad_figure_player::frame::{AtlasPatch, ByFace, Channel, Clip, Draw, DrawKind, FigureCore, Frame, Glint, MaskDraw, NeckFade, UNSUPPORTED, UNSUPPORTED_NUMBERS};
-use myriad_figure_player::{RigError, Side};
+use figure_player::frame::{AtlasPatch, ByFace, Channel, Clip, Draw, DrawKind, FigureCore, Frame, Glint, MaskDraw, NeckFade, UNSUPPORTED, UNSUPPORTED_NUMBERS};
+use figure_player::{RigError, Side};
 
 use crate::abi;
 

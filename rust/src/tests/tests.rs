@@ -2281,6 +2281,25 @@ fn what_a_step_at_load_repaints_of_a_layer_that_layer_reads_from_then_on() {
                                                  "anchor": [30, 18], "motion": "dangle", "bone": "neck", "stiffness": 0.6, "weight": 0.5}]}))
         .unwrap(),
     );
+    // Said to be the whole of her choker's layer, which it covers a tenth of, it is cut out the same, and the choker is
+    // not the gem from then on; one that cannot be told apart, or covers 0.6 of the layer, is taken at its word.
+    let said = |bounds: [f32; 4], art: &[u8]| {
+        let mut playback = playback.clone();
+        let part = &mut playback.part_profile.as_mut().unwrap().parts[0];
+        (part.separate, part.bounds) = (true, bounds.to_vec());
+        crate::split::split(&mut playback, &mut Pixels::new(256, 256, art.to_vec()));
+        (playback.layers.len(), playback.part_profile.unwrap().parts[0].separate)
+    };
+    assert_eq!(said([24.0, 18.0, 37.0, 44.0], &rgba), (2, false));
+    assert_eq!(said([24.0, 18.0, 37.0, 44.0], &vec![255; rgba.len()]), (1, true));
+    assert_eq!(said([-9.0, 0.0, 60.0, 36.0], &rgba), (1, true));
+    // Her choker, said to swing as well, goes on being a part alone with its gem cut out.
+    let mut both = playback.clone();
+    let parts = &mut both.part_profile.as_mut().unwrap().parts;
+    parts[0].separate = true;
+    parts.insert(0, crate::package::Part { motion: crate::package::PartMotion::Sway, bounds: vec![0.0, 0.0, 60.0, 60.0], ..parts[0].clone() });
+    crate::split::split(&mut both, &mut Pixels::new(256, 256, rgba.clone()));
+    assert_eq!((both.layers.len(), both.part_profile.unwrap().parts.iter().map(|p| p.separate).collect::<Vec<_>>()), (2, vec![true, false]));
     let mut pixels = Pixels::new(256, 256, rgba);
     crate::split::split(&mut playback, &mut pixels);
     assert_eq!(playback.layers.len(), 2, "the gem is cut out");
@@ -2915,7 +2934,7 @@ fn her_blinks_keep_the_typescript_clock() {
     }
 }
 
-/// The same package written as version 8 (myriad-figure-player `docs/format.md`): its identity in
+/// The same package written as version 8 (charamove-player `docs/format.md`): its identity in
 /// `credits`, the axes of its pose corrections renamed.
 pub(crate) fn as_eight(manifest: &[u8]) -> serde_json::Value {
     let mut m: serde_json::Value = serde_json::from_slice(manifest).unwrap();
@@ -3731,7 +3750,7 @@ fn her_hair_hangs_from_its_roots_where_her_body_rolls_and_lifts_them() {
 /// down to 900, where the canvas cuts it, her head rolled 0.4 on a body leaning 0.05.
 #[test]
 fn her_hair_hangs_back_from_a_tilt_as_the_web_has_it() {
-    use crate::hang::{Carry, Hang};
+    use crate::hang::{Beside, Carry, Hang};
     let mut anchors = Playback::read(&manifest(vec![layer("face", "face", None, None, [90.0, 60.0, 120.0, 140.0])])).unwrap().anchors;
     (anchors.neck_pivot.x, anchors.neck_pivot.y, anchors.neck_bottom, anchors.body_pivot.y) = (160.0, 350.0, 360.0, 900.0);
     // Her hair rests on her body over 1.5 of her face's height: 400.
@@ -3745,7 +3764,7 @@ fn her_hair_hangs_back_from_a_tilt_as_the_web_has_it() {
         }
     };
     let carry = |roll: f64, standing: bool| Carry { roll, body_tilt: 0.05, standing, anchors: &anchors };
-    let side = || Hang::bind([0.6, 1.1].into_iter(), true, &face, 900.0, 230.0).unwrap();
+    let side = || Hang::bind([0.6, 1.1].into_iter(), true, &face, 900.0, 230.0, None).unwrap();
     let mut hang = side();
     hang.write(&carry(0.4, false), 0.0, 0.0);
     check(
@@ -3788,10 +3807,22 @@ fn her_hair_hangs_back_from_a_tilt_as_the_web_has_it() {
     still.write(&carry(0.4, false), -0.6, 0.05);
     assert!((still.offset(455.0)[0] - resting.offset(455.0)[0]).abs() > 10.0, "then over a moment again");
     // Back hair a little longer than a bob, her head turned.
-    let mut back = Hang::bind([1.5].into_iter(), false, &face, 430.0, 230.0).unwrap();
+    let mut back = Hang::bind([1.5].into_iter(), false, &face, 430.0, 230.0, None).unwrap();
     assert!((back.rate - 6.293480948737143).abs() < 1e-9);
     back.write(&carry(0.4, false), -0.6, 0.0);
     check(&back, &[(120.0, [0.07714238840448082, 0.03230065004122659]), (200.0, [7.201307591241055, 2.531391589217576]), (290.0, [28.014819968418124, 8.487359886109363]), (430.0, [60.345693611498625, 16.23484590207803])]);
+    // Keeping some of what is drawn of it beside her face, less of it to the left of the picture than to its right.
+    let beside = Beside(vec![[240.0, 30.0, 90.0], [255.0, 25.0, 85.0], [285.0, 22.0, 60.0], [300.0, 20.0, 80.0]]);
+    let mut back = Hang::bind([1.5].into_iter(), false, &face, 430.0, 230.0, Some(&beside)).unwrap();
+    back.write(&carry(0.4, false), -0.6, 0.0);
+    check(&back, &[(120.0, [0.0674450725401761, 0.028274733053659268]), (200.0, [6.281319261664901, 2.2630477587762177]), (290.0, [24.411010238685105, 7.75101564971621]), (430.0, [52.58185412675698, 14.92250553358736])]);
+    back.unsettle();
+    back.write(&carry(-0.4, false), -0.6, 0.0);
+    check(&back, &[(120.0, [-0.07746622479530198, 0.03243492262194579]), (200.0, [-7.2320912081990265, 2.5401025477473858]), (290.0, [-28.135448148556698, 8.51028480464278]), (430.0, [-60.12066943463576, 16.22077393258138])]);
+    // None drawn there, it still gives up a slight tilt's worth.
+    let mut back = Hang::bind([1.5].into_iter(), false, &face, 430.0, 230.0, Some(&Beside(vec![[240.0, 0.0, 0.0], [300.0, 0.0, 0.0]]))).unwrap();
+    back.write(&carry(0.4, false), -0.6, 0.0);
+    check(&back, &[(430.0, [24.9052955405931, 8.425028520814362])]);
     // What of a tilt's throw its roots feel, above her neck and below it.
     for (y, web) in [(120.0, [56.06804865153491, 3.391571232857814]), (420.0, [101.66277564682707, 13.246685118402354])] {
         let [x, down] = crate::hair::ease_tilt_throw([90.0, 20.0], [220.0, y], &carry(0.4, false));
@@ -3801,7 +3832,37 @@ fn her_hair_hangs_back_from_a_tilt_as_the_web_has_it() {
     hang.unsettle();
     hang.write(&Carry { body_tilt: 0.0, ..carry(0.0, false) }, 0.0, 0.0);
     assert!(!hang.hangs() && hang.offset(700.0) == [0.0; 2]);
-    assert!(Hang::bind([2.0].into_iter(), false, &face, 90.0, 230.0).is_none());
+    assert!(Hang::bind([2.0].into_iter(), false, &face, 90.0, 230.0, None).is_none());
+}
+
+/// `hairBesideFace`, the drawings of its own test (hairHang.test.ts): two layers of back hair and her face, each drawn at
+/// least half opaque from one column of ten to another.
+#[test]
+fn what_is_drawn_of_her_back_hair_beside_her_face_is_measured_as_the_web_has_it() {
+    use crate::hang::{beside_face, Beside};
+    let drawn = [("back-hair", 0.0, 200.0, 2..=6), ("back-hair", 100.0, 100.0, 0..=8), ("face", 50.0, 100.0, 1..=8)];
+    let mut rgba = vec![0u8; 40 * 40 * 4];
+    let mut layers = Vec::new();
+    for (i, (role, x, w, columns)) in drawn.iter().enumerate() {
+        let mut one = layer(&format!("{role}-{i}"), role, None, None, [*x, 100.0, *w, 200.0]);
+        one["atlas"] = json!({"x": i as f64 * 0.25, "y": 0.0, "w": 0.25, "h": 0.25});
+        layers.push(one);
+        for (row, column) in (0..10).flat_map(|row| (0..10).map(move |column| (row, column))) {
+            rgba[(row * 40 + i * 10 + column) * 4 + 3] = if columns.contains(&column) { 128 } else { 127 };
+        }
+    }
+    let read = |layers: &[serde_json::Value]| {
+        let mut playback = Playback::read(&manifest(layers.to_vec())).unwrap();
+        (playback.anchors.eye_l, playback.anchors.eye_r) = (None, None);
+        (playback.anchors.face.y0, playback.anchors.face.y1, playback.anchors.face.cy) = (100.0, 300.0, Some(230.0));
+        beside_face(&playback, &Pixels::new(40, 40, rgba.clone()))
+    };
+    let Some(Beside(rows)) = read(&layers) else { panic!("she has a face") };
+    assert_eq!((rows.len(), rows[0][0], rows[15][0]), (16, 230.0 + 70.0 / 32.0, 300.0 - 70.0 / 32.0));
+    assert!(rows.iter().all(|row| row[1..] == [20.0, 50.0]), "{rows:?}");
+    // No back hair, nothing to measure; no face, nothing to measure it against.
+    assert_eq!(read(&layers[2..]), Some(Beside(Vec::new())));
+    assert_eq!(read(&layers[..2]), None);
 }
 
 /// `ornamentPins.ts`, its numbers as the web works them out: an ornament of six points on her fringe and six on a tail
@@ -3812,8 +3873,8 @@ fn an_ornament_hangs_with_the_hair_it_is_seen_on_as_the_web_has_it() {
     use crate::ornament_pins::{hang_kept, HairPin, Hung};
     let mut anchors = Playback::read(&manifest(vec![layer("face", "face", None, None, [90.0, 60.0, 120.0, 140.0])])).unwrap().anchors;
     (anchors.face.y0, anchors.face.y1, anchors.neck_pivot.y, anchors.neck_bottom) = (0.0, 300.0, 320.0, 400.0);
-    let mut fringe = Hang::bind([0.4].into_iter(), true, &anchors.face, 140.0, 170.0).unwrap();
-    let mut tail = Hang::bind([1.0].into_iter(), false, &anchors.face, 420.0, 170.0).unwrap();
+    let mut fringe = Hang::bind([0.4].into_iter(), true, &anchors.face, 140.0, 170.0, None).unwrap();
+    let mut tail = Hang::bind([1.0].into_iter(), false, &anchors.face, 420.0, 170.0, None).unwrap();
     let pin = |x: usize, y: usize, front: bool| HairPin { at: [x as f64, y as f64], front, hair: if front { 3 } else { 1 } };
     let on = |front: usize, back: usize| (0..front).map(|i| pin(60 + i * 5, 40 + i % 3 * 5, true)).chain((0..back).map(|i| pin(20 + i * 5, 260 + i % 3 * 5, false))).collect::<Vec<_>>();
     let kept = |pins: &[HairPin]| hang_kept(pins, &[(1, &tail), (3, &fringe)], &anchors);
@@ -4391,6 +4452,177 @@ fn a_standing_figures_lean_turn_and_columns_are_the_webs() {
     }
 }
 
+/// A sleeve drawn in under an open garment: what is read off the drawing, and where her turn takes it, against the web's
+/// (`cover` in `fixtures/figure-oracle.json`).
+#[test]
+fn a_sleeve_stays_under_the_garment_over_it_as_on_the_web() {
+    use crate::columns::{Column, Limb};
+    use crate::package::TorsoProfile;
+    use crate::pitch::Rotation;
+    let oracle: serde_json::Value = serde_json::from_str(include_str!("../../fixtures/figure-oracle.json")).unwrap();
+    let near = |a: f64, b: &serde_json::Value, what: &str| {
+        let b = b.as_f64().unwrap();
+        assert!((a - b).abs() < 1e-6 * (1.0 + b.abs()), "{what}: {a} against {b}");
+    };
+    let torso = TorsoProfile { enabled: true, blend: 1.0, center_x: 150.0, radius_x: 60.0, radius_z: 45.0, yaw_follow_scale: None, neck_depth: Some(0.25) };
+    let art = |width: usize, height: usize, alpha: &dyn Fn(usize, usize) -> u8| crate::split::Art {
+        width,
+        height,
+        pixels: (0..width * height).flat_map(|at| [0, 0, 0, alpha(at % width, at / width)]).collect(),
+    };
+    let playback = Playback::read(&manifest_with(
+        vec![
+            layer("topwear-lining", "topwear", None, None, [80.0, 100.0, 140.0, 120.0]),
+            layer("handwear-L", "handwear", Some("L"), None, [80.0, 110.0, 45.0, 90.0]),
+            layer("handwear-R", "handwear", Some("R"), None, [180.0, 110.0, 45.0, 90.0]),
+            layer("topwear", "topwear", None, None, [80.0, 100.0, 140.0, 60.0]),
+        ],
+        json!({}),
+    ))
+    .unwrap();
+    let layers = &playback.layers;
+    let read = |i: usize| {
+        Some(match layers[i].name.as_str() {
+            "topwear" => art(140, 60, &|x, y| {
+                let panel = match y {
+                    20..24 => 14..60,
+                    40..43 => 14..20,
+                    43..46 => 28..36,
+                    _ => 14..36,
+                };
+                match x {
+                    4..6 | 105..128 => 255,
+                    _ if panel.contains(&x) => 255,
+                    36 => 100,
+                    37 => 30,
+                    _ => 0,
+                }
+            }),
+            "topwear-lining" => art(140, 120, &|_, _| 255),
+            _ => art(45, 90, &|x, y| if y >= 2 && (4..30).contains(&x) { 255 } else { 0 }),
+        })
+    };
+    assert_eq!(oracle["cover"].as_array().unwrap().len(), 2);
+    for (name, want) in ["handwear-L", "handwear-R"].into_iter().zip(oracle["cover"].as_array().unwrap()) {
+        let at = layers.iter().position(|l| l.name == name).unwrap();
+        let source = &layers[at];
+        let own = read(at);
+        let rows = crate::sleeve_cover::read(source, own.as_ref(), &crate::sleeve_cover::garments(layers, &read)).unwrap();
+        let points: Vec<[f32; 2]> = want["points"].as_array().unwrap().chunks(2).map(|p| [p[0].as_f64().unwrap() as f32, p[1].as_f64().unwrap() as f32]).collect();
+        let column = Column::bind(source, &Limb::read(source, own.as_ref()).behind().covered(Some(rows), None), &points, None).unwrap();
+        let cover = column.cover.as_ref().unwrap();
+        near(cover.side, &want["side"], "side");
+        for (key, values) in [("inner", &cover.inner), ("outer", &cover.outer), ("arm", &cover.arm), ("share", &cover.share)] {
+            for (v, value) in values.iter().enumerate() {
+                near(*value as f64, &want[key][v], &format!("{name} {key} {v}"));
+            }
+        }
+        for (k, yaw) in [0.35, -0.35].into_iter().enumerate() {
+            let rotation = Rotation::of(yaw);
+            let garment = |x: f64| x + crate::torso::offset_by([x, 0.0], &torso, &rotation, 0.9, None, 0.8);
+            for (v, p) in points.iter().enumerate() {
+                let x = p[0] as f64;
+                let sleeve = |x: f64, own: f64| crate::torso::figure_sleeve_offset_x(x, own, &torso, &rotation, 0.9, 0.8, Some(column.middle_x));
+                let offset = sleeve(x, column.offset_x(x, v, &torso, &rotation, 0.9));
+                near(offset, &want["placed"][k][v][0], &format!("{name} {yaw} offset {v}"));
+                let edge = cover.arm[v] as f64;
+                let edge_offset = sleeve(edge, column.edge_offset_x(edge, v, &torso, &rotation, 0.9));
+                near(cover.place(x + offset, v, edge_offset, garment) - x, &want["placed"][k][v][1], &format!("{name} {yaw} placed {v}"));
+                assert_eq!(cover.holds(v, &rotation), cover.share[v] > 0.0 && cover.side * yaw > 0.0);
+            }
+        }
+    }
+}
+
+/// Turned toward the viewer, a sleeve stays joined to the garment over it, as on the web (`sleeveSeam.ts`;
+/// `fixtures/figure-oracle.json`).
+#[test]
+fn a_sleeve_stays_joined_to_the_garment_over_it_as_on_the_web() {
+    use crate::columns::{Column, Limb};
+    use crate::package::TorsoProfile;
+    use crate::pitch::Rotation;
+    let oracle: serde_json::Value = serde_json::from_str(include_str!("../../fixtures/figure-oracle.json")).unwrap();
+    let near = |a: f64, b: &serde_json::Value, what: &str| {
+        let b = b.as_f64().unwrap();
+        assert!((a - b).abs() < 1e-6 * (1.0 + b.abs()), "{what}: {a} against {b}");
+    };
+    let torso = TorsoProfile { enabled: true, blend: 1.0, center_x: 150.0, radius_x: 28.0, radius_z: 21.0, yaw_follow_scale: None, neck_depth: Some(0.25) };
+    let art = |width: usize, height: usize, alpha: &dyn Fn(usize, usize) -> u8| crate::split::Art {
+        width,
+        height,
+        pixels: (0..width * height).flat_map(|at| [0, 0, 0, alpha(at % width, at / width)]).collect(),
+    };
+    let playback = Playback::read(&manifest_with(
+        vec![
+            layer("handwear-L", "handwear", Some("L"), None, [60.0, 110.0, 60.0, 90.0]),
+            layer("handwear-R", "handwear", Some("R"), None, [160.375, 110.0, 60.0, 90.0]),
+            layer("topwear", "topwear", None, None, [80.0, 100.0, 140.0, 60.0]),
+        ],
+        json!({}),
+    ))
+    .unwrap();
+    let layers = &playback.layers;
+    let read = |i: usize| {
+        let name = layers[i].name.as_str();
+        Some(match name {
+            "topwear" => art(140, 60, &|x, _| match x {
+                20..100 => 255,
+                19 | 100 => 100,
+                _ => 0,
+            }),
+            _ => art(60, 90, &|x, y| {
+                let from = if name == "handwear-R" { 59 - x } else { x };
+                let reach = match y {
+                    0..14 => 40,
+                    14..26 => 48,
+                    26..32 => 39,
+                    32..38 => 33,
+                    _ => 44,
+                };
+                match from {
+                    _ if y < 3 || from < 4 => 0,
+                    _ if from < reach => 255,
+                    _ if from < 58 && (14..26).contains(&y) => 90,
+                    _ => 0,
+                }
+            }),
+        })
+    };
+    let over = crate::sleeve_cover::garments(layers, &read);
+    assert_eq!(oracle["seam"].as_array().unwrap().len(), 2);
+    for (name, want) in ["handwear-L", "handwear-R"].into_iter().zip(oracle["seam"].as_array().unwrap()) {
+        let at = layers.iter().position(|l| l.name == name).unwrap();
+        let source = &layers[at];
+        let own = read(at);
+        let rows = crate::sleeve_seam::read(source, own.as_ref(), &over).unwrap();
+        let points: Vec<[f32; 2]> = want["points"].as_array().unwrap().chunks(2).map(|p| [p[0].as_f64().unwrap() as f32, p[1].as_f64().unwrap() as f32]).collect();
+        let column = Column::bind(source, &Limb::read(source, own.as_ref()).behind().covered(None, Some(rows)), &points, None).unwrap();
+        let seam = column.seam.as_ref().unwrap();
+        near(seam.side, &want["side"], "side");
+        near(seam.widest, &want["widest"], "widest");
+        for (key, values) in [("garment", &seam.garment), ("arm", &seam.arm), ("far", &seam.far), ("share", &seam.share)] {
+            for (v, value) in values.iter().enumerate() {
+                near(*value as f64, &want[key][v], &format!("{name} {key} {v}"));
+            }
+        }
+        for (k, yaws) in want["turns"].as_array().unwrap().iter().enumerate() {
+            let [rotation, behind] = [0, 1].map(|i| Rotation::of(yaws[i].as_f64().unwrap()));
+            let garment = |x: f64| x + crate::torso::offset_by([x, 0.0], &torso, &rotation, 0.9, None, 0.8);
+            let sleeve = |x: f64, own: f64| crate::torso::figure_sleeve_offset_x(x, own, &torso, &rotation, 0.9, 0.8, Some(column.middle_x));
+            for (v, p) in points.iter().enumerate() {
+                let x = p[0] as f64;
+                let offset = sleeve(x, column.offset_x(x, v, &torso, &behind, 0.9));
+                near(offset, &want["placed"][k][v][0], &format!("{name} {k} offset {v}"));
+                let arm = seam.arm[v] as f64;
+                let edge = sleeve(arm, column.edge_offset_x(arm, v, &torso, &behind, 0.9));
+                let turned = garment(seam.garment[v] as f64);
+                near(seam.place(x + offset, v, edge, turned, rotation.sine * 0.9) - x, &want["placed"][k][v][1], &format!("{name} {k} placed {v}"));
+                assert_eq!(seam.holds(v), seam.share[v] > 0.0);
+            }
+        }
+    }
+}
+
 /// A leg under a skirt hands its top over to its own column by the skirt's hem; under trousers'
 /// seat (the same drawing as the leg) slowly, down to a third of the way: as `myriad-figure`
 /// reads them off the drawing (`legHem`, `pairHem`; `fixtures/figure-oracle.json`).
@@ -4693,7 +4925,7 @@ fn the_stage_given_a_driver_settles_her_where_it_says() {
 fn the_stage_is_drawn_premultiplied_and_centred() {
     let Some((_one_at_a_time, device, queue)) = gpu() else {
         // CI sets this, so a GPU it cannot find fails instead of passing unseen.
-        assert!(std::env::var_os("MYRIAD_REQUIRE_GPU").is_none(), "MYRIAD_REQUIRE_GPU is set and no GPU adapter was found");
+        assert!(std::env::var_os("CHARAMOVE_REQUIRE_GPU").is_none(), "CHARAMOVE_REQUIRE_GPU is set and no GPU adapter was found");
         eprintln!("no GPU here; skipped");
         return;
     };
@@ -4737,7 +4969,7 @@ fn the_stage_is_drawn_premultiplied_and_centred() {
 #[test]
 fn a_layer_a_cloth_is_lifted_off_is_drawn_behind_her_face_without_it() {
     let Some((_one_at_a_time, device, queue)) = gpu() else {
-        assert!(std::env::var_os("MYRIAD_REQUIRE_GPU").is_none(), "MYRIAD_REQUIRE_GPU is set and no GPU adapter was found");
+        assert!(std::env::var_os("CHARAMOVE_REQUIRE_GPU").is_none(), "CHARAMOVE_REQUIRE_GPU is set and no GPU adapter was found");
         eprintln!("no GPU here; skipped");
         return;
     };
@@ -4798,7 +5030,7 @@ fn a_layer_a_cloth_is_lifted_off_is_drawn_behind_her_face_without_it() {
 #[test]
 fn the_atlas_on_the_gpu_is_the_packages_own_size_and_her_painted_mouth_its_own_picture() {
     let Some((_one_at_a_time, device, queue)) = gpu() else {
-        assert!(std::env::var_os("MYRIAD_REQUIRE_GPU").is_none(), "MYRIAD_REQUIRE_GPU is set and no GPU adapter was found");
+        assert!(std::env::var_os("CHARAMOVE_REQUIRE_GPU").is_none(), "CHARAMOVE_REQUIRE_GPU is set and no GPU adapter was found");
         eprintln!("no GPU here; skipped");
         return;
     };
@@ -4891,7 +5123,7 @@ fn the_atlas_on_the_gpu_is_the_packages_own_size_and_her_painted_mouth_its_own_p
 #[test]
 fn a_piece_cut_out_of_a_layer_is_drawn_from_its_own_picture_without_levels() {
     let Some((_one_at_a_time, device, queue)) = gpu() else {
-        assert!(std::env::var_os("MYRIAD_REQUIRE_GPU").is_none(), "MYRIAD_REQUIRE_GPU is set and no GPU adapter was found");
+        assert!(std::env::var_os("CHARAMOVE_REQUIRE_GPU").is_none(), "CHARAMOVE_REQUIRE_GPU is set and no GPU adapter was found");
         eprintln!("no GPU here; skipped");
         return;
     };

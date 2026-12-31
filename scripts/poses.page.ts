@@ -1,4 +1,4 @@
-// The page's side of scripts/poses.ts, bundled into the page as `MyriadPoses`: this player's poses of a package taken,
+// The page's side of scripts/poses.ts, bundled into the page as `CharamovePoses`: this player's poses of a package taken,
 // and any player's drawn.
 
 import type { Anime25DDriver } from '../src/motion/driver'

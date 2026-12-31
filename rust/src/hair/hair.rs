@@ -12,7 +12,7 @@ use crate::glint::js_hypot;
 use crate::hang::{Carry, Hang};
 use crate::loop_rate::Air;
 use crate::mesh::Mesh;
-use crate::package::{Playback, ShellProfile, Strand};
+use crate::package::{Playback, Strand};
 use crate::shell::{self, Mode, clamp};
 use crate::hair_tails::HairTails;
 use crate::together::{self, Going, LOCK_HALF_WIDTH_SHARE, Together};
@@ -403,7 +403,6 @@ impl Hair {
     }
 
     pub fn new(playback: &Playback, mesh: &Mesh) -> Hair {
-        let shell = &playback.shell_profile;
         let mut layers = Vec::new();
         for (index, layer) in playback.layers.iter().enumerate() {
             let (Some(range), [cols, rows]) = (mesh.ranges[index].clone(), mesh.grids[index]) else { continue };
@@ -412,7 +411,7 @@ impl Hair {
             }
             let rest = &mesh.rest[range.clone()];
             let front = layer.role == "front-hair";
-            layers.push(hair_layer((index, layer), rest, range, ([cols, rows], mesh.swing_cells[index]), front, &playback.anchors, shell));
+            layers.push(hair_layer((index, layer), rest, range, ([cols, rows], mesh.swing_cells[index]), front, playback));
         }
         let mut hair = Hair { layers, going: None };
         // `alignHairHangs`: all front hair comes to hang at one rate, the slowest of them, so that a fringe and the locks
@@ -608,9 +607,9 @@ fn hair_layer(
     range: std::ops::Range<usize>,
     ([cols, rows], cells): ([usize; 2], usize),
     front: bool,
-    anchors: &crate::package::Anchors,
-    shell: &ShellProfile,
+    playback: &Playback,
 ) -> Layer {
+    let (anchors, shell) = (&playback.anchors, &playback.shell_profile);
     let face = &anchors.face;
     let (face_top, face_bottom) = (face.y0 as f64, face.y1 as f64);
     let strands: &[Strand] = &layer.strands;
@@ -742,7 +741,7 @@ fn hair_layer(
             }
         }
     }
-    let hang = Hang::bind(dynamics.iter().map(|d| d.0), front, face, layer.bottom(), crate::hang::lower_lid(anchors));
+    let hang = Hang::bind(dynamics.iter().map(|d| d.0), front, face, layer.bottom(), crate::hang::lower_lid(anchors), playback.hair_beside.as_ref());
     let between = (cells > 1).then(|| Between::new([cols, rows], cells));
     let tails = layer.tails.as_ref().filter(|_| layer.role == "back-hair").and_then(|tails| HairTails::bind(rest, tails, between.as_ref().map(|b| b.is.as_slice())));
     Layer { index, range, front, locks, weights, along, hang, together: None, pins, bangs, edges, triangles, mobility, between, tails }

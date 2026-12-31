@@ -462,7 +462,7 @@ impl Layer {
 /// `anime25dPlayback`, the part of the manifest the player draws. Of version 7 (`kind`
 /// `anime-2.5d-rig`, the reference project credited by `engine`) or of version 8 or 9 (`kind`
 /// `myriad-figure`, credited by `credits`), as the figure package format has them
-/// (myriad-figure-player `docs/format.md` §3, §4): the rest is the same in all but for the axes
+/// (charamove-player `docs/format.md` §3, §4): the rest is the same in all but for the axes
 /// of pose corrections, renamed in 8 (§6.3), which are read here by their names of 7, and the
 /// pieces version 9 adds (§5.14), played as §5.14.5 says (`crate::pieces`).
 #[derive(Debug, Clone, Deserialize, PartialEq)]
@@ -522,6 +522,10 @@ pub struct Playback {
     /// read at load, never from a package.
     #[serde(skip)]
     pub crown: Option<crate::crown::Crown>,
+    /// What of her back hair is drawn beside her face, which it keeps there as it hangs from a tilt (`crate::hang`); read at
+    /// load.
+    #[serde(skip)]
+    pub hair_beside: Option<crate::hang::Beside>,
     /// Her neck drawn over her open top, fading into its skin (`RigNeckSurface`); read at load.
     #[serde(skip)]
     pub neck: Option<crate::neck::Neck>,
@@ -1713,6 +1717,7 @@ impl Rig {
             pixels.patch(&playback.layers[layer], &art);
         }
         playback.crown = crate::crown::find(&playback, &pixels);
+        playback.hair_beside = crate::hang::beside_face(&playback, &pixels);
         playback.neck = crate::neck::resolve(&playback, &pixels);
         playback.neck_spans = playback
             .layers

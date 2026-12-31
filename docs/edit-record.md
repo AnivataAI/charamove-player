@@ -22,7 +22,7 @@ package goes the record goes with it:
 
 The host keeps the base: a package is never deleted while a package names it.
 
-One program applies records: the Rust crate in `edit/` (`myriad_figure_edit::apply`). Every host links it, so a
+One program applies records: the Rust crate in `edit/` (`charamove_edit::apply`). Every host links it, so a
 record makes the same bytes wherever it is applied. This document is its contract; `edit/fixtures/cases.json` pins
 what it makes.
 
@@ -448,7 +448,7 @@ of this step: the anchors (`neckPivot`, `bodyPivot`, …: `anchor`, §4.16) and 
 
 ### 4.8 Taking a piece out of a package
 
-Not a step: `myriad_figure_edit::extract(manifest, atlas, target)` reads a package and changes nothing. It gives what an
+Not a step: `charamove_edit::extract(manifest, atlas, target)` reads a package and changes nothing. It gives what an
 `add` step needs to put the same piece on another figure (an editor's "take it from another outfit"), or `None` when no
 layer is `target` (§2: a piece, a coarse class, a layer):
 
@@ -498,7 +498,7 @@ The picture is copied, pixel for pixel, over the layer's cut (whole pixels, as `
 so what was not drawn on stays as it was; the layer's place on the canvas, its keys and its parts are kept. A piece of
 several layers takes a step for each: one lies over another, and a picture of them together lacks what is under.
 
-**The picture to draw on.** `myriad_figure_edit::layer_picture(manifest, atlas, name)` reads a package and changes
+**The picture to draw on.** `charamove_edit::layer_picture(manifest, atlas, name)` reads a package and changes
 nothing. It gives, for the layer so named (`None` without one), `png`, the cut as it is, clear edges and all; `of`; and
 `x`, `y`, `w`, `h`, the canvas rectangle it is stretched over. `extract` (§4.8) is not for this: it draws a piece on
 the canvas's pixels, which may not be the cut's.
@@ -943,7 +943,7 @@ works the chains out from what the part is (docs/format.md §5.10.1); `package`:
 (docs/format.md §5.10.2), or the preview. What swings as one rigid pendulum (an earring, a
 charm, what hangs from a head ornament) has one chain of two joints, where it hangs from and its foot. A pair drawn in
 one layer has each half's. It is null for a layer without a part of its own that moves; so too for one whose moving part
-is drawn together with other things (`separate: false`), a charm the player cuts out of it included, and for what moves
+is drawn together with other things (`separate: false`, or docs/format.md §5.10's exception), a charm the player cuts out of it included, and for what moves
 with no joints: the hair, and a figure's skirt not split into pieces, which trails as the body moves. (Earrings swing
 whatever `separate` says.) It is null as well while a package being swapped in has its arms made. A layer the preview
 hides has its joints going on with her.

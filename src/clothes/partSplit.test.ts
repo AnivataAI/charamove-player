@@ -1,8 +1,9 @@
-import type { Anime25DPart, Anime25DPlaybackLayer } from '../package/types'
+import type { Anime25DPart, Anime25DPlaybackAnchors, Anime25DPlaybackLayer } from '../package/types'
 import type { CroppedLayerPixels } from '../render/webglRuntime'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createCutTexture, partOfLayer, splitHangingParts, splitLayerName } from './partSplit'
+import { bindHangingPhysics } from './earwearPhysics'
+import { createCutTexture, largestPieces, partOfLayer, splitHangingParts, splitLayerName } from './partSplit'
 
 const PINK = [240, 170, 190]
 const GOLD = [210, 160, 40]
@@ -51,6 +52,55 @@ test('the pieces of an inventory are cut out of their hosts, named for their par
   assert.equal(cut[1].host, choker, 'the topmost layer opaque at its middle')
   assert.equal(partOfLayer(profile, cut[0].source.name), profile.parts[0])
   assert.equal(partOfLayer(profile, 'neckwear'), profile.parts[0])
+})
+
+test('a gem said to be alone on a choker is cut out of it, and the choker is not the gem', () => {
+  const canvas = { width: 300, height: 400 }
+  const face = { x0: 60, y0: 20, x1: 200, y1: 180, cx: 130, cy: 100 }
+  const layer = (role: string, more = {}) => ({
+    name: 'neckwear', role, z: 0, depth: 1, group: 'body', x: 0, y: 0, w: 60, h: 60,
+    atlas: { x: 0, y: 0, w: 1, h: 1 }, strands: [], phys: null, fade: null, side: null, ...more,
+  }) as Anime25DPlaybackLayer
+  const gem = { name: 'gem', layer: 'neckwear', separate: true, box: [24, 18, 37, 44], anchor: [30, 18], bone: 'neck', motion: 'dangle', material: 'glass', stiffness: 0.6, weight: 0.5 } as Anime25DPart
+  const profile = (part: Partial<Anime25DPart>) => ({ version: 1 as const, source: 'ai-vision' as const, parts: [{ ...gem, ...part }] })
+  /** The band of the choker, a gem on it of `colour`. */
+  const picture = (colour: readonly number[]): CroppedLayerPixels => {
+    const pixels = new Uint8ClampedArray(60 * 60 * 4)
+    const put = (x: number, y: number, c: readonly number[]) => pixels.set([...c, 255], (y * 60 + x) * 4)
+    for (let y = 10; y < 18; y++) { for (let x = 0; x < 60; x++) put(x, y, [30, 30, 40])
+}
+    for (let y = 18; y < 24; y++) put(30, y, [220, 200, 80])
+    for (let y = 24; y < 44; y++) { for (let x = 24; x < 37; x++) put(x, y, colour)
+}
+    return { pixels, width: 60, height: 60 }
+  }
+  const play = (part: Partial<Anime25DPart>, host = layer('neckwear'), image = picture([200, 30, 60])) => {
+    const partProfile = profile(part)
+    const cuts = splitHangingParts([host], partProfile, canvas, () => image)
+    const swings = bindHangingPhysics(host, { x: 30, y: 10 }, { anchors: { face } as Anime25DPlaybackAnchors, partProfile }, () => image) !== null
+    return { cuts: cuts.length, swings, looked: largestPieces([host], partProfile, canvas).length }
+  }
+  assert.deepEqual(play({}), { cuts: 1, swings: false, looked: 1 })
+  // As one the inventory says shares it.
+  assert.deepEqual(play({ separate: false }), { cuts: 1, swings: false, looked: 1 })
+  // Covering 0.6 of its layer or more, given its chains, or on a piece already, it is taken at its word.
+  assert.deepEqual(play({ box: [-9, 0, 60, 36] }), { cuts: 0, swings: true, looked: 0 })
+  assert.deepEqual(play({ chains: [{ joints: [[30, 18], [30, 44]] }] }), { cuts: 0, swings: true, looked: 0 })
+  assert.deepEqual(play({}, layer('neckwear', { piece: 'neckwear:choker' })), { cuts: 0, swings: true, looked: 0 })
+  assert.equal(play({}, layer('headwear')).looked, 0)
+  assert.equal(play({}, layer('earwear')).looked, 0)
+  // One that cannot be told apart, or whose box is no box, swings its layer as before.
+  assert.deepEqual(play({ box: [37, 44, 24, 18] }), { cuts: 0, swings: true, looked: 1 })
+  assert.deepEqual(play({}, layer('neckwear'), { pixels: new Uint8ClampedArray(60 * 60 * 4).fill(255), width: 60, height: 60 }), { cuts: 0, swings: true, looked: 1 })
+  // The choker said to swing as well goes on doing so with its gem cut out.
+  const both = { ...profile({}), parts: [{ ...gem, name: 'choker', motion: 'sway' as const, box: [0, 0, 60, 60] as Anime25DPart['box'] }, gem] }
+  const worn = layer('neckwear')
+  assert.equal(splitHangingParts([worn], both, canvas, () => picture([200, 30, 60])).length, 1)
+  assert.notEqual(bindHangingPhysics(worn, { x: 30, y: 10 }, { anchors: { face } as Anime25DPlaybackAnchors, partProfile: both }, () => null), null)
+  // The same layer read again with a part that is not cut out of it is that part.
+  const host = layer('neckwear')
+  assert.equal(play({}, host).swings, false)
+  assert.equal(play({ box: [-9, 0, 60, 36] }, host).swings, true)
 })
 
 test('a piece found outside where its part may be, on a layer drawn at another scale one way than the other, stays', () => {

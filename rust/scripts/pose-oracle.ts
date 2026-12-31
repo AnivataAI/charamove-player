@@ -1,5 +1,5 @@
 // Reference poses from the TypeScript player (`getPose`, `poseToJSON`, `poseFromJSON`, `blendPoses`, `renderPose`), for
-// rust/src/tests/tests_pose.rs and swift/Tests/MyriadFigurePlayerTests/PoseTests.swift: poses taken of the test figures
+// rust/src/tests/tests_pose.rs and swift/Tests/CharamovePlayerTests/PoseTests.swift: poses taken of the test figures
 // (src/fixtures/test-figure, rust/fixtures/bake-figure, each changed as `changes` says) in motion, each the text of one
 // with its keys in order; what the player makes of one changed at each place of it (`refusals`); what `read` makes of
 // texts written otherwise; and poses between two. Run from the repository root, with Chromium from
@@ -358,6 +358,19 @@ const CASES: Case[] = [
       { driver: { mouthRound: 0, mouthWide: 1, jaw: 0.13 }, frames: 40 },
       { driver: { mouthWide: 0, mouthRound: 1, jaw: 0, maniac: 0.35 }, frames: 40 },
     ],
+  },
+  {
+    // Her top a cardigan's panel over the inner side of an arm drawn behind it, a charm on the sleeve there: turned away, the
+    // sleeve and what is on it stay under the panel; turned toward you they are the arm's, its edge kept joined to it.
+    name: 'turned, a sleeve under an open panel',
+    figure: TEST,
+    changes: [
+      [['anchors', 'groundY'], 400],
+      ...Object.entries({ x: 168, y: 250, w: 60, h: 70 }).map(([key, value]): Put => [['layers', 1, key], value]),
+      added('topwear', { name: 'handwear-R', role: 'handwear', group: 'body', side: 'R', x: 176, y: 250, w: 80, h: 100, z: 0.5 }),
+      added('nose', { name: 'charm', role: 'objects', group: 'body', mount: 'handwear@r', x: 180, y: 285, w: 14, h: 14 }),
+    ],
+    stretches: [{ driver: { torsoTurn: 1 }, frames: 6 }, { driver: {}, frames: 40 }, { driver: { torsoTurn: -1 }, frames: 40 }],
   },
 ]
 

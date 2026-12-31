@@ -1232,7 +1232,9 @@ bone and a swing.
 
 A part that is not `separate`, has `motion: "dangle"`, and is small relative to the canvas, is cut out of the layer it
 shares and meshed as a piece of its own (`src/clothes/partSplit.ts`). Such pieces count toward the mesh limits
-(§5.12).
+(§5.12). So is a dangling part said to be `separate` whose `box` covers less than 0.6 of its layer, where it can be told
+apart there: what it hangs on then stays as it is. Not one with `chains`, one on a head ornament (`headwear`), or one on
+a piece of a split figure (§5.14).
 
 #### 5.10.1 A garment's pieces
 
@@ -1887,7 +1889,7 @@ playback uses one value from the contract: `limits.maxParts` (128) bounds the nu
 A pose is one drawn frame of a figure as plain data: everything its drawing reads that changes from frame to frame.
 Drawn again by a player of the same package, at any size, it gives the same picture. The reference reader and writer
 are `poseToJSON` and `poseFromJSON` in `src/pose/pose.ts`; the Rust player's (`rust/src/pose/pose.rs`) and the
-Swift player's (`swift/Sources/MyriadFigurePlayer/Pose/FigurePose.swift`) read and write the same, and each draws the
+Swift player's (`swift/Sources/CharamovePlayer/Pose/FigurePose.swift`) read and write the same, and each draws the
 others' poses.
 
 ### 9.1 Versions

@@ -1,11 +1,11 @@
 [package]
-name = "myriad-figure-player"
-version = "0.5.4"
+name = "charamove-player"
+version = "0.5.5"
 description = "Charamove Player in Rust: a 2.5D figure's rig package moved frame by frame from a driver and drawn with wgpu."
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
-repository = "https://github.com/Myriad-You/charamove-player"
+repository = "https://github.com/AnivataAI/charamove-player"
 publish = false
 
 [features]

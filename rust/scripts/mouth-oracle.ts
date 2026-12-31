@@ -3,7 +3,7 @@
 // while, and as her silly mouth and her crying one come over it: with her speaking mouths drawn each for itself, and
 // painted as they move. And the choice alone (`steps`), asked step after step about where one mouth takes over from
 // another, two are called for alike and a handoff is half done. And where her mouth is and how large (`lips`), however
-// little her jaw opens and whatever shape she says. rust/src/tests/tests_mouth.rs and swift/Tests/MyriadFigurePlayerTests/MouthOracleTests.swift hold the
+// little her jaw opens and whatever shape she says. rust/src/tests/tests_mouth.rs and swift/Tests/CharamovePlayerTests/MouthOracleTests.swift hold the
 // native players to it. Run from the repository root, with Chromium from `pnpm exec playwright install chromium`:
 //
 //   pnpm exec tsx rust/scripts/mouth-oracle.ts > rust/fixtures/mouth-oracle.json
