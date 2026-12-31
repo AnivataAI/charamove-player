@@ -478,3 +478,16 @@ test('glasses go by the eyes behind them, and not by a blink', () => {
   assert.ok(!('fit' in read(0, { layers, anchors } as unknown as Anime25DPlayback)))
   near(read(0.5, { layers, anchors } as unknown as Anime25DPlayback).moved, [[1898, 1838], [1698, 1838]])
 })
+
+test('as she turns once round her head goes over from one side to the other without a jump, and is back where it was', () => {
+  const { manifest } = madeFigure()
+  const trunk = new TrunkMotion(manifest)
+  const at = (turn: number) => {
+    const pose = { ...standingPose(), turn }
+    trunk.setPose(pose)
+    return headTurnOn(trunk, pose, manifest.landmarks.chin).yaw
+  }
+  for (let turn = 0; turn < 360; turn++) assert.ok(Math.abs(at(turn + 1) - at(turn)) < 0.03, `at ${turn}`)
+  assert.ok(Math.abs(at(360) - at(0)) < 1e-9)
+  assert.ok(Math.abs(at(190) - at(-170)) < 1e-9)
+})

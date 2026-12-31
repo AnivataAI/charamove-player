@@ -20,11 +20,17 @@ const BEHIND = 0.035
 /** How deep in the neck the head turns: as TrunkMotion turns the figure's own. */
 const PIVOT_DEPTH = 10
 
+/** How far she has turned away from the viewer, in degrees: past her side that grows less again, so that the head, which turns only so far, is not thrown from one side to the other behind her. */
+function awayFrom(turn: number): number {
+  const way = shorterWay(turn, 360)
+  return Math.abs(way) > 90 ? Math.sign(way) * (180 - Math.abs(way)) : way
+}
+
 /** The trunk's own turn where the head sits on it, and the head's on top of that. */
 export function headTurnOn(trunk: TrunkMotion, pose: Readonly<VnextPose>, pivotY: number): HeadTurn {
   // The trunk's lean fades out only well below the neck, so that all of it is there.
   return {
-    yaw: trunk.yawAt(-pivotY) + (pose.head.yaw + trunk.hipYaw + shorterWay(pose.turn, 360)) * DEG,
+    yaw: trunk.yawAt(-pivotY) + (pose.head.yaw + trunk.hipYaw + awayFrom(pose.turn)) * DEG,
     nod: (pose.forward + pose.head.nod) * DEG,
     roll: (pose.side + pose.head.roll) * DEG,
   }

@@ -551,6 +551,8 @@ vec3 sides(vec2 drawn, inout float alpha, vec3 color) {
   bool grown = alpha < u_cut.x;
   if (grown && !grows) discard;
   if (grown) alpha = 1.0;
+  // Where the picture of a skirt's far side has nothing, there that ends, seen from without or from within.
+  if (skirt && u_seenBehind && rim > 1.4 && inside(u_behind, drawn) && texel(u_behind, drawn).a < 0.1) discard;
   float share = rim >= 1.5 ? (within || lined ? 0.0 : 1.0) : min(1.0, rim) * away;
   if (share <= 0.004) return color;
   vec2 at = vec2(v_repaint.x, drawn.y);
@@ -565,11 +567,10 @@ vec3 sides(vec2 drawn, inout float alpha, vec3 color) {
   vec4 round = u_flanks ? texel(u_behind, at) : u_has.x ? texel(u_plain, at) : texel(u_picture, at);
   if (!skirt && (v_side > 5.0 || grows) && round.a < least) discard;
   color = round.a >= 200.0 / 255.0 ? mix(color, round.rgb, grown ? 1.0 : share) : color;
-  if (u_seenBehind && rim > 1.0 && !within && inside(u_behind, drawn)) {
+  if (u_seenBehind && rim > 1.0 && !within && !lined && inside(u_behind, drawn)) {
     vec4 behind = texel(u_behind, drawn);
-    // Of a leg of any clearness: how much of it is there its cloth says. A skirt's gives way to the front that is carried round where it is drawn squeezed together; and where it has nothing, there its far side ends, seen from within as well.
-    if (skirt && behind.a < 0.1 && rim > 1.4) discard;
-    if (!lined && behind.a > 0.03) color = mix(color, behind.rgb, smoothstep(1.0, 1.4, rim) * (skirt ? smoothstep(0.3, 1.0, behind.a) : 1.0));
+    // Of a leg of any clearness: how much of it is there its cloth says. A skirt's gives way to the front that is carried round where it is drawn squeezed together.
+    if (behind.a > 0.03) color = mix(color, behind.rgb, smoothstep(1.0, 1.4, rim) * (skirt ? smoothstep(0.3, 1.0, behind.a) : 1.0));
   }
   return color;
 }
