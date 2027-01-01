@@ -968,14 +968,14 @@ in float v_depth;
 uniform sampler2D u_head;
 uniform sampler2D u_last;    // the picture it gives way from
 uniform float u_share;       // how much of the new one there is, 1 for all
-uniform sampler2D u_bent[2]; // for each, how far from a point of its canvas what is seen there was drawn
+uniform highp sampler2D u_bent[2]; // for each, how far from a point of its canvas what is seen there was drawn
 uniform vec4 u_canvas[2];    // the part of its canvas that its picture covers
 uniform vec4 u_grid[2];      // the part the grid covers; no wider than 0 for one that is not bent
 uniform vec4 u_leant[2];     // the point of the canvas it leans about, and the cosine and sine of that
 uniform bool u_tagging;
 layout(location = 0) out vec4 o_color;
 layout(location = 1) out uint o_tag;
-vec2 bent(sampler2D grid, int i, vec2 at) {
+vec2 bent(highp sampler2D grid, int i, vec2 at) {
   if (u_grid[i].z <= 0.0) return at;
   mat2 lean = mat2(u_leant[i].z, u_leant[i].w, -u_leant[i].w, u_leant[i].z);
   vec2 upright = (u_canvas[i].xy + at * u_canvas[i].zw - u_leant[i].xy) * lean + u_leant[i].xy;

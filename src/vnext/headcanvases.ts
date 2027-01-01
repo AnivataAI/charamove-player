@@ -1,4 +1,4 @@
-/** As many as are put by: one is drawn on while the next head is made ready on another, and two figures may change at once. */
+/** As many as are put by, at least: one is drawn on while the next head is made ready on another, and two figures may change at once. */
 const KEPT = 2
 
 /**
@@ -10,6 +10,7 @@ const KEPT = 2
 export class HeadCanvases {
   private readonly free: HTMLCanvasElement[] = []
   private players = 0
+  private kept = KEPT
 
   /** Called by a player before its first head. */
   enter(): void {
@@ -20,6 +21,12 @@ export class HeadCanvases {
   leave(): void {
     if (--this.players > 0) return
     for (const canvas of this.free.splice(0)) letGo(canvas)
+    this.kept = KEPT
+  }
+
+  /** Told of a head drawn on so many at once: the next like it is to find them. */
+  expect(together: number): void {
+    this.kept = Math.max(this.kept, together)
   }
 
   take(): HTMLCanvasElement {
@@ -36,7 +43,7 @@ export class HeadCanvases {
   /** Takes back a canvas on which nothing is left. One that no stage came to be on is not used again, whatever context it may have by then. */
   giveBack(canvas: HTMLCanvasElement, staged: boolean): void {
     if (contextOf(canvas)?.isContextLost() ?? true) return
-    if (!staged || this.players === 0 || this.free.length >= KEPT) return letGo(canvas)
+    if (!staged || this.players === 0 || this.free.length >= this.kept) return letGo(canvas)
     // A picture as large as the head was is not kept with it.
     canvas.width = canvas.height = 1
     this.free.push(canvas)

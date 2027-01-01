@@ -4,12 +4,16 @@
 
 import type { HeadBend } from './bend'
 import type { Bending, HeadPainter, HeadTurn, Held, HeldOrnament, Region, VnextFace } from './face'
+import { HEAD_NOD_RADIANS } from '../head/headTurn'
+import { headRollRadians } from '../head/poseScale'
 import { clamp, DEG, smoothstep } from './math'
 
 /** One side as it is played. */
 export interface SidePainter extends HeadPainter {
   /** Its hair goes on by `seconds` in that turn, unseen, and the face is left as it is; `still` lets it come to rest first. */
   warm: (turn: HeadTurn, seconds: number, still: boolean) => void
+  /** Whether it is the one seen: the face is that one's alone to move, also when a lost context is there again. */
+  seen: boolean
   /** The place of its package's canvas in the drawing. */
   readonly place: Readonly<{ scale: number, x: number, y: number }>
 }
@@ -29,6 +33,10 @@ const LINGER = 1.25
 const GIVES_WAY = 0.06
 /** How far from where a side begins it is made ready, in degrees. */
 const NEARLY = 12
+/** And how far it is from there before it is left again: one that came and went at the edge would begin anew each time. */
+const FAR = 17
+/** What was last played long ago is first given this many steps, one a frame, of so many seconds each, to hang still. */
+const RESTING = { steps: 20, seconds: 0.25 }
 /** From this turn to this, in degrees, a nod comes to be seen from the side: the head leans in the picture in place of going up and down. */
 const ASIDE = [28, 62] as const
 
@@ -51,8 +59,11 @@ interface SidedState { side: number, turn: HeadTurn, head: unknown }
 export class SidedPainter implements HeadPainter {
   private seen = 0
   private before: { side: number, pictured: Region, share: number } | null = null
+  /** The pictures handed over last: what is on the screen, whatever came and went since. */
+  private shown: { side: number, pictured: Region } | null = null
   private turn: HeadTurn = { yaw: 0, nod: 0, roll: 0 }
-  private readonly warmed = new Set<number>()
+  /** Of each that is played or made ready, how many steps it has had. */
+  private readonly warmed = new Map<number, number>()
   readonly pivot
   readonly ink
   readonly ornaments: readonly HeldOrnament[]
@@ -63,6 +74,12 @@ export class SidedPainter implements HeadPainter {
     this.pivot = painter.pivot
     if (painter.ink) this.ink = painter.ink
     this.ornaments = painter.ornaments
+    this.see(0)
+  }
+
+  private see(side: number): void {
+    this.seen = side
+    for (const [i, { painter }] of this.sides.entries()) painter.seen = i === side
   }
 
   private get now(): Side {
@@ -70,12 +87,13 @@ export class SidedPainter implements HeadPainter {
   }
 
   ready(): boolean {
-    return this.sides.every(({ painter }) => painter.ready())
+    // Another whose context is lost is not turned to meanwhile.
+    return this.now.painter.ready()
   }
 
   resize(scale: number): void {
     for (const { painter } of this.sides) painter.resize(scale)
-    this.before = null
+    this.before = this.shown = null
   }
 
   region(): Region {
@@ -98,23 +116,35 @@ export class SidedPainter implements HeadPainter {
   update(turn: HeadTurn, seconds: number, options: { cut?: boolean, face?: Partial<VnextFace>, wind?: number }): void {
     const { sides } = this
     const yaw = clamp(turn.yaw / DEG, Math.min(...sides.map(side => side.from)), Math.max(...sides.map(side => side.to)))
-    const next = sideSeen(sides, yaw, this.seen)
     if (this.before) this.before.share += seconds / GIVES_WAY
-    if (this.before && this.before.share >= 1) this.before = null
-    if (next !== this.seen) {
-      this.before = options.cut ? null : { side: this.seen, pictured: this.pictured(), share: Math.min(0.99, seconds / GIVES_WAY) }
-      this.seen = next
-    }
-    if (options.cut) this.before = null
-    this.turn = { ...turn, yaw: yaw * DEG }
+    if (options.cut || (this.before && this.before.share >= 1)) this.before = null
+    // No further than a head goes: the neck and what it holds go by it.
+    this.turn = { yaw: yaw * DEG, nod: clamp(turn.nod, -HEAD_NOD_RADIANS, HEAD_NOD_RADIANS), roll: clamp(turn.roll, -headRollRadians(1), headRollRadians(1)) }
     const turned = (side: Side) => side.bend ? turnedAside(this.turn) : this.turn
+    const next = sideSeen(sides, yaw, this.seen)
+    // One gives way after the other.
+    if (next !== this.seen && !this.before && sides[next]!.painter.ready()) {
+      const { shown } = this
+      if (!options.cut && shown && shown.side !== next) this.before = { ...shown, share: Math.min(0.99, seconds / GIVES_WAY) }
+      if (!options.cut && !this.warmed.has(next)) sides[next]!.painter.warm(turned(sides[next]!), 0, true)
+      this.see(next)
+    }
     this.now.painter.update(turned(this.now), seconds, options)
     if (!this.now.bend) this.turn = { ...this.turn, yaw: this.now.painter.holding().turn.yaw }
     for (const [i, side] of sides.entries()) {
-      const near = i !== this.seen && !options.cut && Math.max(side.from - yaw, yaw - side.to) < NEARLY
-      if (near) side.painter.warm(turned(side), seconds, !this.warmed.has(i))
-      if (near || i === this.seen) this.warmed.add(i)
-      else this.warmed.delete(i)
+      const { warmed } = this
+      const away = Math.max(side.from - yaw, yaw - side.to)
+      const steps = warmed.get(i) ?? 0
+      if (i === this.seen) {
+        warmed.set(i, RESTING.steps)
+      }
+      else if (away >= (warmed.has(i) ? FAR : NEARLY) || !side.painter.ready()) {
+        warmed.delete(i)
+      }
+      else if (!options.cut) {
+        side.painter.warm(turned(side), steps < RESTING.steps ? RESTING.seconds : seconds, false)
+        warmed.set(i, steps + 1)
+      }
     }
   }
 
@@ -124,7 +154,9 @@ export class SidedPainter implements HeadPainter {
   }
 
   pictures(take: Parameters<HeadPainter['pictures']>[0]): boolean {
-    return this.now.painter.pictures(take)
+    const taken = this.now.painter.pictures(take)
+    if (taken) this.shown = { side: this.seen, pictured: this.pictured() }
+    return taken
   }
 
   bending(): ReturnType<NonNullable<HeadPainter['bending']>> {
@@ -133,7 +165,7 @@ export class SidedPainter implements HeadPainter {
       return bend && { bent: bend.at(this.turn.yaw / DEG), place: painter.place, pivot: this.pivot, roll: painter.holding().turn.roll }
     }
     const { before } = this
-    return { side: this.seen, now: of(this.seen), before: before && { pictured: before.pictured, share: before.share, bending: of(before.side) } }
+    return { side: this.seen, now: of(this.seen), before: before && { side: before.side, pictured: before.pictured, share: before.share, bending: of(before.side) } }
   }
 
   holding(): { turn: HeadTurn, ornaments: readonly Held[] } {
@@ -163,7 +195,7 @@ export class SidedPainter implements HeadPainter {
     const { side, turn, head } = (given ?? {}) as Partial<SidedState>
     if (!Number.isInteger(side) || !this.sides[side!] || !turn || ![turn.yaw, turn.nod, turn.roll].every(Number.isFinite)) return false
     if (!this.sides[side!]!.painter.restore(head)) return false
-    this.seen = side!
+    this.see(side!)
     this.turn = turn
     this.before = null
     return true

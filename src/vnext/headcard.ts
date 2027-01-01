@@ -30,6 +30,7 @@ export class HeadCard {
   private textures = new Map<HeadPicture, Kept>()
   /** Of a head drawn from several sides, which of them those are; and, while another gives way to it, that one's. */
   private side = 0
+  private lastSide = 0
   private last = new Map<HeadPicture, Kept>()
   private lastHas: ReadonlySet<HeadPicture> = new Set()
   /** How the picture now, and the one before, is bent; and nothing, for a picture there is none of. */
@@ -117,6 +118,7 @@ export class HeadCard {
       // Those of the last side stay as they are while it gives way, and the ones from before it are drawn over.
       [this.textures, this.last] = [this.last, this.textures]
       this.lastHas = this.has
+      this.lastSide = this.side
       this.side = side
     }
     const has = this.has = new Set<HeadPicture>()
@@ -138,7 +140,8 @@ export class HeadCard {
   lay(half: 'back' | 'front', { painter, relief, place, pictured }: HeadSheet, view: readonly [number, number, number, number], size: { width: number, height: number }): void {
     const { gl, program: { program, at } } = this
     const bending = painter.bending?.()
-    const before = bending?.before ?? null
+    // Only what is still held of it can give way.
+    const before = bending?.before && bending.before.side === this.lastSide && this.lastHas.size > 0 ? bending.before : null
     const last = before && this.lastHas.has(half) ? this.last.get(half)! : null
     const picture = this.picture(half)
     if (!picture && !last) return
@@ -194,7 +197,7 @@ export class HeadCard {
     const { gl } = this
     const at = this.bentAt[i]!
     gl.activeTexture(gl.TEXTURE2 + i)
-    gl.bindTexture(gl.TEXTURE_2D, this.bends[i]!)
+    gl.bindTexture(gl.TEXTURE_2D, bending ? this.bends[i]! : this.nothing)
     gl.uniform1i(at.bent!, 2 + i)
     if (!bending) return gl.uniform4f(at.grid!, 0, 0, 0, 0)
     const { bent: { columns, rows, x, y, w, h, by }, place, pivot, roll } = bending

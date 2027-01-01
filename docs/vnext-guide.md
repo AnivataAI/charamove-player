@@ -88,7 +88,7 @@ export function close() {
 
 | 函数 | 做什么 |
 | --- | --- |
-| `loadVnextFigure(url, { signal })`、`loadVnextHand`、`loadVnextHead` | 读 `figure.json`、`hand.json`、`head.json` 和同目录的其他文件，只有头的图集要到 `setHead()` 才去取。`signal` 用来中途取消，管不到那张图集 |
+| `loadVnextFigure(url, { signal })`、`loadVnextHand`、`loadVnextHead` | 读 `figure.json`、`hand.json`、`head.json` 和同目录的其他文件（头的侧面可以放在下一层文件夹），只有头的图集要到 `setHead()` 才去取。`signal` 用来中途取消，管不到那张图集 |
 | `closeVnext(figure 或 hand)` | 放掉它的图。先 `dispose()` 所有用着它的播放器 |
 | `standingPose()` | 照原画站着、两手垂下的姿势 |
 | `patchPose(姿势, 一部分)` | 改几个值，得到新的姿势 |

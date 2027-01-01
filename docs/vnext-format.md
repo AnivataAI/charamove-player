@@ -387,16 +387,17 @@ drawn as ever, and a page that does not import `src/vnext/head.ts` does not carr
   that it stays there while the body goes on. The point it turns about is held on the neck.
 - **Sides.** A package turns by itself about as far as its one drawing allows. For a head that goes on to a profile, `sides`
   lists others drawn from there, each `{ from, to, head, bend }`: the turns it is seen at, in degrees to the picture's right,
-  and two files, which may lie in a folder beside `head.json`. `head` is a manifest as this one, on the same canvas and in
-  the same `place`, without `sides`, `back` or `ornaments`; its package has no keys for a turn. The package from the front is
+  and two files, which may lie in a folder beside `head.json`. To either hand one begins where another ends, and none goes across 0. `head` is a manifest as this one, on the same canvas and in
+  the same `place`, turning about the same point of the neck, without `sides`, `ornaments` or a layer in `back`; its package has no keys for a turn. The package from the front is
   seen up to where the nearest of them begins. `bend` takes the drawing the rest of the way to the turn asked for: a grid
   of `columns` by `rows` points over `x`, `y`, `w`, `h` of the canvas, and for each of `yaws`, in rising order, how far right and
   down of each point what is seen there was drawn, in sixteenths of a unit of the canvas; `by` has them as little-endian
   int16 in base64, a turn after the other, row by row. Between two turns it goes evenly.
   `held` tells where the head has each of its ornaments then, by key: for each of `yaws`, how far each point of its `at` is
   from there, or `null` where it is out of sight behind the head; one not told of is not drawn from that side. `behind` has the
-  keys of those that hang behind the head. Only the side that is seen plays, with one face for all, so a blink or a word goes on
-  from one to the next; within 12° of its turns another's hair is let hang, and the change takes 0.06 seconds. From the side a
+  keys of those that hang behind the head. There is one face for all, so a blink or a word goes on
+  from one to the next. Besides the side that is seen, one whose turns are within 12° plays too, unseen, so that its hair hangs as it
+  should by then; the change takes 0.06 seconds, which `getPose()` does not tell of. From the side a
   nod leans the head in the picture. Each side is a canvas and an atlas more: a page that shows many figures gives them none.
 - **A collar** in the other package does not hold the head back: that player gives part of a deep nod to its own body
   there, and here the pose alone moves the body.

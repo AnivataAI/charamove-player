@@ -188,7 +188,12 @@ export function readVnextHeadManifest(value: unknown): VnextHeadManifest {
     if (!Array.isArray(m.sides) || m.sides.length > MOST_SIDES) wrong('sides')
     for (const [i, side] of (m.sides as Partial<VnextHeadSide>[]).entries()) {
       const files = [side?.head, side?.bend].every(name => typeof name === 'string' && /^\w[\w.-]*(?:\/\w[\w.-]*)?$/.test(name))
-      if (!files || ![side.from, side.to].every(n => Number.isFinite(n) && Math.abs(n!) <= 180) || !(side.to! > side.from!)) wrong(`sides[${i}]`)
+      if (!files || ![side.from, side.to].every(n => Number.isFinite(n) && Math.abs(n!) <= 180) || !(side.to! > side.from!) || !(side.from! > 0 || side.to! < 0)) wrong(`sides[${i}]`)
+    }
+    // To each hand they go on from one another, so that there is one for every turn.
+    for (const way of [1, -1]) {
+      const ends = (m.sides as VnextHeadSide[]).filter(({ from }) => from * way > 0).map(({ from, to }) => [from * way, to * way].sort((a, b) => a - b)).sort((a, b) => a[0]! - b[0]!)
+      if (ends.some(([from], i) => i > 0 && from !== ends[i - 1]![1])) wrong('sides')
     }
   }
   if (m.ornaments !== undefined) {
@@ -483,12 +488,16 @@ class StagePainter implements SidePainter {
   private readonly restored = (): void => {
     this.start().then((there) => {
       if (!there) return
+      this.driving.held = !this.seen
       // As it stood; or, moved on meanwhile, at rest where it is to be now.
       if (this.stored && this.show(this.stored)) this.fresh = false
       else this.settle()
+      this.driving.held = false
       this.changed()
     }, error => console.warn('[vnext] a painted head whose context was lost could not be made again', error))
   }
+
+  seen = true
 
   ready(): boolean {
     return this.stage !== null
@@ -749,12 +758,21 @@ function playable({ manifest, document }: VnextHeadFiles): Anime25DPlayback {
 /** A head from its manifest, the package it names, and where that package's atlas is; and of each of its sides, in the manifest's order, the same and how it is bent. */
 export function makeVnextHead(manifest: VnextHeadManifest, document: Anime25DPlaybackDocument, atlas: string, sides: readonly (VnextHeadFiles & { bend: VnextHeadBend })[] = []): VnextHead {
   const playback = playable({ manifest, document, atlas })
+  if (sides.length !== (manifest.sides?.length ?? 0)) throw new VnextPackageError('sides', 'This head package is without some of its sides')
   const aside = sides.map((side, i) => {
     const { from, to } = manifest.sides![i]!
-    return { ...side, playback: playable(side), from, to }
+    const wrong = (field: string) => new VnextPackageError(`sides[${i}].${field}`, 'This head package has a side that is not the same head')
+    const { place, sides: more, back, ornaments } = side.manifest
+    if (more?.length || back.length > 0 || ornaments?.length) throw wrong('head')
+    const own = playable(side)
+    const [a, b] = [playback, own].map(({ anchors: { neckPivot } }) => neckPivot) as [typeof playback.anchors.neckPivot, typeof playback.anchors.neckPivot]
+    if ((['scale', 'x', 'y'] as const).some(key => Math.abs(place[key] - manifest.place[key]) > 1e-6)) throw wrong('place')
+    if (Math.hypot(a.x - b.x, a.y - b.y) > 0.5) throw wrong('neckPivot')
+    return { ...side, playback: own, from, to, bend: new HeadBend(readVnextHeadBend(side.bend, `sides[${i}].bend`)) }
   })
   return {
     async open(changed) {
+      HEAD_CANVASES.expect(aside.length + 1)
       const driving = drivingOf(playback)
       const front = new StagePainter(manifest, playback, atlas, changed, driving)
       const painters = [front, ...aside.map(side => new StagePainter(side.manifest, side.playback, side.atlas, changed, driving))]
@@ -769,7 +787,7 @@ export function makeVnextHead(manifest: VnextHeadManifest, document: Anime25DPla
       const ends = (way: 1 | -1) => Math.min(...aside.map(({ from, to }) => way > 0 ? from : -to).filter(end => end > 0), 180)
       return new SidedPainter([
         { painter: front, from: -ends(-1), to: ends(1), bend: null },
-        ...aside.map(({ from, to, bend }, i) => ({ painter: painters[i + 1]!, from, to, bend: new HeadBend(bend) })),
+        ...aside.map(({ from, to, bend }, i) => ({ painter: painters[i + 1]!, from, to, bend })),
       ])
     },
   }
@@ -790,7 +808,6 @@ export async function loadVnextHead(url: string | URL, options: { signal?: Abort
   const { manifest, document, atlas } = await files(at)
   const sides = await Promise.all((manifest.sides ?? []).map(async ({ head, bend }, i) => {
     const side = await files(new URL(head, at))
-    if (side.manifest.sides) throw new VnextPackageError(`sides[${i}]`, 'This head package has a side with sides of its own')
     return { ...side, bend: readVnextHeadBend(await json(new URL(bend, at)), `sides[${i}].bend`) }
   }))
   return makeVnextHead(manifest, document, atlas, sides)

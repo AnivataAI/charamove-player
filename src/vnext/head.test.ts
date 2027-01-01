@@ -491,3 +491,9 @@ test('as she turns once round her head goes over from one side to the other with
   assert.ok(Math.abs(at(360) - at(0)) < 1e-9)
   assert.ok(Math.abs(at(190) - at(-170)) < 1e-9)
 })
+
+test('the sides of a head go on from one another to either hand, and none goes across the front', () => {
+  const sides = (...turns: [number, number][]) => () => readVnextHeadManifest({ format: 'charamove-vnext-head', version: 1, playback: 'playback.json', atlas: 'atlas.png', place: { scale: 1, x: 0, y: 0 }, back: [], sides: turns.map(([from, to], i) => ({ from, to, head: `s${i}/head.json`, bend: `s${i}/bend.json` })) })
+  assert.equal(sides([30, 73], [73, 90], [-73, -30], [-90, -73])().sides!.length, 4)
+  for (const wrong of [[[0, 40]], [[-20, 40]], [[30, 50], [70, 90]], [[30, 60], [50, 90]], [[-50, -30], [-90, -70]], [[40, 30]]] as [number, number][][]) assert.throws(sides(...wrong), { name: 'VnextPackageError' })
+})

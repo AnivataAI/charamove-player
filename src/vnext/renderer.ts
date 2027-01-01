@@ -863,7 +863,9 @@ export class VnextRenderer {
       if (way.shares !== lifted.join()) Object.assign(way, { shares: lifted.join(), front: frontsOf(way.of, posed.triangles, armFronts), apart: frontsOf(way.of, posed.triangles, lifted) })
       const near = armsNear(told, head!.painter.holding().turn.yaw)
       gl.uniform3f(at.u_apart!, upTo(shares[0]), upTo(shares[1]), 1)
-      gl.uniform2i(at.u_under!, Number(!!under[0]), Number(!!under[1]))
+      // A head drawn from the side has no picture of that hair.
+      const hair = under.map(which => Number(!!which && !!this.sheet?.picture(which))) as [number, number]
+      gl.uniform2i(at.u_under!, ...hair)
       gl.uniform2f(at.u_armBias!, 0, 0)
       gl.uniform2f(at.u_frontBias!, ...way.front.map((of, i) => {
         const front = Math.max(0, nearer(of) - bias)

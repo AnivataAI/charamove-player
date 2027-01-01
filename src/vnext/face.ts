@@ -88,9 +88,9 @@ export interface HeadPainter {
   pictured: () => Region
   /**
    * Of one drawn from several sides, which of them its pictures are now and how those are bent; and `before`, while one
-   * gives way to the next, the last whose pictures were handed over: where they lay in the drawing, how they are bent now, and how much the new one is there already.
+   * gives way to the next, the last whose pictures were handed over: which it is, where they lay in the drawing, how they are bent now, and how much the new one is there already.
    */
-  bending?: () => { side: number, now: Bending | null, before: { pictured: Region, share: number, bending: Bending | null } | null }
+  bending?: () => { side: number, now: Bending | null, before: { side: number, pictured: Region, share: number, bending: Bending | null } | null }
   /** The ornaments it holds. */
   ornaments: readonly HeldOrnament[]
   /** How far the head is turned as it now stands, which may be less than it was asked, and where it has taken its ornaments. */
