@@ -268,8 +268,12 @@ function slopPart(
   } else {
     waterBend(jelly.water, part ?? 'iris', index, u, v, bend)
     const gives = Math.max(part === 'spark' ? 0.3 : 0, Math.sqrt(held) * (2 - Math.sqrt(held)))
-    point.x += bend.x * reach * gives
-    point.y += bend.y * reach * gives
+    bend.x *= gives
+    bend.y *= gives
+    if (part !== 'spark') {
+      point.x += bend.x * reach
+      point.y += bend.y * reach
+    }
   }
   // (All of them go with the iris, whose own size is taken after this about its middle.)
   point.x += jelly.iris.x * reach
@@ -279,8 +283,27 @@ function slopPart(
   // Water in a bowl keeps to the bottom of it: the pooled light grows from the iris's lower edge.
   const centerY = part === 'glow' || part === 'gleam' ? eye.icy + irisRadiusY : input.centerY
   const gives = visible * (part === 'highlight' ? 1 : Math.max(part === 'spark' ? 0.25 : 0, held))
-  point.x += (point.x - input.centerX) * (move.scaleX - 1) * gives + move.x * reach * gives
-  point.y += (point.y - centerY) * (move.scaleY - 1) * gives + move.y * reach * gives
+  const drift = part === 'spark' ? jelly.wander.sparks[index % jelly.wander.sparks.length]! : jelly.wander[part]
+  const drifts = part === 'highlight' ? 1 : part === 'spark' ? Math.min(1, 0.35 + held) : Math.sqrt(held)
+  // The two nets go each its own way.
+  const way = part === 'gleam' && index % 2 === 1 ? -1 : 1
+  let dx = drift.x * drifts * way
+  let dy = drift.y * drifts
+  if (part === 'spark') {
+    // One by the rim goes along it and inwards, never out over it, whatever moves it: the water, a glance or itself.
+    dx += bend.x + move.x * gives
+    dy += bend.y + move.y * gives
+    const from = Math.hypot(u, v)
+    const out = from > 0 ? (dx * u + dy * v) / from : 0
+    const back = out > 0 ? 1.2 * smoothstep((from - 0.45) / 0.3) * out / from : 0
+    dx -= back * u
+    dy -= back * v
+  }
+  const moves = part === 'spark' ? 0 : reach * gives
+  point.x += dx * reach
+  point.y += dy * reach
+  point.x += (point.x - input.centerX) * (move.scaleX - 1) * gives + move.x * moves
+  point.y += (point.y - centerY) * (move.scaleY - 1) * gives + move.y * moves
 }
 
 const bend = { x: 0, y: 0 }

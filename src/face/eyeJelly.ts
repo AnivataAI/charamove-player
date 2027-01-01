@@ -13,6 +13,9 @@ export type EyeJellyPart = 'pupil' | 'core' | 'glow' | 'gleam' | 'highlight' | '
 /** How a layer lies this frame: moved, in the eye's reach (a share of half its width), and scaled about its own centre. */
 export interface EyeJellyMove { x: number, y: number, scaleX: number, scaleY: number }
 
+/** A way across and down, in the eye's reach. */
+export interface EyeDrift { x: number, y: number }
+
 /** The water over an iris this frame. */
 export interface EyeWater {
   /** How far its swell has run, radians. */
@@ -34,6 +37,8 @@ export interface EyeJellyFrame {
   gleam: EyeJellyMove
   highlight: EyeJellyMove
   sparks: EyeJellyMove[]
+  /** Where each has wandered of itself, in the eye's reach; the glints by their number. */
+  wander: Record<Exclude<EyeJellyPart, 'spark'>, EyeDrift> & { sparks: EyeDrift[] }
   water: EyeWater
   /** How much further than drawn the upper lid is open, of the eye's height. */
   lid: number
@@ -104,6 +109,18 @@ const BENT: Record<'iris' | Exclude<EyeJellyPart, 'highlight'>, readonly [number
   glow: [0.03, 0.075],
   gleam: [0.075, 0.13],
   spark: [0.014, 0.03],
+}
+/**
+ * How far each layer wanders of itself, across and down, in the eye's reach: calm, how much more when stirred; and for
+ * about how long it goes one way, seconds. None knows of another.
+ */
+const WANDERS: Record<EyeJellyPart, readonly [x: number, y: number, stirred: number, seconds: number]> = {
+  pupil: [0.05, 0.045, 0.02, 1.15],
+  core: [0.022, 0.03, 0.01, 0.8],
+  glow: [0.1, 0.06, 0.05, 1.3],
+  gleam: [0.17, 0.11, 0.08, 0.95],
+  highlight: [0.1, 0.075, 0.05, 0.9],
+  spark: [0.12, 0.12, 0.06, 0.7],
 }
 /** The drop's outline: how far it quivers of its own size, calm and stirred. */
 const QUIVERS = [0.035, 0.13] as const
@@ -241,13 +258,39 @@ export function waterShown(water: Readonly<EyeWater>, part: EyeJellyPart, index:
   return 1 - out * (0.5 + 0.5 * Math.sin((1.3 + 0.37 * index) * t + 2.1 * index)) ** 2
 }
 
+/** A number from −1 to 1 for a whole one: always the same for the same, and like no other's near it. */
+function chance(seed: number, n: number): number {
+  let h = Math.imul(n ^ Math.imul(seed, 0x9E3779B1), 0x85EBCA6B)
+  h = Math.imul(h ^ (h >>> 13), 0xC2B2AE35)
+  return ((h ^ (h >>> 16)) >>> 0) / 0x7FFFFFFF - 1
+}
+
+/** A way without a plan: from one chance place to the next, easing through each, a smaller and quicker one laid on it. 0 at the start. */
+function wandering(seed: number, t: number): number {
+  const along = (own: number, at: number) => {
+    const n = Math.floor(at)
+    const place = (i: number) => i <= 0 ? 0 : chance(own, i)
+    const f = at - n
+    const [a, b, c, d] = [place(n - 1), place(n), place(n + 1), place(n + 2)]
+    return b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a)))
+  }
+  return 0.8 * along(seed, t) + 0.3 * along(seed + 51, t * 2.3)
+}
+
+const stays = (): EyeDrift => ({ x: 0, y: 0 })
+
 class Eye {
+  private wandered = 0
   private readonly parts = { iris: new Part(IRIS), pupil: new Part(PUPIL), core: new Part(CORE), glow: new Part(GLOW), gleam: new Part(GLEAM), highlight: new Part(HIGHLIGHT) }
   private readonly small = SPARKS.map(gummy => new Part(gummy))
   private readonly lid = new Follower(LID)
   private readonly tips = new Follower(TIPS)
   private readonly last = [Number.NaN, Number.NaN, Number.NaN]
   private stirred = 0
+
+  /** `own` tells its glints from the other eye's; what both eyes mirror alike wanders alike, or they would squint. */
+  constructor(private readonly own: number) {}
+
   readonly frame: EyeJellyFrame = {
     iris: this.parts.iris.move,
     pupil: this.parts.pupil.move,
@@ -256,6 +299,7 @@ class Eye {
     gleam: this.parts.gleam.move,
     highlight: this.parts.highlight.move,
     sparks: this.small.map(part => part.move),
+    wander: { pupil: stays(), core: stays(), glow: stays(), gleam: stays(), highlight: stays(), sparks: SPARKS.map(stays) },
     water: { phase: 0, stir: 0, runs: 0 },
     lid: 0,
     tips: 0,
@@ -285,6 +329,18 @@ class Eye {
     water.stir = held ? 0 : water.stir + (Math.tanh(this.stirred) - water.stir) * (1 - Math.exp(-elapsed / 0.09))
     water.phase += held ? 0 : elapsed * (SWELL_RUNS + STIRRED_RUNS * water.stir)
     water.runs = held ? 0 : 1
+    this.wandered += held ? 0 : elapsed * (1 + 0.6 * water.stir)
+    const { sparks, ...rest } = this.frame.wander
+    const go = (drift: EyeDrift, part: EyeJellyPart, seed: number) => {
+      const [x, y, more, seconds] = WANDERS[part]
+      const t = this.wandered / seconds
+      drift.x = held ? 0 : (x + more * water.stir) * wandering(seed, t)
+      drift.y = held ? 0 : (y + more * water.stir) * wandering(seed + 7, t * 1.13)
+    }
+    ;(Object.keys(rest) as (keyof typeof rest)[]).forEach((part, i) => go(rest[part], part, 100 + 20 * i))
+    sparks.forEach((drift, i) => go(drift, 'spark', this.own + 20 * i))
+    rest.core.x += rest.pupil.x
+    rest.core.y += rest.pupil.y
     // The lid gives only past where it was going: on its way it is where the face has it.
     this.frame.lid = LID_BOUNCE * soft(this.lid.lag)
     this.frame.tips = -TIPS_WHIP * soft(this.tips.lag)
@@ -295,7 +351,7 @@ class Eye {
 export class Anime25DEyeJelly {
   /** Goes up with every frame the water runs, and once as it stops. */
   revision = 0
-  private readonly eyes = { L: new Eye(), R: new Eye() }
+  private readonly eyes = { L: new Eye(300), R: new Eye(600) }
   private ran = false
 
   get L(): Readonly<EyeJellyFrame> { return this.eyes.L.frame }

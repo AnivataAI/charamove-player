@@ -46,6 +46,31 @@ test('calm water runs slowly on, a little; a glance stirs it, and it calms again
   assert.ok(eyes.revision > revision)
 })
 
+test('each layer wanders up, down and to either side by itself, smoothly, and both eyes\' drops go together', () => {
+  const eyes = new Anime25DEyeJelly()
+  const ways = { highlight: [] as number[][], pupil: [] as number[][], spark: [] as number[][] }
+  for (let i = 0; i < 60 * 30; i++) {
+    eyes.step(1 / 60, STILL, false)
+    const { wander } = eyes.L
+    ways.highlight.push([wander.highlight.x, wander.highlight.y])
+    ways.pupil.push([wander.pupil.x, wander.pupil.y])
+    ways.spark.push([wander.sparks[0]!.x, wander.sparks[0]!.y])
+    assert.deepEqual(eyes.R.wander.highlight, wander.highlight)
+  }
+  for (const [part, far] of [['highlight', 0.04], ['pupil', 0.02], ['spark', 0.05]] as const) {
+    for (const axis of [0, 1]) {
+      const way = ways[part].map(at => at[axis]!)
+      assert.ok(Math.max(...way) > far && Math.min(...way) < -far, `${part} ${axis}: ${Math.min(...way)} ${Math.max(...way)}`)
+      assert.ok(way.every((at, i) => i === 0 || Math.abs(at - way[i - 1]!) < 0.02), `${part} ${axis} jumps`)
+    }
+  }
+  const together = (a: number[][], b: number[][]) => {
+    const dot = (p: number[][], q: number[][]) => p.reduce((sum, at, i) => sum + at[0]! * q[i]![0]!, 0)
+    return dot(a, b) / Math.sqrt(dot(a, a) * dot(b, b))
+  }
+  assert.ok(Math.abs(together(ways.highlight, ways.pupil)) < 0.5 && Math.abs(together(ways.highlight, ways.spark)) < 0.5)
+})
+
 test('a wink stirs its own eye alone: the pupil gives after it, back and forth a few times, and settles, on any screen', () => {
   for (const fps of [30, 60, 144]) {
     const eyes = new Anime25DEyeJelly()
@@ -118,4 +143,28 @@ test('the pooled light gives inside the iris and never leaves its rim', () => {
   assert.ok(inner > 1.5, String(inner))
   iris.setLayered(false)
   assert.equal(iris.jelly, null)
+})
+
+test('a glint by the rim never goes out over it, left to itself or stirred by a glance and a shake', () => {
+  const eye = { x0: 0, x1: 100, y0: 0, y1: 80, icx: 50, icy: 40, closeY: 60 }
+  const source = { fade: 'eyeOpen', role: 'irides', side: 'L', name: 'irides-spark-1-L', x: 16, y: 46, w: 8, h: 8 } as const
+  const input = bindAnime25DEyeFeature(source, eye, 1, { ...IDENTITY_DRIVER, lidL: 1 })!
+  Object.assign(input, { irisRadiusX: 36, irisRadiusY: 36 })
+  const iris = new Anime25DIrisRebound()
+  iris.setLayered(true)
+  const rest = Math.hypot(20 - 50, 50 - 40)
+  let least = rest
+  for (let i = 0; i < 60 * 40; i++) {
+    // Left alone for the first half, looking and shaking about in the second.
+    const turn = i < 60 * 20 ? 0 : Math.floor(i / 25) % 3 - 1
+    iris.step(1 / 60, 1, 0, turn, -turn, false, { ...STILL, gazeX: turn, gazeY: -turn, headYaw: turn })
+    const middle = { x: 20, y: 50 }
+    deformAnime25DEyeFeaturePoint(middle, input, iris)
+    // As it lies in the iris, which has gone its own way.
+    const { x, y, scaleX, scaleY } = iris.jelly!.L.iris
+    const out = Math.hypot((middle.x - 50) / scaleX - x * 36, (middle.y - 40) / scaleY - y * 36)
+    assert.ok(out < rest + 0.8, `${i}: ${out - rest}`)
+    least = Math.min(least, out)
+  }
+  assert.ok(least < rest - 0.6, String(rest - least))
 })
