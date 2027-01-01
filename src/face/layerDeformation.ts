@@ -4,7 +4,7 @@ import type { Anime25DEyeJelly, EyeJellyFrame, EyeJellyPart } from './eyeJelly'
 import type { Anime25DEyeTakeoverDriver } from './eyeTakeover'
 import type { KeyedGaze } from './keyedGaze'
 import { anime25DLayerNameParts, canonicalAnime25DLayerName } from '../package/anime25dLayerSemantics'
-import { eyeJellyPart } from './eyeJelly'
+import { dropQuiver, eyeJellyPart, waterBend } from './eyeJelly'
 import { eyeTakeover, eyeTakeoverOpenLimit } from './eyeTakeover'
 import { GAZE_REACH_X, GAZE_REACH_Y } from './keyedGaze'
 
@@ -254,26 +254,36 @@ function slopPart(
   visible: number,
 ): void {
   const reach = Math.max(1, (eye.x1 - eye.x0) / 2) * IRIS_REACH * visible
+  const { part, spark: index = 0, irisRadiusX = 0, irisRadiusY = 0 } = input
+  // A glint is small and stays whole: what is so for its middle is so for all of it.
+  const whole = part === 'spark' || part === 'highlight'
+  const u = irisRadiusX > 0 ? ((whole ? input.centerX : point.x) - eye.icx) / irisRadiusX : 0
+  const v = irisRadiusY > 0 ? ((whole ? input.centerY : point.y) - eye.icy) / irisRadiusY : 0
   // What lies in the iris gives inside it and is held by its rim: nothing is seen to slide out over the edge.
-  const held = 1 - insideOf(input, eye, input.part === 'glow' ? point : { x: input.centerX, y: input.centerY })
+  const held = Math.max(0, 1 - u * u - v * v)
+  if (part === 'highlight') {
+    const quiver = 1 + (dropQuiver(jelly.water, Math.atan2(point.y - input.centerY, point.x - input.centerX)) - 1) * visible
+    point.x = input.centerX + (point.x - input.centerX) * quiver
+    point.y = input.centerY + (point.y - input.centerY) * quiver
+  } else {
+    waterBend(jelly.water, part ?? 'iris', index, u, v, bend)
+    const gives = Math.max(part === 'spark' ? 0.3 : 0, Math.sqrt(held) * (2 - Math.sqrt(held)))
+    point.x += bend.x * reach * gives
+    point.y += bend.y * reach * gives
+  }
   // (All of them go with the iris, whose own size is taken after this about its middle.)
   point.x += jelly.iris.x * reach
   point.y += jelly.iris.y * reach
-  if (!input.part) return
-  const move = input.part === 'spark' ? jelly.sparks[(input.spark ?? 0) % jelly.sparks.length]! : jelly[input.part]
+  if (!part) return
+  const move = part === 'spark' ? jelly.sparks[index % jelly.sparks.length]! : jelly[part]
   // Water in a bowl keeps to the bottom of it: the pooled light grows from the iris's lower edge.
-  const centerY = input.part === 'glow' ? eye.icy + (input.irisRadiusY ?? 0) : input.centerY
-  const gives = visible * (input.part === 'highlight' ? 1 : Math.max(input.part === 'spark' ? 0.25 : 0, held))
+  const centerY = part === 'glow' || part === 'gleam' ? eye.icy + irisRadiusY : input.centerY
+  const gives = visible * (part === 'highlight' ? 1 : Math.max(part === 'spark' ? 0.25 : 0, held))
   point.x += (point.x - input.centerX) * (move.scaleX - 1) * gives + move.x * reach * gives
   point.y += (point.y - centerY) * (move.scaleY - 1) * gives + move.y * reach * gives
 }
 
-/** How far out in the iris a point lies, squared: 0 its middle, 1 its rim and past it. */
-function insideOf(input: Readonly<Anime25DEyeFeatureInput>, eye: Anime25DEyeAnchor, at: Readonly<Anime25DMutablePoint>): number {
-  const { irisRadiusX = 0, irisRadiusY = 0 } = input
-  if (!(irisRadiusX > 0) || !(irisRadiusY > 0)) return 0
-  return Math.min(1, ((at.x - eye.icx) / irisRadiusX) ** 2 + ((at.y - eye.icy) / irisRadiusY) ** 2)
-}
+const bend = { x: 0, y: 0 }
 
 /** The highlight scaled about its own centre and moved, as much as the eye is open to show it. */
 function glintHighlight(

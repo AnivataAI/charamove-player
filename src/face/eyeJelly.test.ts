@@ -2,7 +2,7 @@ import type { EyeJellyDrive, EyeJellyMove } from './eyeJelly'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { IDENTITY_DRIVER } from '../motion/driver'
-import { Anime25DEyeJelly, eyeJellyPart } from './eyeJelly'
+import { Anime25DEyeJelly, eyeJellyPart, waterBend, waterShown } from './eyeJelly'
 import { Anime25DIrisRebound } from './irisRebound'
 import { bindAnime25DEyeFeature, deformAnime25DEyeFeaturePoint, hasLayeredEyes, irisPartOf } from './layerDeformation'
 
@@ -10,7 +10,7 @@ const STILL: EyeJellyDrive = { lidL: 1, lidR: 1, eyeWide: 0, gazeX: 0, gazeY: 0,
 const lies = ({ x, y, scaleX, scaleY }: EyeJellyMove) => Math.abs(x) + Math.abs(y) + Math.abs(scaleX - 1) + Math.abs(scaleY - 1)
 
 test('the parts of an iris are told by their names, and an iris with its highlight alone is not a layered eye', () => {
-  assert.equal(eyeJellyPart('irides-pupil'), 'pupil')
+  for (const part of ['pupil', 'core', 'glow', 'gleam', 'spark', 'highlight']) assert.equal(eyeJellyPart(`irides-${part}`), part)
   assert.equal(eyeJellyPart('irides'), null)
   assert.equal(irisPartOf({ role: 'irides', name: 'irides-spark-2-L' }), 'spark')
   assert.equal(irisPartOf({ role: 'eyelash', name: 'irides-pupil-L' }), null)
@@ -18,59 +18,78 @@ test('the parts of an iris are told by their names, and an iris with its highlig
   assert.equal(hasLayeredEyes([{ role: 'irides', name: 'irides-glow-R' }]), true)
 })
 
-test('eyes that rest lie as drawn, and say nothing moved', () => {
+test('calm water runs slowly on, a little; a glance stirs it, and it calms again', () => {
   const eyes = new Anime25DEyeJelly()
-  eyes.step(1 / 60, STILL, false)
+  const bend = { x: 0, y: 0 }
+  const over = (frames: number, gazeX: number) => {
+    let far = 0
+    const from = eyes.L.water.phase
+    for (let i = 0; i < frames; i++) {
+      eyes.step(1 / 60, { ...STILL, gazeX }, false)
+      waterBend(eyes.L.water, 'glow', 0, 0.2, 0.3, bend)
+      far = Math.max(far, Math.hypot(bend.x, bend.y))
+    }
+    return { far, ran: (eyes.L.water.phase - from) / frames }
+  }
+  const calm = over(240, 0)
+  const stirred = over(45, 0.8)
+  over(420, 0.8)
+  const after = over(240, 0.8)
+  assert.ok(calm.far > 0.01 && calm.far < 0.05, String(calm.far))
+  assert.ok(stirred.far > calm.far * 1.3 && stirred.ran > calm.ran * 1.3, `${calm.far} ${stirred.far} ${calm.ran} ${stirred.ran}`)
+  assert.ok(Math.abs(after.far - calm.far) < 0.01 && eyes.L.water.stir < 0.02, `${after.far} ${eyes.L.water.stir}`)
+  // The net of light shows with it, and the eye is told to be drawn anew.
   const { revision } = eyes
-  for (let i = 0; i < 60; i++) eyes.step(1 / 60, STILL, false)
-  assert.equal(eyes.revision, revision)
-  for (const part of [eyes.L.iris, eyes.L.pupil, eyes.L.glow, eyes.L.highlight, ...eyes.L.sparks]) assert.equal(lies(part), 0)
-  assert.equal(Math.abs(eyes.L.lid) + Math.abs(eyes.L.tips), 0)
+  const faint = waterShown(eyes.L.water, 'gleam', 0)
+  over(12, -0.8)
+  assert.ok(waterShown(eyes.L.water, 'gleam', 0) > faint * 1.5)
+  assert.ok(eyes.revision > revision)
 })
 
-test('a wink bounces its own eye alone: the pupil most, a few times, and it comes to rest, on any screen', () => {
+test('a wink stirs its own eye alone: the pupil opens after it and settles without springing, on any screen', () => {
   for (const fps of [30, 60, 144]) {
     const eyes = new Anime25DEyeJelly()
-    let pupil = 0
-    let iris = 0
+    let most = 0
     let turns = 0
     let last = 0
-    for (let i = 0; i <= fps * 4; i++) {
+    for (let i = 0; i <= fps * 5; i++) {
       const t = i / fps
       eyes.step(1 / fps, { ...STILL, lidL: t < 0.1 ? 1 - t / 0.1 : t < 0.3 ? 0 : t < 0.4 ? (t - 0.3) / 0.1 : 1 }, false)
       assert.equal(lies(eyes.R.pupil), 0)
+      assert.equal(eyes.R.water.stir, 0)
       if (t <= 0.4) continue
       const swell = eyes.L.pupil.scaleY - 1
-      pupil = Math.max(pupil, swell)
-      iris = Math.max(iris, eyes.L.iris.scaleY - 1)
-      if (swell * last < 0) turns++
-      if (swell !== 0) last = swell
+      most = Math.max(most, Math.abs(swell))
+      if (swell * last < 0 && Math.abs(swell) > 0.004) turns++
+      if (Math.abs(swell) > 0.004) last = swell
     }
-    assert.ok(pupil > 0.1 && pupil < 0.45, `${fps} fps: ${pupil}`)
-    assert.ok(iris > 0.03 && iris < pupil, `${fps} fps: ${iris}`)
-    assert.ok(turns >= 3, `${fps} fps: ${turns}`)
+    assert.ok(most > 0.02 && most < 0.3, `${fps} fps: ${most}`)
+    assert.ok(turns <= 2, `${fps} fps: ${turns}`)
     assert.equal(lies(eyes.L.pupil) + lies(eyes.L.glow) + Math.abs(eyes.L.lid) + Math.abs(eyes.L.tips), 0)
   }
 })
 
-test('what lies in the iris stays behind a darting look and a turning head, then passes it', () => {
+test('what lies in the iris stays behind a darting look and a turning head, then passes it a little', () => {
   for (const key of ['gazeX', 'headYaw'] as const) {
     const eyes = new Anime25DEyeJelly()
     let behind = 0
-    let past = 0
+    let past = -1
     for (let i = 0; i < 90; i++) {
       eyes.step(1 / 60, { ...STILL, [key]: Math.min(1, i / 6) }, false)
       behind = Math.min(behind, eyes.L.glow.x)
-      past = Math.max(past, eyes.L.glow.x)
+      past = Math.max(past, i > 20 ? eyes.L.glow.x : -1)
     }
-    assert.ok(behind < -0.05 && past > 0.02, `${key}: ${behind} ${past}`)
+    const rests = eyes.L.glow.x
+    assert.ok(behind < rests - 0.08 && past > rests && past - rests < (rests - behind) * 0.7, `${key}: ${behind} ${past} ${rests}`)
   }
 })
 
 test('an eye another drawing takes over is held still, and a value that is no number moves nothing', () => {
   const eyes = new Anime25DEyeJelly()
   for (let i = 0; i < 30; i++) eyes.step(1 / 60, { ...STILL, lidL: i % 7 / 7, lidR: i % 5 / 5, gazeX: i % 3 }, true)
-  assert.equal(lies(eyes.L.pupil) + lies(eyes.R.glow), 0)
+  assert.equal(lies(eyes.L.pupil) + lies(eyes.R.glow) + eyes.L.water.runs + eyes.L.water.phase, 0)
+  assert.equal(waterShown(eyes.L.water, 'gleam', 0), 0)
+  assert.equal(waterShown(eyes.L.water, 'spark', 1), 1)
   for (let i = 0; i < 30; i++) eyes.step(1 / 60, { ...STILL, gazeX: Number.NaN, headYaw: Number.POSITIVE_INFINITY }, false)
   assert.ok([eyes.L.pupil, eyes.L.glow].every(part => Number.isFinite(lies(part))))
 })
@@ -96,7 +115,7 @@ test('the pooled light gives inside the iris and never leaves its rim', () => {
     assert.ok(Math.abs(rim.x - (50 + (36 + x * 36) * scaleX)) < 1e-6)
     inner = Math.max(inner, Math.abs(middle.x - 50))
   }
-  assert.ok(inner > 2, String(inner))
+  assert.ok(inner > 1.5, String(inner))
   iris.setLayered(false)
   assert.equal(iris.jelly, null)
 })

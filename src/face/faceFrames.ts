@@ -19,6 +19,7 @@ import {
   captureAnime25DDeformationChanges,
   createAnime25DDeformationChangeState,
 } from '../stage/deformationDependencies'
+import { waterShown } from './eyeJelly'
 import { resolveAnime25DFaceFrame } from './faceFrame'
 import { browLiftOf, hasLayeredEyes } from './layerDeformation'
 import {
@@ -222,6 +223,8 @@ export class Anime25DFaceFrames {
         fadeOpacityFromFrame(layer.source, this.opacityFrame) *
         this.closedEyes.opacity(layer.source)
       if (layer.source.role === 'eyebrow') layer.overHair = overHair
+      const wet = layer.eyeFeatureInput?.part && this.irisRebound.jelly?.[layer.source.side === 'R' ? 'R' : 'L'].water
+      if (wet) layer.frameOpacity *= waterShown(wet, layer.eyeFeatureInput!.part!, layer.eyeFeatureInput!.spark ?? 0)
     }
     return deformationChanges
   }

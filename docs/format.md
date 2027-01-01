@@ -603,13 +603,16 @@ in, and the two drawn over each other give back the iris as drawn.
 
 **An eye in more layers.** More of an iris may be lifted off it in the same way, each into a layer of role `irides` with
 the iris's `side` and `fade` and one of these bases: `irides-glow`, the light pooled along its lower half;
-`irides-pupil`; and `irides-spark`, a small glint, numbered where there are several (`irides-spark-2-L`). They are drawn
-after their iris in that order, the highlight last, and the iris under them has what they covered filled in. With any of
-these three in the package, the player hangs each layer on a spring of its own: the pupil swells further than the iris
-as the eye opens, the pooled light slops after the gaze and the head, held at the iris's rim, and the glints trail. At
-rest none is moved. The lash may likewise come in pieces, `eyelash-crease` (the fold over the lid) and `eyelash-lower`
-(the lower lashes), each of role `eyelash` and, with an own face (§5.15.3), listed in its eye's `lash`; the fold then
-stays a little behind the closing lid. A reader that knows none of these names moves each with its iris or its lash.
+`irides-gleam`, a net of light as on the floor of shallow water; `irides-pupil`; `irides-core`, the light in the pupil;
+and `irides-spark`, a small glint. Gleams and sparks are numbered where there are several (`irides-spark-2-L`). They
+are drawn after their iris in that order, the highlight last, and what each covered is filled in under it: all but the
+gleams, which are not in the drawing, laid over each other give back the iris as drawn. With any of them but the
+highlight in the package, the player moves the eye as a wet one: a slow swell bends each layer, held at the iris's rim;
+a glance, a turn of the head or an opening lid stirs it; the highlight follows late and its outline quivers; the glints
+dim and shine, and the gleams, faint while the water is calm, show as it is stirred. The lash may likewise come in
+pieces, `eyelash-crease` (the fold over the lid) and `eyelash-lower` (the lower lashes), each of role `eyelash` and,
+with an own face (§5.15.3), listed in its eye's `lash`; the fold then stays a little behind the closing lid. A reader
+that knows none of these names moves each with its iris or its lash, and shows the gleams as they are drawn.
 
 **Glints on jewellery.** The package says nothing of them; they are the player's own. When it loads a package, the
 player looks for small, round, near-white highlights painted well inside each `earwear`, `headwear` and `neckwear` layer

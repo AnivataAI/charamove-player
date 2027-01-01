@@ -1,25 +1,40 @@
 /**
- * An eye drawn in more layers than an iris and its highlight (docs/format.md §5.3.1) is a gummy one: each layer hangs
- * on a spring of its own. The iris swells as the lid snaps open; the pupil gives most and overshoots; the light pooled
- * at its lower edge slops after the gaze and the head like water in a bowl; the small glints and the highlight, lying
- * on the wet surface, trail and twinkle; the lid opens a hair too far and comes back, and the lashes' tips whip after
- * it. At rest nothing is moved: the eye is as it was drawn.
+ * An eye drawn in more layers than an iris and its highlight (docs/format.md §5.3.1) is a wet one. What is drawn in the
+ * iris lies under water: a slow swell runs through it all the time, the deeper a layer the more it is bent, and a
+ * glance, a turn of the head or an opening lid stirs it, faster and higher, till it calms. Light gathers in a net at
+ * the bottom, hardly seen while the water is calm. The highlight is a drop on the surface: it follows late, drawn out
+ * along its way, and its outline quivers. The small glints twinkle, each in its own time. Nothing springs: every layer
+ * follows as through something thick, and passes its place once, a little.
  */
 
 /** A layer of the iris above it, by the name its package gives it. */
-export type EyeJellyPart = 'pupil' | 'glow' | 'highlight' | 'spark'
+export type EyeJellyPart = 'pupil' | 'core' | 'glow' | 'gleam' | 'highlight' | 'spark'
 
 /** How a layer lies this frame: moved, in the eye's reach (a share of half its width), and scaled about its own centre. */
 export interface EyeJellyMove { x: number, y: number, scaleX: number, scaleY: number }
+
+/** The water over an iris this frame. */
+export interface EyeWater {
+  /** How far its swell has run, radians. */
+  phase: number
+  /** How stirred it is: 0 calm to 1. */
+  stir: number
+  /** 0 while nothing moves in it at all, else 1. */
+  runs: number
+}
 
 /** One eye this frame. */
 export interface EyeJellyFrame {
   /** The whole iris, and all that lies on it. */
   iris: EyeJellyMove
   pupil: EyeJellyMove
+  /** The light in the pupil. */
+  core: EyeJellyMove
   glow: EyeJellyMove
+  gleam: EyeJellyMove
   highlight: EyeJellyMove
   sparks: EyeJellyMove[]
+  water: EyeWater
   /** How much further than drawn the upper lid is open, of the eye's height. */
   lid: number
   /** How far the lashes' tips are thrown up, of the eye's height. */
@@ -54,21 +69,48 @@ interface Gummy {
   rise: number
 }
 
-const IRIS: Gummy = { slop: { hz: 3.6, damping: 0.2 }, swell: { hz: 3.3, damping: 0.17 }, trail: 0.055, grow: 0.16, lift: 0, rise: 0 }
-const PUPIL: Gummy = { slop: { hz: 3.2, damping: 0.16 }, swell: { hz: 3, damping: 0.14 }, trail: 0.18, grow: 0.42, lift: -0.04, rise: 0 }
-const GLOW: Gummy = { slop: { hz: 2.4, damping: 0.13 }, swell: { hz: 2.7, damping: 0.13 }, trail: 0.26, grow: 0.3, lift: -0.08, rise: -0.05 }
-const HIGHLIGHT: Gummy = { slop: { hz: 4.2, damping: 0.17 }, swell: { hz: 3.8, damping: 0.15 }, trail: 0.24, grow: 0.46, lift: 0.09, rise: 0.16 }
+const IRIS: Gummy = { slop: { hz: 2.6, damping: 0.6 }, swell: { hz: 2.2, damping: 0.42 }, trail: 0.03, grow: 0.09, lift: 0, rise: 0 }
+const PUPIL: Gummy = { slop: { hz: 2.1, damping: 0.5 }, swell: { hz: 1.7, damping: 0.45 }, trail: 0.09, grow: 0.3, lift: -0.05, rise: 0 }
+const CORE: Gummy = { slop: { hz: 1.7, damping: 0.42 }, swell: { hz: 1.7, damping: 0.4 }, trail: 0.16, grow: 0.3, lift: -0.09, rise: 0.02 }
+const GLOW: Gummy = { slop: { hz: 1.5, damping: 0.36 }, swell: { hz: 1.6, damping: 0.4 }, trail: 0.22, grow: 0.16, lift: -0.1, rise: -0.03 }
+const GLEAM: Gummy = { slop: { hz: 1.25, damping: 0.32 }, swell: { hz: 1.5, damping: 0.4 }, trail: 0.3, grow: 0.12, lift: -0.16, rise: 0 }
+const HIGHLIGHT: Gummy = { slop: { hz: 2, damping: 0.46 }, swell: { hz: 2, damping: 0.42 }, trail: 0.24, grow: 0.2, lift: 0.12, rise: 0.06 }
 /** No two of the small glints keep time. */
-const SPARKS: Gummy[] = [4.6, 5.7, 3.9].map((hz, i) => ({
-  slop: { hz, damping: 0.14 },
-  swell: { hz: hz * 0.9, damping: 0.12 },
-  trail: 0.2 + 0.03 * i,
-  grow: 0.6,
-  lift: 0.05,
-  rise: 0.08,
+const SPARKS: Gummy[] = [2.3, 1.8, 2.7, 2, 1.6].map((hz, i) => ({
+  slop: { hz, damping: 0.42 },
+  swell: { hz, damping: 0.4 },
+  trail: 0.16 + 0.03 * (i % 3),
+  grow: 0.3,
+  lift: 0.08,
+  rise: 0.03,
 }))
-const LID: Spring = { hz: 3.7, damping: 0.24 }
-const TIPS: Spring = { hz: 4.4, damping: 0.2 }
+const LID: Spring = { hz: 2.8, damping: 0.5 }
+const TIPS: Spring = { hz: 3.2, damping: 0.38 }
+
+/** Calm water's swell runs this fast, radians a second, and stirred water's so much faster. */
+const SWELL_RUNS = 1.7
+const STIRRED_RUNS = 2.6
+/** What stirs it: a whole glance or half a turn of the head does, and a lid opening half of that; it calms over so many seconds. */
+const STIRS = 1.15
+const LID_STIRS = 0.45
+const CALMS = 1.15
+/** Of its own way, what the light in the pupil goes from it. */
+const IN_PUPIL = 0.3
+/** How far each layer is bent by it, of the eye's reach: calm, and how much more when stirred. */
+const BENT: Record<'iris' | Exclude<EyeJellyPart, 'highlight'>, readonly [number, number]> = {
+  iris: [0.012, 0.035],
+  pupil: [0.01, 0.022],
+  core: [0.013, 0.028],
+  glow: [0.03, 0.075],
+  gleam: [0.075, 0.13],
+  spark: [0.014, 0.03],
+}
+/** The drop's outline: how far it quivers of its own size, calm and stirred. */
+const QUIVERS = [0.035, 0.13] as const
+/** What is seen of the net of light, calm and stirred. */
+const GLEAMS = [0.14, 0.6] as const
+/** How far a glint goes out, calm and stirred. */
+const TWINKLES = [0.18, 0.22] as const
 
 /** The head's turn, nod and tilt against the gaze's, as what slops an eye. */
 const HEAD_TURN = 0.9
@@ -84,9 +126,9 @@ const DIP = 0.55
 const ACROSS = 0.8
 const DOWN = 1.15
 /** What the slop stretches along its way, of what it moves. */
-const STRETCH = 0.35
-const LID_BOUNCE = 0.1
-const TIPS_WHIP = 0.24
+const STRETCH = 0.9
+const LID_BOUNCE = 0.06
+const TIPS_WHIP = 0.2
 /** Under this, of the eye's reach, nothing is seen to move. */
 const REST = 4e-4
 const LONGEST_STEP = 1 / 240
@@ -164,23 +206,57 @@ class Part {
 }
 
 /** The name of a layer of an iris lifted off it, after its side is taken away: which part it is. */
-const PART = /^irides-(pupil|glow|highlight|spark)$/
+const PART = /^irides-(pupil|core|glow|gleam|highlight|spark)$/
 
 export function eyeJellyPart(base: string): EyeJellyPart | null {
   return (PART.exec(base)?.[1] ?? null) as EyeJellyPart | null
 }
 
+/**
+ * Where the water bends a point of a layer, `u`, `v` its place from the iris's middle in halves of its size, in the
+ * eye's reach: a few slow waves across each other, so that no two moments look alike.
+ */
+export function waterBend(water: Readonly<EyeWater>, part: keyof typeof BENT, index: number, u: number, v: number, out: { x: number, y: number }): void {
+  const [calm, stirred] = BENT[part]
+  const far = (calm + stirred * water.stir) * water.runs
+  // The two nets of light run against each other.
+  const t = index % 2 === 1 && part === 'gleam' ? 2 - water.phase : water.phase
+  out.x = far * (0.5 * Math.sin(3.1 * v + t) + 0.32 * Math.sin(4.7 * v - 1.6 * u + 1.63 * t + 1.7) + 0.24 * Math.sin(2.1 * u + 0.61 * t + 4))
+  out.y = far * (0.45 * Math.sin(2.7 * u - 0.87 * t + 0.9) + 0.3 * Math.sin(4.3 * u + 2.2 * v + 1.41 * t + 3.1) + 0.24 * Math.sin(3.6 * v - 0.7 * t))
+}
+
+/** How much further out than drawn the drop's outline is, in the direction `angle` from its middle. */
+export function dropQuiver(water: Readonly<EyeWater>, angle: number): number {
+  const far = (QUIVERS[0] + QUIVERS[1] * water.stir) * water.runs
+  const t = water.phase
+  return 1 + far * (0.6 * Math.sin(1.37 * t) * Math.cos(2 * angle + 0.31 * t) + 0.45 * Math.sin(1.9 * t + 1) * Math.cos(3 * angle - 0.53 * t))
+}
+
+/** How much of a layer is seen for the water: the net of light and the glints come and go. */
+export function waterShown(water: Readonly<EyeWater>, part: EyeJellyPart, index: number): number {
+  const t = water.phase
+  if (part === 'gleam') return water.runs * (GLEAMS[0] + GLEAMS[1] * water.stir) * (0.72 + 0.28 * Math.sin(0.9 * t + 2.6 * index))
+  if (part !== 'spark') return 1
+  const out = (TWINKLES[0] + TWINKLES[1] * water.stir) * water.runs
+  return 1 - out * (0.5 + 0.5 * Math.sin((1.3 + 0.37 * index) * t + 2.1 * index)) ** 2
+}
+
 class Eye {
-  private readonly parts = { iris: new Part(IRIS), pupil: new Part(PUPIL), glow: new Part(GLOW), highlight: new Part(HIGHLIGHT) }
+  private readonly parts = { iris: new Part(IRIS), pupil: new Part(PUPIL), core: new Part(CORE), glow: new Part(GLOW), gleam: new Part(GLEAM), highlight: new Part(HIGHLIGHT) }
   private readonly small = SPARKS.map(gummy => new Part(gummy))
   private readonly lid = new Follower(LID)
   private readonly tips = new Follower(TIPS)
+  private readonly last = [Number.NaN, Number.NaN, Number.NaN]
+  private stirred = 0
   readonly frame: EyeJellyFrame = {
     iris: this.parts.iris.move,
     pupil: this.parts.pupil.move,
+    core: this.parts.core.move,
     glow: this.parts.glow.move,
+    gleam: this.parts.gleam.move,
     highlight: this.parts.highlight.move,
     sparks: this.small.map(part => part.move),
+    water: { phase: 0, stir: 0, runs: 0 },
     lid: 0,
     tips: 0,
   }
@@ -193,8 +269,22 @@ class Eye {
     const leanX = -finite(drive.gazeX)
     const leanY = -finite(drive.gazeY)
     for (const part of [...Object.values(this.parts), ...this.small]) part.step(x, y, felt, leanX, leanY, dt, held)
+    // The light in the pupil stays in it, whichever way each goes.
+    const { pupil, core } = this.frame
+    core.x = pupil.x + (core.x - pupil.x) * IN_PUPIL
+    core.y = pupil.y + (core.y - pupil.y) * IN_PUPIL
     this.lid.step(felt, dt, held)
     this.tips.step(felt, dt, held)
+    const { water } = this.frame
+    const now = [x, y, felt]
+    const stirs = now.map((value, i) => Math.abs(value - this.last[i]!) || 0)
+    now.forEach((value, i) => { this.last[i] = value })
+    const elapsed = Math.min(LONGEST_FRAME, Math.max(0, finite(dt)))
+    this.stirred = held ? 0 : this.stirred * Math.exp(-elapsed / CALMS) + STIRS * (Math.hypot(stirs[0]!, stirs[1]!) + LID_STIRS * stirs[2]!)
+    // It takes a moment to rise, as water does.
+    water.stir = held ? 0 : water.stir + (Math.tanh(this.stirred) - water.stir) * (1 - Math.exp(-elapsed / 0.09))
+    water.phase += held ? 0 : elapsed * (SWELL_RUNS + STIRRED_RUNS * water.stir)
+    water.runs = held ? 0 : 1
     // The lid gives only past where it was going: on its way it is where the face has it.
     this.frame.lid = LID_BOUNCE * soft(this.lid.lag)
     this.frame.tips = -TIPS_WHIP * soft(this.tips.lag)
@@ -203,10 +293,10 @@ class Eye {
 
 /** Both eyes. A wink bounces the one alone. */
 export class Anime25DEyeJelly {
-  /** Goes up whenever an eye is no longer as it was the frame before. */
+  /** Goes up with every frame the water runs, and once as it stops. */
   revision = 0
   private readonly eyes = { L: new Eye(), R: new Eye() }
-  private readonly seen: number[] = []
+  private ran = false
 
   get L(): Readonly<EyeJellyFrame> { return this.eyes.L.frame }
   get R(): Readonly<EyeJellyFrame> { return this.eyes.R.frame }
@@ -214,22 +304,7 @@ export class Anime25DEyeJelly {
   step(dt: number, drive: Readonly<EyeJellyDrive>, held: boolean): void {
     this.eyes.L.step(drive.lidL, drive, dt, held)
     this.eyes.R.step(drive.lidR, drive, dt, held)
-    let i = 0
-    let moved = false
-    const look = (value: number) => {
-      if (this.seen[i] !== value) moved = true
-      this.seen[i++] = value
-    }
-    for (const { frame } of [this.eyes.L, this.eyes.R]) {
-      look(frame.lid)
-      look(frame.tips)
-      for (const { x, y, scaleX, scaleY } of [frame.iris, frame.pupil, frame.glow, frame.highlight, ...frame.sparks]) {
-        look(x)
-        look(y)
-        look(scaleX)
-        look(scaleY)
-      }
-    }
-    if (moved) this.revision += 1
+    if (!held || this.ran) this.revision += 1
+    this.ran = !held
   }
 }
