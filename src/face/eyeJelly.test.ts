@@ -119,6 +119,81 @@ test('an eye another drawing takes over is held still, and a value that is no nu
   assert.ok([eyes.L.pupil, eyes.L.glow].every(part => Number.isFinite(lies(part))))
 })
 
+test('after one eye has winked, what both mirror alike still goes alike', () => {
+  const eyes = new Anime25DEyeJelly()
+  for (let i = 0; i < 60 * 40; i++) {
+    eyes.step(1 / 60, { ...STILL, lidL: i < 600 && i % 200 < 20 ? 0 : 1 }, false)
+    for (const part of ['pupil', 'core', 'glow', 'gleam', 'highlight'] as const) assert.deepEqual(eyes.L.wander[part], eyes.R.wander[part])
+  }
+  assert.notDeepEqual(eyes.L.wander.sparks[0], eyes.R.wander.sparks[0])
+})
+
+const EYE = { x0: 0, x1: 100, y0: 0, y1: 80, icx: 50, icy: 40, closeY: 60 }
+function layer(name: string, x: number, y: number, size: number, irisRadiusX = 36, irisRadiusY = 36) {
+  return Object.assign(
+  bindAnime25DEyeFeature({ fade: 'eyeOpen', role: 'irides', side: 'L', name, x, y, w: size, h: size }, EYE, 1, { ...IDENTITY_DRIVER, lidL: 1 })!,
+  { irisRadiusX, irisRadiusY },
+)
+}
+
+test('an eye taken over by another drawing while it swims, and given back, does not jump', () => {
+  const iris = new Anime25DIrisRebound()
+  iris.setLayered(true)
+  const parts = [layer('irides-highlight-L', 25, 10, 18), layer('irides-pupil-L', 35, 25, 30), layer('irides-spark-1-L', 60, 50, 6), layer('irides-gleam-1-L', 14, 30, 60)]
+  const places = () => parts.map(input => {
+    const point = { x: input.centerX, y: input.centerY }
+    deformAnime25DEyeFeaturePoint(point, input, iris)
+    return point
+  })
+  let last = places()
+  let gleam = 0
+  for (let i = 0; i < 60 * 60; i++) {
+    const taken = i % 400 >= 300
+    iris.step(1 / 60, 1, 0, 0, 0, taken, STILL)
+    const now = places()
+    const most = Math.max(...now.map((at, k) => Math.hypot(at.x - last[k]!.x, at.y - last[k]!.y)))
+    assert.ok(most < 1.2, `${i}: ${most} px at once`)
+    const shown = waterShown(iris.jelly!.L.water, 'gleam', 0)
+    assert.ok(Math.abs(shown - gleam) < 0.06, `${i}: the net of light goes from ${gleam} to ${shown}`)
+    if (i % 400 === 399) assert.ok(now.every((at, k) => at.x === parts[k]!.centerX && at.y === parts[k]!.centerY))
+    last = now
+    gleam = shown
+  }
+})
+
+test('no point of what lies in the iris goes out over its rim, or past one further out, however it is shaken', () => {
+  for (const [radiusX, radiusY] of [[36, 36], [27, 36]] as const) {
+    for (const name of ['irides-glow-L', 'irides-gleam-1-L', 'irides-gleam-2-L', 'irides-L']) {
+      const input = layer(name, 50 - radiusX, 40 - radiusY, 2 * radiusX, radiusX, radiusY)
+      const iris = new Anime25DIrisRebound()
+      iris.setLayered(true)
+      let gave = 0
+      for (let i = 0; i < 60 * 15; i++) {
+        const turn = Math.floor(i / 25) % 3 - 1
+        iris.step(1 / 60, 1, 0, turn, -turn, false, { ...STILL, gazeX: turn, gazeY: -turn, headYaw: turn })
+        if (i < 12) continue
+        const { x, y, scaleX, scaleY } = iris.jelly!.L.iris
+        for (let a = 0; a < 16; a++) {
+          const [c, s] = [Math.cos(a * Math.PI / 8), Math.sin(a * Math.PI / 8)]
+          let inner = -1
+          for (const r of [0.7, 0.8, 0.9, 0.96, 1]) {
+            const point = { x: 50 + radiusX * r * c, y: 40 + radiusY * r * s }
+            deformAnime25DEyeFeaturePoint(point, input, iris)
+            const u = ((point.x - 50) / scaleX - x * 36) / radiusX
+            const v = ((point.y - 40) / scaleY - y * 36) / radiusY
+            assert.ok(Math.hypot(u, v) < 1 + 1e-9, `${name} ${radiusX}: ${r} goes to ${Math.hypot(u, v)}`)
+            const along = u * c + v * s
+            assert.ok(along > inner, `${name} ${radiusX}: folded at ${r}`)
+            inner = along
+            gave = Math.max(gave, Math.abs(Math.hypot(u, v) - r))
+          }
+        }
+      }
+      assert.ok(gave > 0.02, `${name}: ${gave}`)
+    }
+  }
+})
+
 test('the pooled light gives inside the iris and never leaves its rim', () => {
   const eye = { x0: 0, x1: 100, y0: 0, y1: 80, icx: 50, icy: 40, closeY: 60 }
   const driver = { ...IDENTITY_DRIVER, lidL: 1 }
@@ -128,6 +203,7 @@ test('the pooled light gives inside the iris and never leaves its rim', () => {
   Object.assign(input, { irisRadiusX: 36, irisRadiusY: 36 })
   const iris = new Anime25DIrisRebound()
   iris.setLayered(true)
+  for (let i = 0; i < 12; i++) iris.step(1 / 60, 1, 0, 0, 0, false, STILL)
   let inner = 0
   for (let i = 0; i < 60; i++) {
     iris.step(1 / 60, 1, 0, 0, 0, false, { ...STILL, headYaw: Math.min(1, i / 5) })
@@ -152,6 +228,7 @@ test('a glint by the rim never goes out over it, left to itself or stirred by a 
   Object.assign(input, { irisRadiusX: 36, irisRadiusY: 36 })
   const iris = new Anime25DIrisRebound()
   iris.setLayered(true)
+  for (let i = 0; i < 12; i++) iris.step(1 / 60, 1, 0, 0, 0, false, STILL)
   const rest = Math.hypot(20 - 50, 50 - 40)
   let least = rest
   for (let i = 0; i < 60 * 40; i++) {

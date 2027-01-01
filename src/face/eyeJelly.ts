@@ -149,6 +149,8 @@ const TIPS_WHIP = 0.2
 /** Under this, of the eye's reach, nothing is seen to move. */
 const REST = 4e-4
 const LONGEST_STEP = 1 / 240
+/** What another drawing takes over, or gives back, is let go of and taken up again over this long, seconds. */
+const TAKES = 0.15
 /** A longer frame is a pause, not a motion. */
 const LONGEST_FRAME = 0.1
 
@@ -280,7 +282,6 @@ function wandering(seed: number, t: number): number {
 const stays = (): EyeDrift => ({ x: 0, y: 0 })
 
 class Eye {
-  private wandered = 0
   private readonly parts = { iris: new Part(IRIS), pupil: new Part(PUPIL), core: new Part(CORE), glow: new Part(GLOW), gleam: new Part(GLEAM), highlight: new Part(HIGHLIGHT) }
   private readonly small = SPARKS.map(gummy => new Part(gummy))
   private readonly lid = new Follower(LID)
@@ -288,7 +289,7 @@ class Eye {
   private readonly last = [Number.NaN, Number.NaN, Number.NaN]
   private stirred = 0
 
-  /** `own` tells its glints from the other eye's; what both eyes mirror alike wanders alike, or they would squint. */
+  /** `own` tells its glints from the other eye's. */
   constructor(private readonly own: number) {}
 
   readonly frame: EyeJellyFrame = {
@@ -305,7 +306,12 @@ class Eye {
     tips: 0,
   }
 
-  step(lid: number, drive: Readonly<EyeJellyDrive>, dt: number, held: boolean): void {
+  step(lid: number, drive: Readonly<EyeJellyDrive>, dt: number, taken: boolean): void {
+    const { water } = this.frame
+    const elapsed = Math.min(LONGEST_FRAME, Math.max(0, finite(dt)))
+    water.runs = taken ? Math.max(0, water.runs - elapsed / TAKES) : Math.min(1, water.runs + elapsed / TAKES)
+    // It goes on as it did until nothing is left of it to be seen.
+    const held = taken && water.runs === 0
     const felt = finite(lid) + WIDE_TRAVEL * finite(drive.eyeWide)
     const tilt = HEAD_TILT * finite(drive.headRoll)
     const x = finite(drive.gazeX) + HEAD_TURN * finite(drive.headYaw) - tilt
@@ -319,31 +325,31 @@ class Eye {
     core.y = pupil.y + (core.y - pupil.y) * IN_PUPIL
     this.lid.step(felt, dt, held)
     this.tips.step(felt, dt, held)
-    const { water } = this.frame
     const now = [x, y, felt]
     const stirs = now.map((value, i) => Math.abs(value - this.last[i]!) || 0)
     now.forEach((value, i) => { this.last[i] = value })
-    const elapsed = Math.min(LONGEST_FRAME, Math.max(0, finite(dt)))
     this.stirred = held ? 0 : this.stirred * Math.exp(-elapsed / CALMS) + STIRS * (Math.hypot(stirs[0]!, stirs[1]!) + LID_STIRS * stirs[2]!)
     // It takes a moment to rise, as water does.
     water.stir = held ? 0 : water.stir + (Math.tanh(this.stirred) - water.stir) * (1 - Math.exp(-elapsed / 0.09))
     water.phase += held ? 0 : elapsed * (SWELL_RUNS + STIRRED_RUNS * water.stir)
-    water.runs = held ? 0 : 1
-    this.wandered += held ? 0 : elapsed * (1 + 0.6 * water.stir)
+    // The lid gives only past where it was going: on its way it is where the face has it.
+    this.frame.lid = LID_BOUNCE * soft(this.lid.lag) * water.runs
+    this.frame.tips = -TIPS_WHIP * soft(this.tips.lag) * water.runs
+  }
+
+  /** What both eyes mirror alike wanders alike, or they would squint: by one clock, `wandered`, and as far, by `stir`. */
+  wander(wandered: number, stir: number): void {
     const { sparks, ...rest } = this.frame.wander
     const go = (drift: EyeDrift, part: EyeJellyPart, seed: number) => {
       const [x, y, more, seconds] = WANDERS[part]
-      const t = this.wandered / seconds
-      drift.x = held ? 0 : (x + more * water.stir) * wandering(seed, t)
-      drift.y = held ? 0 : (y + more * water.stir) * wandering(seed + 7, t * 1.13)
+      const t = wandered / seconds
+      drift.x = (x + more * stir) * wandering(seed, t)
+      drift.y = (y + more * stir) * wandering(seed + 7, t * 1.13)
     }
     ;(Object.keys(rest) as (keyof typeof rest)[]).forEach((part, i) => go(rest[part], part, 100 + 20 * i))
     sparks.forEach((drift, i) => go(drift, 'spark', this.own + 20 * i))
     rest.core.x += rest.pupil.x
     rest.core.y += rest.pupil.y
-    // The lid gives only past where it was going: on its way it is where the face has it.
-    this.frame.lid = LID_BOUNCE * soft(this.lid.lag)
-    this.frame.tips = -TIPS_WHIP * soft(this.tips.lag)
   }
 }
 
@@ -352,6 +358,7 @@ export class Anime25DEyeJelly {
   /** Goes up with every frame the water runs, and once as it stops. */
   revision = 0
   private readonly eyes = { L: new Eye(300), R: new Eye(600) }
+  private wandered = 0
   private ran = false
 
   get L(): Readonly<EyeJellyFrame> { return this.eyes.L.frame }
@@ -360,7 +367,14 @@ export class Anime25DEyeJelly {
   step(dt: number, drive: Readonly<EyeJellyDrive>, held: boolean): void {
     this.eyes.L.step(drive.lidL, drive, dt, held)
     this.eyes.R.step(drive.lidR, drive, dt, held)
-    if (!held || this.ran) this.revision += 1
-    this.ran = !held
+    const { L, R } = this.eyes
+    const runs = L.frame.water.runs > 0
+    // A wink stirs one eye: what the two do alike goes by the calmer.
+    const stir = Math.min(L.frame.water.stir, R.frame.water.stir)
+    if (runs) this.wandered += Math.min(LONGEST_FRAME, Math.max(0, finite(dt))) * (1 + 0.6 * stir)
+    L.wander(this.wandered, stir)
+    R.wander(this.wandered, stir)
+    if (runs || this.ran) this.revision += 1
+    this.ran = runs
   }
 }

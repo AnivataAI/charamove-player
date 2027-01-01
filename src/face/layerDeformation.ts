@@ -161,8 +161,8 @@ export function deformAnime25DEyeFeaturePoint(
   }
   if (input.kind === 'eye-open-iris' || input.kind === 'eye-open-highlight' || input.kind === 'eye-open-part') {
     const eye = input.eye!
-    const visible = smoothstep((eyeOpen - 0.4) / 0.6)
     const jelly = irisRebound?.jelly?.[input.side === 'R' ? 'R' : 'L']
+    const visible = smoothstep((eyeOpen - 0.4) / 0.6) * (jelly?.water.runs ?? 1)
     const scaleX = 1 + ((jelly?.iris.scaleX ?? irisRebound?.x ?? 1) - 1) * visible
     const scaleY = 1 + ((jelly?.iris.scaleY ?? irisRebound?.y ?? 1) - 1) * visible
     // The highlight moves on its own, then with the iris's outline, unstretched by its middle.
@@ -259,51 +259,60 @@ function slopPart(
   const whole = part === 'spark' || part === 'highlight'
   const u = irisRadiusX > 0 ? ((whole ? input.centerX : point.x) - eye.icx) / irisRadiusX : 0
   const v = irisRadiusY > 0 ? ((whole ? input.centerY : point.y) - eye.icy) / irisRadiusY : 0
-  // What lies in the iris gives inside it and is held by its rim: nothing is seen to slide out over the edge.
-  const held = Math.max(0, 1 - u * u - v * v)
-  if (part === 'highlight') {
-    const quiver = 1 + (dropQuiver(jelly.water, Math.atan2(point.y - input.centerY, point.x - input.centerX)) - 1) * visible
-    point.x = input.centerX + (point.x - input.centerX) * quiver
-    point.y = input.centerY + (point.y - input.centerY) * quiver
-  } else {
-    waterBend(jelly.water, part ?? 'iris', index, u, v, bend)
-    const gives = Math.max(part === 'spark' ? 0.3 : 0, Math.sqrt(held) * (2 - Math.sqrt(held)))
-    bend.x *= gives
-    bend.y *= gives
-    if (part !== 'spark') {
-      point.x += bend.x * reach
-      point.y += bend.y * reach
-    }
-  }
   // (All of them go with the iris, whose own size is taken after this about its middle.)
+  const atX = point.x
+  const atY = point.y
   point.x += jelly.iris.x * reach
   point.y += jelly.iris.y * reach
-  if (!part) return
-  const move = part === 'spark' ? jelly.sparks[index % jelly.sparks.length]! : jelly[part]
-  // Water in a bowl keeps to the bottom of it: the pooled light grows from the iris's lower edge.
-  const centerY = part === 'glow' || part === 'gleam' ? eye.icy + irisRadiusY : input.centerY
-  const gives = visible * (part === 'highlight' ? 1 : Math.max(part === 'spark' ? 0.25 : 0, held))
-  const drift = part === 'spark' ? jelly.wander.sparks[index % jelly.wander.sparks.length]! : jelly.wander[part]
-  const drifts = part === 'highlight' ? 1 : part === 'spark' ? Math.min(1, 0.35 + held) : Math.sqrt(held)
-  // The two nets go each its own way.
-  const way = part === 'gleam' && index % 2 === 1 ? -1 : 1
-  let dx = drift.x * drifts * way
-  let dy = drift.y * drifts
+  if (part === 'highlight') {
+    // A drop upon the water: it goes where it goes, and its outline quivers.
+    const { highlight, wander } = jelly
+    const quiver = 1 + (dropQuiver(jelly.water, Math.atan2(atY - input.centerY, atX - input.centerX)) - 1) * visible
+    const x = (atX - input.centerX) * quiver
+    const y = (atY - input.centerY) * quiver
+    point.x += x * (1 + (highlight.scaleX - 1) * visible) + input.centerX - atX + (wander.highlight.x + highlight.x * visible) * reach
+    point.y += y * (1 + (highlight.scaleY - 1) * visible) + input.centerY - atY + (wander.highlight.y + highlight.y * visible) * reach
+    return
+  }
+  waterBend(jelly.water, part ?? 'iris', index, u, v, bend)
+  const held = Math.max(0, 1 - u * u - v * v)
   if (part === 'spark') {
+    const move = jelly.sparks[index % jelly.sparks.length]!
+    const drift = jelly.wander.sparks[index % jelly.wander.sparks.length]!
+    const bends = Math.max(0.3, Math.sqrt(held) * (2 - Math.sqrt(held)))
+    const gives = visible * Math.max(0.25, held)
+    const drifts = Math.min(1, 0.35 + held)
+    let dx = drift.x * drifts + bend.x * bends + move.x * gives
+    let dy = drift.y * drifts + bend.y * bends + move.y * gives
     // One by the rim goes along it and inwards, never out over it, whatever moves it: the water, a glance or itself.
-    dx += bend.x + move.x * gives
-    dy += bend.y + move.y * gives
     const from = Math.hypot(u, v)
     const out = from > 0 ? (dx * u + dy * v) / from : 0
     const back = out > 0 ? 1.2 * smoothstep((from - 0.45) / 0.3) * out / from : 0
     dx -= back * u
     dy -= back * v
+    point.x += dx * reach + (atX - input.centerX) * (move.scaleX - 1) * gives
+    point.y += dy * reach + (atY - input.centerY) * (move.scaleY - 1) * gives
+    return
   }
-  const moves = part === 'spark' ? 0 : reach * gives
-  point.x += dx * reach
-  point.y += dy * reach
-  point.x += (point.x - input.centerX) * (move.scaleX - 1) * gives + move.x * moves
-  point.y += (point.y - centerY) * (move.scaleY - 1) * gives + move.y * moves
+  let dx = bend.x * reach
+  let dy = bend.y * reach
+  if (part) {
+    const move = jelly[part]
+    // Water in a bowl keeps to the bottom of it: the pooled light grows from the iris's lower edge.
+    const centerY = part === 'glow' || part === 'gleam' ? eye.icy + irisRadiusY : input.centerY
+    // The two nets go each its own way.
+    const way = part === 'gleam' && index % 2 === 1 ? -1 : 1
+    const drift = jelly.wander[part]
+    dx += (drift.x * way + move.x * visible) * reach + (atX - input.centerX) * (move.scaleX - 1) * visible
+    dy += (drift.y + move.y * visible) * reach + (atY - centerY) * (move.scaleY - 1) * visible
+  }
+  // What lies in the iris gives inside it and is held by its rim: no point goes as far as the rim is from it, so none is
+  // seen to slide out over the edge.
+  const room = Math.max(0, 1 - Math.hypot(u, v))
+  const far = Math.hypot(dx / (irisRadiusX || reach || 1), dy / (irisRadiusY || reach || 1))
+  const gives = far > 0 ? room / Math.hypot(room, far) : 0
+  point.x += dx * gives
+  point.y += dy * gives
 }
 
 const bend = { x: 0, y: 0 }
