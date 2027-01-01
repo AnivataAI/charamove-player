@@ -8,9 +8,11 @@ import type { Anime25DDirectedBodyControl } from '../motion/driving'
 import type { Anime25DPlayback, Anime25DPlaybackDocument, Anime25DPlaybackLayer } from '../package/types'
 import type { Anime25DPose } from '../pose/pose'
 import type { AtlasBlend } from '../render/atlasBlend'
+import type { VnextHeadBend } from './bend'
 import type { HeadPainter, HeadPicture, HeadTurn, Held, HeldOrnament, Region, VnextFace, VnextHead } from './face'
 import type { Box } from './headbox'
 import type { StagedLayer } from './holding'
+import type { SidePainter } from './sides'
 import { MAX_REACH } from '../clothes/accessoryGlint'
 import { jawAsDrawn } from '../head/evenedKey'
 import { HEAD_NOD_RADIANS, headTurnRadians } from '../head/headTurn'
@@ -21,12 +23,14 @@ import { readAnime25DPlayback } from '../package/packageFormat'
 import { HAIR_AS_ONE } from '../package/types'
 import { poseFromJSON, poseToJSON } from '../pose/pose'
 import { Anime25DStage } from '../stage/stage'
+import { HeadBend, readVnextHeadBend } from './bend'
 import { VnextPackageError } from './format'
 import { tipsGone } from './glasses'
 import { boxAbout, boxOf, keptOf, pixelsOf } from './headbox'
 import { HEAD_CANVASES } from './headcanvases'
 import { Holding } from './holding'
 import { clamp } from './math'
+import { SidedPainter } from './sides'
 
 export const VNEXT_HEAD_FORMAT = 'charamove-vnext-head'
 export const VNEXT_HEAD_VERSION = 1
@@ -54,6 +58,18 @@ export interface VnextHeadManifest {
   ornaments?: VnextHeadOrnament[]
   /** The layers that showed nothing but those: they move as ever, and are not drawn. */
   hidden?: string[]
+  /** The same head drawn from other sides, for when it is turned further than the package turns by itself. */
+  sides?: VnextHeadSide[]
+}
+
+/** A head as drawn from one side. */
+export interface VnextHeadSide {
+  /** From which turn to which it is seen, in degrees to the picture's right. */
+  from: number
+  to: number
+  /** The manifest of a head of its own, on the same canvas and in the same place, without sides; and how it is bent (bend.ts). Its files are beside it. */
+  head: string
+  bend: string
 }
 
 /** An ornament a painted head holds in place of having it painted on. */
@@ -97,6 +113,8 @@ export interface VnextHeadTip {
 
 /** No side of a tip has more texels. */
 const MOST_TIP = 512
+/** Sides at most: each keeps a context of its own, of which a page has few. */
+const MOST_SIDES = 4
 /** Pictures of hair over ornaments at most: each is the head drawn once more in every frame. */
 export const MOST_OVER = 4
 /** Without breath the other player holds the head half a breath up: 0.5 of 1.6 times its face's scale. */
@@ -166,6 +184,13 @@ export function readVnextHeadManifest(value: unknown): VnextHeadManifest {
   if (m.jawAsDrawn !== undefined && typeof m.jawAsDrawn !== 'boolean') wrong('jawAsDrawn')
   if (m.plainTurn !== undefined && typeof m.plainTurn !== 'boolean') wrong('plainTurn')
   if (m.hidden !== undefined && !(Array.isArray(m.hidden) && m.hidden.every(name => typeof name === 'string'))) wrong('hidden')
+  if (m.sides !== undefined) {
+    if (!Array.isArray(m.sides) || m.sides.length > MOST_SIDES) wrong('sides')
+    for (const [i, side] of (m.sides as Partial<VnextHeadSide>[]).entries()) {
+      const files = [side?.head, side?.bend].every(name => typeof name === 'string' && /^\w[\w.-]*(?:\/\w[\w.-]*)?$/.test(name))
+      if (!files || ![side.from, side.to].every(n => Number.isFinite(n) && Math.abs(n!) <= 180) || !(side.to! > side.from!)) wrong(`sides[${i}]`)
+    }
+  }
   if (m.ornaments !== undefined) {
     if (!Array.isArray(m.ornaments)) wrong('ornaments')
     const keys = new Set<unknown>()
@@ -251,6 +276,8 @@ class HeadDriving extends Anime25DBasicDriving {
   written: Partial<VnextFace> | null = null
   /** While the head comes to rest: no breeze and no blink, and the time till the next one stands still. */
   settling = false
+  /** While a side that is not seen moves on: the face is another's. */
+  held = false
   private clock = 0
   private readonly plain = { ...this.target }
 
@@ -265,6 +292,7 @@ class HeadDriving extends Anime25DBasicDriving {
 
   override step(dt: number, _time?: number): void {
     const { settling } = this
+    if (this.held) return
     Object.assign(this.target, this.plain, this.asked, this.written, STILL, this.turn, settling && { autoBlink: false, hairWind: false })
     if (!settling) this.clock += dt
     super.step(dt, this.clock)
@@ -336,12 +364,16 @@ interface Laid { across: number, down: number, left: number, top: number, right:
 /** The roles of a head's layers that are hair. */
 export const HAIR = /hair/
 
-class StagePainter implements HeadPainter {
+/** Blinks come as if by chance, but in the same places each time a film is made. */
+function drivingOf({ layers }: Anime25DPlayback): HeadDriving {
+  return new HeadDriving(numbers(layers.reduce((sum, l) => Math.imul(sum, 31) + Math.round(l.x + l.y * 7 + l.w * 13), 1)))
+}
+
+class StagePainter implements SidePainter {
   private readonly canvas: HTMLCanvasElement
   /** Whether a stage was made on the canvas, that the next head can have made on it as well. */
   private staged = false
   private disposed = false
-  private readonly driving: HeadDriving
   private stage: Anime25DStage<Anime25DBasicFigure> | null = null
   private stored: HeadState | null = null
   private scale = 1
@@ -372,9 +404,7 @@ class StagePainter implements HeadPainter {
   /** What holding() tells: read off the stage once a frame, since it has none of it to tell while it shows a stored one. */
   private held: { turn: HeadTurn, ornaments: Held[] }
 
-  constructor(private readonly manifest: VnextHeadManifest, private readonly playback: Anime25DPlayback, private readonly atlas: string, private readonly changed: () => void) {
-    // Blinks come as if by chance, but in the same places each time a film is made.
-    this.driving = new HeadDriving(numbers(playback.layers.reduce((sum, l) => Math.imul(sum, 31) + Math.round(l.x + l.y * 7 + l.w * 13), 1)))
+  constructor(private readonly manifest: VnextHeadManifest, private readonly playback: Anime25DPlayback, private readonly atlas: string, private readonly changed: () => void, private readonly driving = drivingOf(playback)) {
     this.hidden = hiding(manifest, playback)
     this.drawn = new Set(headLayers(playback).map(layer => layer.name).filter(name => !manifest.hidden?.includes(name)))
     const { ornaments = [], place } = manifest
@@ -545,6 +575,19 @@ class StagePainter implements HeadPainter {
     this.look()
   }
 
+  get place(): VnextHeadManifest['place'] {
+    return this.manifest.place
+  }
+
+  warm(turn: HeadTurn, seconds: number, still: boolean): void {
+    const { driving } = this
+    const before = { ...driving.turn }
+    driving.held = true
+    this.update(turn, seconds, { cut: still })
+    driving.held = false
+    Object.assign(driving.turn, before)
+  }
+
   /** Reads off the stage how the head stands. */
   private look(): void {
     const { turn } = this.driving
@@ -684,8 +727,11 @@ export function playedAs(manifest: Pick<VnextHeadManifest, 'jawAsDrawn'>, docume
   return { ...whole, layers: stagedLayers(whole), ...(manifest.jawAsDrawn && turnKeyforms && { turnKeyforms: jawAsDrawn(turnKeyforms) }) }
 }
 
-/** A head from its manifest, the package it names, and where that package's atlas is. */
-export function makeVnextHead(manifest: VnextHeadManifest, document: Anime25DPlaybackDocument, atlas: string): VnextHead {
+/** A head as it is loaded: its manifest, the package that names, and where that package's atlas is. */
+export interface VnextHeadFiles { manifest: VnextHeadManifest, document: Anime25DPlaybackDocument, atlas: string }
+
+/** The package of a head's manifest as it is played. */
+function playable({ manifest, document }: VnextHeadFiles): Anime25DPlayback {
   const playback: Anime25DPlayback = { ...playedAs(manifest, document), [HAIR_AS_ONE]: true }
   if (!playback.layers.some(layer => layer.role === 'face')) throw new VnextPackageError('playback', 'This head package has no face')
   const names = new Set(headLayers(playback).map(({ name }) => name))
@@ -697,17 +743,34 @@ export function makeVnextHead(manifest: VnextHeadManifest, document: Anime25DPla
     if (!rests.every(rest => !rest || names.has(rest.layer))) throw new VnextPackageError(`ornaments[${i}].rests`, 'This head package has an arm lie on a layer it does not have')
     if (!by.every(name => names.has(name))) throw new VnextPackageError(`ornaments[${i}].by`, 'This head package has an ornament go by a layer it does not have')
   }
+  return playback
+}
+
+/** A head from its manifest, the package it names, and where that package's atlas is; and of each of its sides, in the manifest's order, the same and how it is bent. */
+export function makeVnextHead(manifest: VnextHeadManifest, document: Anime25DPlaybackDocument, atlas: string, sides: readonly (VnextHeadFiles & { bend: VnextHeadBend })[] = []): VnextHead {
+  const playback = playable({ manifest, document, atlas })
+  const aside = sides.map((side, i) => {
+    const { from, to } = manifest.sides![i]!
+    return { ...side, playback: playable(side), from, to }
+  })
   return {
     async open(changed) {
-      const painter = new StagePainter(manifest, playback, atlas, changed)
+      const driving = drivingOf(playback)
+      const front = new StagePainter(manifest, playback, atlas, changed, driving)
+      const painters = [front, ...aside.map(side => new StagePainter(side.manifest, side.playback, side.atlas, changed, driving))]
       try {
-        await painter.start()
+        for (const painter of painters) await painter.start()
       }
       catch (error) {
-        painter.dispose()
+        for (const painter of painters) painter.dispose()
         throw error
       }
-      return painter
+      if (aside.length === 0) return front
+      const ends = (way: 1 | -1) => Math.min(...aside.map(({ from, to }) => way > 0 ? from : -to).filter(end => end > 0), 180)
+      return new SidedPainter([
+        { painter: front, from: -ends(-1), to: ends(1), bend: null },
+        ...aside.map(({ from, to, bend }, i) => ({ painter: painters[i + 1]!, from, to, bend: new HeadBend(bend) })),
+      ])
     },
   }
 }
@@ -720,6 +783,15 @@ export async function loadVnextHead(url: string | URL, options: { signal?: Abort
     if (!response.ok) throw new Error(`${from.pathname}: ${response.status}`)
     return response.json()
   }
-  const manifest = readVnextHeadManifest(await json(at))
-  return makeVnextHead(manifest, await json(new URL(manifest.playback, at)) as Anime25DPlaybackDocument, new URL(manifest.atlas, at).href)
+  const files = async (from: URL): Promise<VnextHeadFiles> => {
+    const manifest = readVnextHeadManifest(await json(from))
+    return { manifest, document: await json(new URL(manifest.playback, from)) as Anime25DPlaybackDocument, atlas: new URL(manifest.atlas, from).href }
+  }
+  const { manifest, document, atlas } = await files(at)
+  const sides = await Promise.all((manifest.sides ?? []).map(async ({ head, bend }, i) => {
+    const side = await files(new URL(head, at))
+    if (side.manifest.sides) throw new VnextPackageError(`sides[${i}]`, 'This head package has a side with sides of its own')
+    return { ...side, bend: readVnextHeadBend(await json(new URL(bend, at)), `sides[${i}].bend`) }
+  }))
+  return makeVnextHead(manifest, document, atlas, sides)
 }

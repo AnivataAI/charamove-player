@@ -782,10 +782,11 @@ export class VnextRenderer {
       const { part: { ornament, picture }, posed } = drawn
       if (!ornament || !posed.ornament!.shown) continue
       const held = head?.painter.ornaments.find(({ key }) => key === ornament.key)
-      if ((held?.behind ?? false) !== behind) continue
+      const now = head?.painter.holding().ornaments[holderOf(head.painter.ornaments, ornament)]
+      if ((held?.behind || now?.behind || false) !== behind) continue
       const { x, y, w, h } = head?.pictured ?? { x: 0, y: 0, w: 1, h: 1 }
       const over = held?.over ? this.sheet?.picture(held.over) : null
-      const face = !behind && head?.painter.holding().ornaments[holderOf(head.painter.ornaments, ornament)]?.past ? this.sheet?.picture('face') : null
+      const face = !behind && now?.past ? this.sheet?.picture('face') : null
       const ears = held?.ears ? this.sheet?.picture('ears') : null
       this.bind(1, over ?? this.atlas, at.u_over!)
       this.bind(2, face ?? (ears && this.sheet?.picture('face')) ?? this.atlas, at.u_face!)

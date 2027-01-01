@@ -130,7 +130,8 @@ export function headHold(trunk: TrunkMotion, drawing: VnextManifest['drawing'], 
     const i = holderOf(painter.ornaments, ornament)
     if (i < 0) return null
     const { key, at, rests } = painter.ornaments[i]!
-    const { moved, fit, rests: gone } = ornaments[i]!
+    const { moved, fit, rests: gone, gone: behind } = ornaments[i]!
+    if (behind) return null
     const told = <Field extends 'nods' | 'armRests'>(field: Field) => ornament[field] ?? worn.find(({ ornament: each }) => each.key === key && each[field])?.ornament[field]
     const z = depth + transform(head, ...minus(seat.at, pivot))[2]
     const placed = at.map(point => minus(onSeat(point, seat), seat.at))

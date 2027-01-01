@@ -3,6 +3,7 @@
 // such heads does not carry that player.
 
 import type { Anime25DDriver } from '../motion/driver'
+import type { Bent } from './bend'
 
 /** The driver's values that belong to the figure below the neck, or that its pose gives. */
 type Bodily = 'headYaw' | 'headPitch' | 'headRoll' | 'bodyLean' | 'torsoFollow' | 'torsoTurn' | 'bodyLift' | 'bodyPitch' | 'bust' | 'bustY' | 'armY' | 'armPos'
@@ -47,13 +48,16 @@ export interface HeldOrnament {
 
 /**
  * How far each of an ornament's points has been taken, in drawing pixels, right and down; and whether it has gone past the
- * face, which hides it there. One with `fit` is worn before both eyes: it is narrowed across till its two points are as
+ * face, which hides it there, or is `gone`, or hangs `behind` the head, with one drawn from the side. One with `fit` is worn before both eyes: it is narrowed across till its two points are as
  * far from each other as told, and leans as they do; and `rests` tells how far the ears have taken what lies on them.
  */
-export interface Held { key: string, moved: [number, number][], past: boolean, fit?: true, rests?: [[number, number] | null, [number, number] | null] }
+export interface Held { key: string, moved: [number, number][], past: boolean, gone?: true, behind?: true, fit?: true, rests?: [[number, number] | null, [number, number] | null] }
 
 /** A part of the drawing, in drawing pixels. */
 export interface Region { x: number, y: number, w: number, h: number }
+
+/** A picture bent to be seen from a little beside where it was drawn (bend.ts): on its package's canvas, which `place` puts in the drawing, and leaning by `roll` about `pivot` with the head. */
+export interface Bending { bent: Readonly<Bent>, place: Readonly<{ scale: number, x: number, y: number }>, pivot: readonly [number, number], roll: number }
 
 /** A head made ready for one player. */
 export interface HeadPainter {
@@ -82,6 +86,11 @@ export interface HeadPainter {
   region: () => Region
   /** The part of the drawing its pictures cover: of its region at least what frame() told. */
   pictured: () => Region
+  /**
+   * Of one drawn from several sides, which of them its pictures are now and how those are bent; and `before`, while one
+   * gives way to the next, the last whose pictures were handed over: where they lay in the drawing, how they are bent now, and how much the new one is there already.
+   */
+  bending?: () => { side: number, now: Bending | null, before: { pictured: Region, share: number, bending: Bending | null } | null }
   /** The ornaments it holds. */
   ornaments: readonly HeldOrnament[]
   /** How far the head is turned as it now stands, which may be less than it was asked, and where it has taken its ornaments. */

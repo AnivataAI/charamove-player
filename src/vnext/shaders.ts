@@ -946,13 +946,16 @@ uniform vec4 u_pictured; // and those of what of it the pictures cover
 uniform vec4 u_view;
 uniform vec2 u_size;
 uniform float u_back;    // 1 for the back picture
+uniform vec4 u_was;      // where the pictures it gives way from lie
 out vec2 v_at;
+out vec2 v_was;
 out float v_depth;
 void main() {
   float z = mix(a_depths.x, a_depths.y, u_back);
   vec2 seen = u_place.xy + a_at * u_place.zw;
   gl_Position = vec4((seen - u_view.xy) * u_view.zw / u_size * 2.0 - 1.0, -z / ${DEPTH_RANGE}.0, 1.0);
   v_at = (seen - u_pictured.xy) / u_pictured.zw;
+  v_was = (seen - u_was.xy) / u_was.zw;
   v_depth = z;
 }
 `
@@ -960,13 +963,36 @@ void main() {
 /** The head once for its colours, laid over what is there, and once for its tags, where it is more than half there. */
 const HEAD_BODY = /* glsl */`
 in vec2 v_at;
+in vec2 v_was;
 in float v_depth;
 uniform sampler2D u_head;
+uniform sampler2D u_last;    // the picture it gives way from
+uniform float u_share;       // how much of the new one there is, 1 for all
+uniform sampler2D u_bent[2]; // for each, how far from a point of its canvas what is seen there was drawn
+uniform vec4 u_canvas[2];    // the part of its canvas that its picture covers
+uniform vec4 u_grid[2];      // the part the grid covers; no wider than 0 for one that is not bent
+uniform vec4 u_leant[2];     // the point of the canvas it leans about, and the cosine and sine of that
 uniform bool u_tagging;
 layout(location = 0) out vec4 o_color;
 layout(location = 1) out uint o_tag;
+vec2 bent(sampler2D grid, int i, vec2 at) {
+  if (u_grid[i].z <= 0.0) return at;
+  mat2 lean = mat2(u_leant[i].z, u_leant[i].w, -u_leant[i].w, u_leant[i].z);
+  vec2 upright = (u_canvas[i].xy + at * u_canvas[i].zw - u_leant[i].xy) * lean + u_leant[i].xy;
+  vec2 last = vec2(textureSize(grid, 0) - 1);
+  vec2 place = clamp((upright - u_grid[i].xy) / u_grid[i].zw, 0.0, 1.0) * last;
+  ivec2 cell = ivec2(min(floor(place), last - 1.0));
+  vec2 share = place - vec2(cell);
+  #define CORNER(x, y) texelFetch(grid, cell + ivec2(x, y), 0).xy
+  vec2 by = mix(mix(CORNER(0, 0), CORNER(1, 0), share.x), mix(CORNER(0, 1), CORNER(1, 1), share.x), share.y);
+  return at + lean * by / u_canvas[i].zw;
+}
+vec4 inside(sampler2D picture, vec2 at) {
+  return all(equal(at, clamp(at, 0.0, 1.0))) ? textureLod(picture, at, 0.0) : vec4(0.0);
+}
 void main() {
-  vec4 color = textureLod(u_head, v_at, 0.0);
+  vec4 color = inside(u_head, bent(u_bent[0], 0, v_at));
+  if (u_share < 1.0) color = mix(inside(u_last, bent(u_bent[1], 1, v_was)), color, u_share);
   if (color.a < (u_tagging ? 0.5 : 0.5 / 255.0)) discard;
   o_color = color;
   o_tag = packTag(${HEAD_PART}, ${KIND.head}, v_depth);

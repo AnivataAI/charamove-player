@@ -1,0 +1,104 @@
+import type { HeadTurn } from './face'
+import type { Side, SidePainter } from './sides'
+import assert from 'node:assert/strict'
+import { Buffer } from 'node:buffer'
+import { test } from 'node:test'
+import { HeadBend } from './bend'
+import { DEG } from './math'
+import { SidedPainter, sideSeen, turnedAside } from './sides'
+
+const RANGES = [{ from: -30, to: 30 }, { from: 30, to: 73 }, { from: 73, to: 90 }]
+const close = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`)
+
+function painter(log: string[], name: string): SidePainter {
+  let turn: HeadTurn = { yaw: 0, nod: 0, roll: 0 }
+  const at: [number, number][] = [[10, 0]]
+  return {
+    pivot: [0, 0],
+    place: { scale: 2, x: 0, y: 0 },
+    ornaments: [{ key: 'star', at }] as unknown as SidePainter['ornaments'],
+    ready: () => true,
+    resize: () => {},
+    region: () => ({ x: 0, y: 0, w: 1, h: 1 }),
+    frame: () => {},
+    pictured: () => ({ x: 0, y: 0, w: 1, h: 1 }),
+    update: (next: HeadTurn) => { turn = next; log.push(name) },
+    warm: (_: HeadTurn, __: number, still: boolean) => { log.push(`${name} ${still ? 'stills' : 'warms'}`) },
+    setFace: () => {},
+    pictures: () => true,
+    holding: () => ({ turn, ornaments: [{ key: 'star', past: false, moved: [[0, 0]] }] }),
+    state: () => ({ name }),
+    restore: (given: unknown) => (given as { name?: string })?.name === name,
+    dispose: () => {},
+  } as unknown as SidePainter
+}
+
+function sided(log: string[] = []): SidedPainter {
+  const still = Buffer.from(new Int16Array(2 * 2 * 2 * 2).buffer).toString('base64')
+  const bend = (yaws: [number, number], held: Record<string, ([number, number][] | null)[]>) => new HeadBend({ columns: 2, rows: 2, x: 0, y: 0, w: 1, h: 1, yaws, by: still, held })
+  const sides: Side[] = [
+    { ...RANGES[0]!, painter: painter(log, 'front'), bend: null },
+    { ...RANGES[1]!, painter: painter(log, 'aside'), bend: bend([30, 73], { star: [[[0, 0]], [[20, 4]]] }) },
+    { ...RANGES[2]!, painter: painter(log, 'side'), bend: bend([73, 90], { star: [null, null] }) },
+  ]
+  return new SidedPainter(sides)
+}
+
+const to = (yaw: number, roll = 0): HeadTurn => ({ yaw: yaw * DEG, nod: 0, roll })
+
+test('a side is seen a little beyond where the next begins, so that a head standing there does not go to and fro', () => {
+  assert.equal(sideSeen(RANGES, 31, 0), 0)
+  assert.equal(sideSeen(RANGES, 32, 0), 1)
+  assert.equal(sideSeen(RANGES, 29, 1), 1)
+  assert.equal(sideSeen(RANGES, 28, 1), 0)
+  assert.equal(sideSeen(RANGES, 120, 0), 2)
+})
+
+test('a nod goes on as it was from the front and leans the head from the side', () => {
+  const front = turnedAside({ yaw: 10 * DEG, nod: 0.2, roll: 0.1 })
+  close(front.nod, 0.2)
+  close(front.roll, 0.1)
+  for (const way of [-1, 1]) {
+    const side = turnedAside({ yaw: way * 90 * DEG, nod: 0.2, roll: 0 })
+    close(side.nod, 0)
+    close(side.roll, -0.2 * way)
+  }
+})
+
+test('only the side seen plays, the next is made ready, and the one before is gone within a few frames', () => {
+  const log: string[] = []
+  const head = sided(log)
+  head.update(to(20), 1 / 60, { cut: true })
+  head.update(to(20), 1 / 60, {})
+  head.update(to(21), 1 / 60, {})
+  assert.deepEqual(log, ['front', 'front', 'aside stills', 'front', 'aside warms'])
+  head.update(to(40), 1 / 60, {})
+  assert.equal(head.bending().side, 1)
+  assert.ok(head.bending().before)
+  for (let i = 0; i < 4; i++) head.update(to(40), 1 / 60, {})
+  assert.equal(head.bending().before, null)
+  head.update(to(85), 1 / 60, { cut: true })
+  assert.equal(head.bending().before, null)
+})
+
+test('an ornament goes as the side tells, leans with the head, and is gone where that has none', () => {
+  const head = sided()
+  head.update(to(73), 1 / 60, { cut: true })
+  assert.deepEqual(head.holding().ornaments[0], { key: 'star', past: false, moved: [[40, 8]] })
+  head.update(to(73, 90 * DEG), 1 / 60, {})
+  const [x, y] = head.holding().ornaments[0]!.moved[0]!
+  close(x!, 8 - 10)
+  close(y!, -50)
+  head.update(to(90), 1 / 60, { cut: true })
+  assert.equal(head.holding().ornaments[0]!.gone, true)
+})
+
+test('what was kept of one side is taken up by that alone', () => {
+  const head = sided()
+  head.update(to(50), 1 / 60, { cut: true })
+  const kept = head.state()
+  const other = sided()
+  assert.equal(other.restore(kept), true)
+  assert.equal(other.bending().side, 1)
+  for (const wrong of [null, {}, { side: 7, turn: to(0), head: {} }, { side: 1, turn: to(NaN), head: { name: 'aside' } }, { side: 2, turn: to(0), head: { name: 'aside' } }]) assert.equal(other.restore(wrong), false)
+})
