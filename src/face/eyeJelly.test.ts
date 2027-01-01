@@ -46,7 +46,7 @@ test('calm water runs slowly on, a little; a glance stirs it, and it calms again
   assert.ok(eyes.revision > revision)
 })
 
-test('a wink stirs its own eye alone: the pupil opens after it and settles without springing, on any screen', () => {
+test('a wink stirs its own eye alone: the pupil gives after it, back and forth a few times, and settles, on any screen', () => {
   for (const fps of [30, 60, 144]) {
     const eyes = new Anime25DEyeJelly()
     let most = 0
@@ -63,8 +63,8 @@ test('a wink stirs its own eye alone: the pupil opens after it and settles witho
       if (swell * last < 0 && Math.abs(swell) > 0.004) turns++
       if (Math.abs(swell) > 0.004) last = swell
     }
-    assert.ok(most > 0.02 && most < 0.3, `${fps} fps: ${most}`)
-    assert.ok(turns <= 2, `${fps} fps: ${turns}`)
+    assert.ok(most > 0.02 && most < 0.35, `${fps} fps: ${most}`)
+    assert.ok(turns >= 1 && turns <= 5, `${fps} fps: ${turns}`)
     assert.equal(lies(eyes.L.pupil) + lies(eyes.L.glow) + Math.abs(eyes.L.lid) + Math.abs(eyes.L.tips), 0)
   }
 })

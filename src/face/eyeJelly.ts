@@ -3,8 +3,8 @@
  * iris lies under water: a slow swell runs through it all the time, the deeper a layer the more it is bent, and a
  * glance, a turn of the head or an opening lid stirs it, faster and higher, till it calms. Light gathers in a net at
  * the bottom, hardly seen while the water is calm. The highlight is a drop on the surface: it follows late, drawn out
- * along its way, and its outline quivers. The small glints twinkle, each in its own time. Nothing springs: every layer
- * follows as through something thick, and passes its place once, a little.
+ * along its way, and its outline quivers. The small glints twinkle, each in its own time. Every layer follows as
+ * a soft thing in water does: it passes its place and comes back, twice or so, less each time.
  */
 
 /** A layer of the iris above it, by the name its package gives it. */
@@ -69,23 +69,23 @@ interface Gummy {
   rise: number
 }
 
-const IRIS: Gummy = { slop: { hz: 2.6, damping: 0.6 }, swell: { hz: 2.2, damping: 0.42 }, trail: 0.03, grow: 0.09, lift: 0, rise: 0 }
-const PUPIL: Gummy = { slop: { hz: 2.1, damping: 0.5 }, swell: { hz: 1.7, damping: 0.45 }, trail: 0.09, grow: 0.3, lift: -0.05, rise: 0 }
-const CORE: Gummy = { slop: { hz: 1.7, damping: 0.42 }, swell: { hz: 1.7, damping: 0.4 }, trail: 0.16, grow: 0.3, lift: -0.09, rise: 0.02 }
-const GLOW: Gummy = { slop: { hz: 1.5, damping: 0.36 }, swell: { hz: 1.6, damping: 0.4 }, trail: 0.22, grow: 0.16, lift: -0.1, rise: -0.03 }
+const IRIS: Gummy = { slop: { hz: 3, damping: 0.36 }, swell: { hz: 2.9, damping: 0.24 }, trail: 0.04, grow: 0.13, lift: 0, rise: 0 }
+const PUPIL: Gummy = { slop: { hz: 2.6, damping: 0.3 }, swell: { hz: 2.6, damping: 0.22 }, trail: 0.12, grow: 0.36, lift: -0.05, rise: 0 }
+const CORE: Gummy = { slop: { hz: 2.2, damping: 0.28 }, swell: { hz: 2.4, damping: 0.22 }, trail: 0.16, grow: 0.36, lift: -0.09, rise: 0.02 }
+const GLOW: Gummy = { slop: { hz: 1.9, damping: 0.25 }, swell: { hz: 2.2, damping: 0.26 }, trail: 0.23, grow: 0.22, lift: -0.1, rise: -0.03 }
 const GLEAM: Gummy = { slop: { hz: 1.25, damping: 0.32 }, swell: { hz: 1.5, damping: 0.4 }, trail: 0.3, grow: 0.12, lift: -0.16, rise: 0 }
-const HIGHLIGHT: Gummy = { slop: { hz: 2, damping: 0.46 }, swell: { hz: 2, damping: 0.42 }, trail: 0.24, grow: 0.2, lift: 0.12, rise: 0.06 }
+const HIGHLIGHT: Gummy = { slop: { hz: 2.7, damping: 0.27 }, swell: { hz: 2.9, damping: 0.23 }, trail: 0.24, grow: 0.3, lift: 0.12, rise: 0.1 }
 /** No two of the small glints keep time. */
 const SPARKS: Gummy[] = [2.3, 1.8, 2.7, 2, 1.6].map((hz, i) => ({
-  slop: { hz, damping: 0.42 },
-  swell: { hz, damping: 0.4 },
+  slop: { hz: hz * 1.25, damping: 0.27 },
+  swell: { hz: hz * 1.25, damping: 0.24 },
   trail: 0.16 + 0.03 * (i % 3),
   grow: 0.3,
   lift: 0.08,
   rise: 0.03,
 }))
-const LID: Spring = { hz: 2.8, damping: 0.5 }
-const TIPS: Spring = { hz: 3.2, damping: 0.38 }
+const LID: Spring = { hz: 3.3, damping: 0.32 }
+const TIPS: Spring = { hz: 3.8, damping: 0.27 }
 
 /** Calm water's swell runs this fast, radians a second, and stirred water's so much faster. */
 const SWELL_RUNS = 1.7
@@ -127,7 +127,7 @@ const ACROSS = 0.8
 const DOWN = 1.15
 /** What the slop stretches along its way, of what it moves. */
 const STRETCH = 0.9
-const LID_BOUNCE = 0.06
+const LID_BOUNCE = 0.08
 const TIPS_WHIP = 0.2
 /** Under this, of the eye's reach, nothing is seen to move. */
 const REST = 4e-4
