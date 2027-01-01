@@ -66,6 +66,7 @@ export class VnextPlayer {
   private target = standingPose()
   private current = standingPose()
   private drawn: VnextFrame | null = null
+  private neckRaised = false
   private breathing = true
   private breathTime = 0
   private view: VnextView | null = null
@@ -86,6 +87,7 @@ export class VnextPlayer {
     this.figure = figure
     this.cloth = options.cloth === true ? ALL_CLOTH : options.cloth
     this.motion = new FigureMotion(figure.manifest, figure.surfaces, hand, true, this.cloth)
+    this.neckRaised = false
     this.renderer = new VnextRenderer(gl, figure, hand, this.motion)
     canvas.addEventListener('webglcontextlost', this.lost)
     canvas.addEventListener('webglcontextrestored', this.restored)
@@ -141,11 +143,19 @@ export class VnextPlayer {
   /** The painted head can be drawn, or no longer: without it the figure shows its own. */
   private headChanged(painter: HeadPainter | null): void {
     if (this.disposed || painter !== (this.head?.painter ?? null)) return
-    this.motion.raiseNeck(!!painter?.ready())
+    this.neckAsHead()
     if (!this.drawn) return
     this.motion.restore(this.drawn.pose, this.drawn.loose, () => this.headHold(this.drawn!.pose))
     this.drawn.loose = this.motion.looseState()
     this.paint()
+  }
+
+  /** The neck goes on up behind a painted head, while there is one to draw: of one with several sides that may be another from frame to frame. */
+  private neckAsHead(): void {
+    const ready = !!this.head?.painter.ready()
+    if (ready === this.neckRaised) return
+    this.neckRaised = ready
+    this.motion.raiseNeck(ready)
   }
 
   /** Asks for some of the painted head's values; they ease there, or are there at once with `immediate`. Nothing without one. */
@@ -207,6 +217,7 @@ export class VnextPlayer {
     this.renderer?.dispose()
     this.figure = figure
     this.motion = motion
+    this.neckRaised = false
     this.renderer = renderer
     if (this.drawn) this.go(this.current, 0)
   }
@@ -237,6 +248,7 @@ export class VnextPlayer {
   }
 
   private go(pose: VnextPose, seconds: number, options: { cut?: boolean, face?: Partial<VnextFace>, unseen?: boolean } = {}): void {
+    this.neckAsHead()
     this.motion.update(pose, seconds / STEP, () => {
       this.head?.painter.update(this.headTurn(pose), seconds, { ...options, wind: pose.wind })
       return this.headHold(pose)
@@ -264,6 +276,7 @@ export class VnextPlayer {
     const head = structuredClone(frame.head)
     if (painter?.ready() && head !== undefined && !painter.restore(head)) return false
     this.current = structuredClone(frame.pose)
+    this.neckAsHead()
     this.motion.restore(this.current, frame.loose, () => {
       if (painter && (head === undefined || !painter.ready())) painter.update(this.headTurn(this.current), 0, { cut: true })
       return this.headHold(this.current)

@@ -23,7 +23,10 @@ function painter(log: string[], name: string): SidePainter {
     region: () => ({ x: 0, y: 0, w: 1, h: 1 }),
     frame: () => {},
     pictured: () => ({ x: 0, y: 0, w: 1, h: 1 }),
-    update: (next: HeadTurn) => { turn = next; log.push(name) },
+    update: (next: HeadTurn) => {
+      turn = log.includes(`${name} most 0.42`) ? { ...next, roll: Math.max(-0.42, Math.min(0.42, next.roll)) } : next
+      log.push(name)
+    },
     warm: (_: HeadTurn, seconds: number, still: boolean) => { log.push(`${name} ${still ? 'stills' : seconds > 0.2 ? 'rests' : 'warms'}`) },
     setFace: () => {},
     pictures: () => true,
@@ -155,4 +158,33 @@ test('what was kept of one side is taken up by that alone', () => {
   assert.equal(other.restore(kept), true)
   assert.equal(other.bending().side, 1)
   for (const wrong of [null, {}, { side: 7, turn: to(0), head: {} }, { side: 1, turn: to(NaN), head: { name: 'aside' } }, { side: 2, turn: to(0), head: { name: 'aside' } }]) assert.equal(other.restore(wrong), false)
+})
+
+test('with no time going by a side is there at once', () => {
+  const head = sided()
+  head.update(to(0), 0, { cut: true })
+  drawn(head)
+  for (const [yaw, side] of [[40, 1], [85, 2], [0, 0]] as const) {
+    head.update(to(yaw), 0, {})
+    drawn(head)
+    assert.equal(head.bending().side, side)
+    assert.equal(head.bending().before, null)
+  }
+})
+
+test('nothing from before a cut gives way after it', () => {
+  const head = sided()
+  head.update(to(0), 1 / 60, { cut: true })
+  drawn(head)
+  head.update(to(25), 1 / 60, { cut: true })
+  head.update(to(40), 1 / 60, {})
+  assert.equal(head.bending().before, null)
+})
+
+test('a nod that leans the head further than it goes is told as far as it went', () => {
+  const head = sided(['side most 0.42'])
+  head.update({ yaw: 90 * DEG, nod: 0.2, roll: -0.42 }, 1 / 60, { cut: true })
+  const { turn } = head.holding()
+  close(turn.roll, -0.42)
+  close(turn.nod, 0)
 })

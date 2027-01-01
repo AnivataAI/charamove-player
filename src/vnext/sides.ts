@@ -117,7 +117,9 @@ export class SidedPainter implements HeadPainter {
     const { sides } = this
     const yaw = clamp(turn.yaw / DEG, Math.min(...sides.map(side => side.from)), Math.max(...sides.map(side => side.to)))
     if (this.before) this.before.share += seconds / GIVES_WAY
-    if (options.cut || (this.before && this.before.share >= 1)) this.before = null
+    // With no time going by none gives way, and after a cut nothing of before it does.
+    if (options.cut || seconds <= 0 || (this.before && this.before.share >= 1)) this.before = null
+    if (options.cut) this.shown = null
     // No further than a head goes: the neck and what it holds go by it.
     this.turn = { yaw: yaw * DEG, nod: clamp(turn.nod, -HEAD_NOD_RADIANS, HEAD_NOD_RADIANS), roll: clamp(turn.roll, -headRollRadians(1), headRollRadians(1)) }
     const turned = (side: Side) => side.bend ? turnedAside(this.turn) : this.turn
@@ -125,12 +127,21 @@ export class SidedPainter implements HeadPainter {
     // One gives way after the other.
     if (next !== this.seen && !this.before && sides[next]!.painter.ready()) {
       const { shown } = this
-      if (!options.cut && shown && shown.side !== next) this.before = { ...shown, share: Math.min(0.99, seconds / GIVES_WAY) }
+      if (seconds > 0 && shown && shown.side !== next) this.before = { ...shown, share: Math.min(0.99, seconds / GIVES_WAY) }
       if (!options.cut && !this.warmed.has(next)) sides[next]!.painter.warm(turned(sides[next]!), 0, true)
       this.see(next)
     }
     this.now.painter.update(turned(this.now), seconds, options)
-    if (!this.now.bend) this.turn = { ...this.turn, yaw: this.now.painter.holding().turn.yaw }
+    const stands = this.now.painter.holding().turn
+    if (!this.now.bend) {
+      this.turn = { ...this.turn, yaw: stands.yaw }
+    }
+    else {
+      // A nod that leans it, on top of how it leans, may take it further than it goes: so much of the nod is not there.
+      const aside = this.turn.nod && (this.turn.roll - turned(this.now).roll) / this.turn.nod
+      const over = turned(this.now).roll - stands.roll
+      if (Math.abs(aside) > 1e-3 && Math.abs(over) > 1e-6) this.turn = { ...this.turn, nod: this.turn.nod + over / aside }
+    }
     for (const [i, side] of sides.entries()) {
       const { warmed } = this
       const away = Math.max(side.from - yaw, yaw - side.to)
@@ -197,7 +208,7 @@ export class SidedPainter implements HeadPainter {
     if (!this.sides[side!]!.painter.restore(head)) return false
     this.see(side!)
     this.turn = turn
-    this.before = null
+    this.before = this.shown = null
     return true
   }
 
